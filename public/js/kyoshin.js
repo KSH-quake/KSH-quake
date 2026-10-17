@@ -1,131 +1,455 @@
-    // ============================================
-    // 실시간 지진계 (Kyoshin) 처리 파트 시작
-    // ============================================
-    let isKyoshinEnabled = false;
-    let kyoshinMarkers = [];
-    let kyoshinLayerGroup = L.layerGroup();
-    let kyoshinIntervalId = null;
-    let isKyoshinLoaded = false;
+// ============================================
+// 한국·일본 실시간 지진계 (jpkreq WebSocket)
+// ============================================
+let isKyoshinEnabled = false;
+let isKyoshinLoaded = false;
+let kyoshinLayerGroup = L.layerGroup();
+let kyoshinSocket = null;
+let kyoshinReconnectTimer = null;
+let kyoshinReconnectAttempt = 0;
+let kyoshinStationLayoutSignature = '';
 
-    const kyoshinColorMap = {
-        'a': '#0006D2', 'b': '#0006D2', 'c': '#0006D2', 'd': '#0006D2', 
-        'e': '#003FF4', 'f': '#0064E1', 'g': '#0064E1', 'h': '#00A4AD', 
-        'i': '#17DF69', 'j': '#17DF69', 'k': '#50FB2F', 
-        'l': '#99FE16', 'm': '#C2FF0B', 'n': '#E9FF03', 
-        'o': '#FCFF00', 'p': '#FFF000', 'q': '#FFE000', 
-        'r': '#FFC700', 's': '#FFC700', 't': '#FFAA00', 
-        'u': '#FF6500', 'v': '#FC3100', 'w': '#FC3100', 
-        'x': '#F60500', 'y': '#CD0000', 'z': '#B20000'  
-    };
+const KSH_SEISMOMETER_WS_URL = 'wss://jpkreq.com:2053/ws?stationDelta=1';
+const KSH_STATION_GROUPS = ['KS', 'OR', 'BO'];
 
-    function updateKyoshinMarkerSize() {
-        if (!isKyoshinEnabled || !isKyoshinLoaded) return;
-        const zoom = map.getZoom();
-        
-        // 이전보다 조금 더 작게 (기본 1.0 최소값, 비율 완만화)
-        let dynamicRadius = Math.max(1.0, (zoom * 0.8) - 1.5);
-        
-        kyoshinMarkers.forEach(markersForPoint => {
-            markersForPoint.forEach(marker => {
-                marker.setRadius(dynamicRadius);
-            });
+// A station has three copies so it remains visible on Leaflet's wrapped world map.
+let kyoshinMarkers = { KS: [], OR: [], BO: [] };
+// Avoid redrawing an SVG marker when a full WebSocket snapshot repeats the
+// same value. That redraw was a second source of visible flashing.
+const kyoshinMarkerColors = { KS: [], OR: [], BO: [] };
+// The station catalogue changes by a few Japanese stations at a time.  Keep
+// coordinates separately so that only those points are replaced, rather than
+// rebuilding all ~5,000 wrapped markers for every catalogue delta.
+const kyoshinStationCoordinates = { KS: [], OR: [], BO: [] };
+const kyoshinRetiredMarkerSets = new Set();
+// BO's `idx` is a position in the latest server snapshot, not a permanent
+// Japanese station identifier. Keep a stable geographic key for its marker,
+// then map each incoming array position to that marker.
+const kyoshinJapanStationKeyBySourceIndex = [];
+const kyoshinJapanMarkersByKey = new Map();
+const kyoshinJapanMarkerColorsByKey = new Map();
+const kyoshinReadings = {
+    KS: [],
+    OR: [],
+    BO: { shindo: [], pga: [], ignored: [], detection: [] }
+};
+
+// These are the supplied PGA palette colours, but the supplied PGA values are
+// deliberately not used. The colour anchors below are intensity positions:
+// raw instrumental-shindo for Japan and calibrated MMI for Korea. Interpolating
+// between them makes every small intensity change visible through the full 0–7
+// range, including 5-, 5+, 6-, 6+, and 7.
+const JAPAN_INTENSITY_ANCHORS = [
+    [-3, '#0006D2'], [-2.5, '#0006D2'], [-2, '#003FF4'],
+    [-1.5, '#008ee1'], [-1, '#00ad90'], [-0.5, '#00c070'],
+    [0.80, '#31fe16'], [1.00, '#88f000'], [1.25, '#c8ff00'],
+    [1.50, '#d0ff00'], [1.75, '#fffb00'], [2.00, '#ffee00'],
+    [2.25, '#ffd900'], [2.50, '#ffd900'], [2.75, '#ffa600'],
+    [3.00, '#ffa600'], [3.25, '#ff9900'], [3.50, '#ff9900'],
+    [3.75, '#ff7300'], [4.00, '#ff7300'], [4.25, '#ff4800'],
+    [4.50, '#FC3100'], [4.75, '#FC3100'], [5.00, '#F60500'],
+    [5.25, '#F60500'], [5.50, '#F60500'], [5.75, '#F60500'],
+    [6.00, '#CD0000'], [6.25, '#CD0000'], [6.50, '#B20000'],
+    [6.75, '#B20000'], [7.00, '#B20000']
+];
+
+const KOREA_INTENSITY_ANCHORS = [
+    [0.00, '#0006D2'], [0.10, '#0006D2'], [0.20, '#0064E1'],
+    [0.35, '#00A4AD'], [0.50, '#00C096'], [0.66, '#99FE16'],
+    [0.80, '#a7ff03'], [1.00, '#88f000'], [1.25, '#c8ff00'],
+    [1.50, '#d0ff00'], [1.75, '#fffb00'], [2.00, '#ffee00'],
+    [2.25, '#ffd900'], [2.50, '#ffd900'], [2.75, '#ffa600'],
+    [3.00, '#ffa600'], [3.25, '#ff9900'], [3.50, '#ff9900'],
+    [3.75, '#ff7300'], [4.00, '#ff7300'], [4.25, '#ff4800'],
+    [4.50, '#FC3100'], [4.75, '#FC3100'], [5.00, '#F60500'],
+    [5.25, '#F60500'], [5.50, '#F60500'], [5.75, '#F60500'],
+    [6.00, '#CD0000'], [6.25, '#CD0000'], [6.50, '#B20000'],
+    [6.75, '#B20000'], [7.00, '#B20000']
+];
+function updateKyoshinMarkerSize() {
+    if (!isKyoshinEnabled || !isKyoshinLoaded) return;
+
+    const dynamicRadius = Math.max(1.0, (map.getZoom() * 0.8) - 1.5);
+    ['KS', 'OR'].forEach(group => {
+        kyoshinMarkers[group].forEach(markersForPoint => {
+            if (!markersForPoint) return;
+            markersForPoint.forEach(marker => marker.setRadius(dynamicRadius));
+        });
+    });
+    kyoshinJapanMarkersByKey.forEach(markersForPoint => {
+        markersForPoint.forEach(marker => marker.setRadius(dynamicRadius));
+    });
+}
+
+function colourForIntensity(intensity, anchors) {
+    if (!Number.isFinite(intensity)) return 'transparent';
+
+    const clamped = Math.min(Math.max(intensity, anchors[0][0]), anchors[anchors.length - 1][0]);
+    let lower = anchors[0];
+    let upper = anchors[anchors.length - 1];
+    for (let index = 1; index < anchors.length; index += 1) {
+        if (clamped <= anchors[index][0]) {
+            lower = anchors[index - 1];
+            upper = anchors[index];
+            break;
+        }
+    }
+
+    const ratio = upper[0] === lower[0] ? 0 : (clamped - lower[0]) / (upper[0] - lower[0]);
+    const from = lower[1].match(/[a-f\d]{2}/gi).map(value => Number.parseInt(value, 16));
+    const to = upper[1].match(/[a-f\d]{2}/gi).map(value => Number.parseInt(value, 16));
+    const channels = from.map((value, index) => Math.round(value + ((to[index] - value) * ratio)));
+    return `rgb(${channels.join(', ')})`;
+}
+
+function getKoreaSeismometerColor(rawMmi) {
+    const encodedValue = Number(rawMmi);
+    if (!Number.isFinite(encodedValue)) return 'transparent';
+
+    // Fractional Korean MMI values arrive without a decimal point (12 = 1.2).
+    const receivedMmi = encodedValue >= 10 ? encodedValue / 10 : encodedValue;
+    const adjustedMmi = Math.max(0, (receivedMmi - 1.0) * 0.72);
+    return colourForIntensity(adjustedMmi, KOREA_INTENSITY_ANCHORS);
+}
+
+function getJapanSeismometerColor(rawShindo) {
+    return colourForIntensity(Number(rawShindo), JAPAN_INTENSITY_ANCHORS);
+}
+
+function getStationColor(group, index) {
+    if (group === 'BO') {
+        const reading = kyoshinReadings.BO;
+        return reading.ignored[index] === true
+            ? 'transparent'
+            : getJapanSeismometerColor(reading.shindo[index]);
+    }
+    return getKoreaSeismometerColor(kyoshinReadings[group][index]);
+}
+
+function setStationStyle(group, index, color) {
+    if (group === 'BO') {
+        const stationKey = kyoshinJapanStationKeyBySourceIndex[index];
+        const markersForPoint = kyoshinJapanMarkersByKey.get(stationKey);
+        if (!markersForPoint || kyoshinJapanMarkerColorsByKey.get(stationKey) === color) return;
+        kyoshinJapanMarkerColorsByKey.set(stationKey, color);
+        markersForPoint.forEach(marker => marker.setStyle({ fillColor: color }));
+        return;
+    }
+
+    const markersForPoint = kyoshinMarkers[group][index];
+    if (!markersForPoint) return;
+    if (kyoshinMarkerColors[group][index] === color) return;
+    kyoshinMarkerColors[group][index] = color;
+    markersForPoint.forEach(marker => marker.setStyle({ fillColor: color }));
+}
+
+function refreshKoreanStation(group, index) {
+    setStationStyle(group, index, getStationColor(group, index));
+}
+
+function refreshJapanStation(index) {
+    setStationStyle('BO', index, getStationColor('BO', index));
+}
+
+function getStationDescriptors(stationsByGroup, group) {
+    const stations = Array.isArray(stationsByGroup[group]) ? stationsByGroup[group] : [];
+    const descriptorsByIndex = new Map();
+
+    stations.forEach((station, fallbackIndex) => {
+        const lat = Number(station.lat);
+        const lon = Number(station.lon);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+
+        const stationIndex = Number.isInteger(Number(station.idx))
+            ? Number(station.idx)
+            : fallbackIndex;
+        const stationKey = group === 'BO'
+            ? `${station.region || ''}\u001f${station.name || ''}\u001f${lat.toFixed(6)}\u001f${lon.toFixed(6)}`
+            : String(stationIndex);
+        descriptorsByIndex.set(stationIndex, { stationIndex, lat, lon, stationKey });
+    });
+
+    return [...descriptorsByIndex.values()].sort((left, right) => left.stationIndex - right.stationIndex);
+}
+
+function addKyoshinStationMarkers(group, stationIndex, lat, lon, stationKey = String(stationIndex)) {
+    const color = getStationColor(group, stationIndex);
+    const markersForPoint = [-360, 0, 360].map(offset => {
+        const marker = L.circleMarker([lat, lon + offset], {
+            radius: 3,
+            fillColor: color,
+            color: 'transparent',
+            weight: 0,
+            fillOpacity: 1,
+            interactive: false
+        });
+        kyoshinLayerGroup.addLayer(marker);
+        return marker;
+    });
+
+    if (group === 'BO') {
+        kyoshinJapanMarkersByKey.set(stationKey, markersForPoint);
+        kyoshinJapanMarkerColorsByKey.set(stationKey, color);
+    } else {
+        kyoshinMarkers[group][stationIndex] = markersForPoint;
+        kyoshinMarkerColors[group][stationIndex] = color;
+        kyoshinStationCoordinates[group][stationIndex] = { lat, lon };
+    }
+    return markersForPoint;
+}
+
+function reconcileJapanStationMetadata(descriptors) {
+    // Replace this lookup for every metadata message: upstream changes the
+    // array order even when all station locations themselves are unchanged.
+    kyoshinJapanStationKeyBySourceIndex.length = 0;
+    let addedCount = 0;
+    descriptors.forEach(({ stationIndex, lat, lon, stationKey }) => {
+        kyoshinJapanStationKeyBySourceIndex[stationIndex] = stationKey;
+        if (kyoshinJapanMarkersByKey.has(stationKey)) return;
+        addKyoshinStationMarkers('BO', stationIndex, lat, lon, stationKey);
+        addedCount += 1;
+    });
+    return addedCount;
+}
+
+function retireKyoshinStationMarkers(markersForPoint) {
+    if (!markersForPoint || markersForPoint.length === 0) return;
+
+    // Draw the new point first, then remove only the replaced point after the
+    // requested 0.4-second overlap.  A metadata delta therefore never makes
+    // the entire Japanese network vanish and reappear.
+    const retiredMarkers = [...markersForPoint];
+    kyoshinRetiredMarkerSets.add(retiredMarkers);
+    window.setTimeout(() => {
+        kyoshinRetiredMarkerSets.delete(retiredMarkers);
+        retiredMarkers.forEach(marker => kyoshinLayerGroup.removeLayer(marker));
+    }, 400);
+}
+
+function buildKyoshinStations(stationsByGroup) {
+    const descriptorsByGroup = Object.fromEntries(
+        KSH_STATION_GROUPS.map(group => [group, getStationDescriptors(stationsByGroup, group)])
+    );
+    const japanAddedCount = reconcileJapanStationMetadata(descriptorsByGroup.BO);
+    // Japanese idx values are a transient array position. The geographic
+    // station key is the only safe identity to include in the BO signature.
+    const layoutSignature = KSH_STATION_GROUPS.map(group => descriptorsByGroup[group]
+        .map(({ stationIndex, lat, lon, stationKey }) => group === 'BO'
+            ? stationKey
+            : `${stationIndex}:${lat.toFixed(6)}:${lon.toFixed(6)}`)
+        .sort()
+        .join(','))
+        .join('|');
+
+    // Index-to-key mapping above still needs refreshing on every meta message,
+    // but no Leaflet work is needed when the actual location set is unchanged.
+    if (layoutSignature === kyoshinStationLayoutSignature) return;
+
+    let stationCount = kyoshinJapanMarkersByKey.size;
+    let addedCount = japanAddedCount;
+    let movedCount = 0;
+    let removedCount = 0;
+    KSH_STATION_GROUPS.forEach(group => {
+        // Keep all observed Japanese station markers at their fixed location.
+        // A snapshot can omit 1–3 records temporarily, and it may assign the
+        // same station a different idx in its next update.
+        if (group === 'BO') return;
+        const incomingStations = descriptorsByGroup[group];
+        const incomingIndexes = new Set();
+        stationCount += incomingStations.length;
+
+        incomingStations.forEach(({ stationIndex, lat, lon }) => {
+            incomingIndexes.add(stationIndex);
+            const previousCoordinates = kyoshinStationCoordinates[group][stationIndex];
+            if (previousCoordinates
+                && previousCoordinates.lat === lat
+                && previousCoordinates.lon === lon) return;
+
+            const previousMarkers = kyoshinMarkers[group][stationIndex];
+            addKyoshinStationMarkers(group, stationIndex, lat, lon);
+            if (previousMarkers) {
+                movedCount += 1;
+                retireKyoshinStationMarkers(previousMarkers);
+            } else {
+                addedCount += 1;
+            }
+        });
+
+        kyoshinStationCoordinates[group].forEach((coordinates, stationIndex) => {
+            if (!coordinates || incomingIndexes.has(stationIndex)) return;
+            const previousMarkers = kyoshinMarkers[group][stationIndex];
+            kyoshinStationCoordinates[group][stationIndex] = undefined;
+            kyoshinMarkers[group][stationIndex] = undefined;
+            if (previousMarkers) {
+                removedCount += 1;
+                retireKyoshinStationMarkers(previousMarkers);
+            }
+        });
+    });
+
+    isKyoshinLoaded = stationCount > 0;
+    kyoshinStationLayoutSignature = layoutSignature;
+    if (isKyoshinEnabled && !map.hasLayer(kyoshinLayerGroup)) map.addLayer(kyoshinLayerGroup);
+    updateKyoshinMarkerSize();
+    console.info(`한국·일본 지진계 ${stationCount.toLocaleString()}개: 추가 ${addedCount}, 이동 ${movedCount}, 제거 ${removedCount}`);
+}
+
+function applyKoreanReadings(group, update) {
+    if (!update || !Array.isArray(update.mmi)) return;
+
+    const indexes = Array.isArray(update.idx)
+        ? update.idx
+        : update.mmi.map((_, index) => index);
+
+    update.mmi.forEach((mmi, position) => {
+        const index = Number(indexes[position]);
+        if (!Number.isInteger(index) || index < 0) return;
+        kyoshinReadings[group][index] = mmi;
+        refreshKoreanStation(group, index);
+    });
+}
+
+function applyJapanReadings(update) {
+    if (!update) return;
+    const reading = kyoshinReadings.BO;
+    const changedIndexes = new Set();
+
+    ['shindo', 'pga', 'ignored', 'detection'].forEach(field => {
+        if (!Array.isArray(update[field])) return;
+        reading[field] = update[field].slice();
+        update[field].forEach((_, index) => changedIndexes.add(index));
+    });
+
+    if (update.patch && typeof update.patch === 'object') {
+        Object.entries(update.patch).forEach(([field, pairs]) => {
+            if (!Array.isArray(pairs) || !Array.isArray(reading[field])) return;
+            for (let position = 0; position + 1 < pairs.length; position += 2) {
+                const index = Number(pairs[position]);
+                if (!Number.isInteger(index) || index < 0) continue;
+                reading[field][index] = pairs[position + 1];
+                changedIndexes.add(index);
+            }
         });
     }
 
-    async function loadKyoshinData() {
+    changedIndexes.forEach(index => refreshJapanStation(index));
+}
+
+function handleKyoshinMessage(event) {
+    const parseMessage = text => {
+        let data;
         try {
-            const response = await fetch('public/data/ddd.json');
-            if (!response.ok) throw new Error("ddd.json 로드 실패");
-            const data = await response.json();
-            
-            data.items.forEach(coord => {
-                const markersForPoint = [];
-                
-                [-360, 0, 360].forEach(offset => {
-                    const marker = L.circleMarker([coord[0], coord[1] + offset], {
-                        radius: 3,         
-                        fillColor: "transparent",
-                        color: "transparent",
-                        weight: 0,
-                        fillOpacity: 1.0,
-                        interactive: false
-                    });
-                    markersForPoint.push(marker);
-                    kyoshinLayerGroup.addLayer(marker);
-                });
-                
-                kyoshinMarkers.push(markersForPoint); 
-            });
-            isKyoshinLoaded = true;
-            updateKyoshinMarkerSize(); 
-            fetchRealTimeKyoshin(); 
+            data = JSON.parse(text);
         } catch (error) {
-            console.error(error);
-            alert("지진계 기능을 위한 'ddd.json' 파일을 찾을 수 없습니다.");
-            document.getElementById('kyoshin-toggle').click(); 
+            console.warn('지진계 WebSocket 메시지를 해석하지 못했습니다.', error);
+            return;
         }
+
+        if (data.type === 'meta' && data.STATIONS) buildKyoshinStations(data.STATIONS);
+        applyKoreanReadings('KS', data.KS);
+        applyKoreanReadings('OR', data.OR);
+        applyJapanReadings(data.BO);
+    };
+
+    if (typeof event.data === 'string') {
+        parseMessage(event.data);
+    } else if (event.data instanceof Blob) {
+        event.data.text().then(parseMessage).catch(error => {
+            console.warn('지진계 WebSocket 바이너리 메시지를 읽지 못했습니다.', error);
+        });
+    } else if (event.data instanceof ArrayBuffer) {
+        parseMessage(new TextDecoder().decode(event.data));
     }
+}
 
-    async function fetchRealTimeKyoshin() {
-        if (!isKyoshinEnabled || !isKyoshinLoaded) return;
+function cancelKyoshinReconnect() {
+    if (kyoshinReconnectTimer) window.clearTimeout(kyoshinReconnectTimer);
+    kyoshinReconnectTimer = null;
+}
 
-        const now = new Date();
-        now.setSeconds(now.getSeconds() - 3); 
-        
-        const y = now.getFullYear();
-        const m = String(now.getMonth() + 1).padStart(2, '0');
-        const d = String(now.getDate()).padStart(2, '0');
-        const hh = String(now.getHours()).padStart(2, '0');
-        const mm = String(now.getMinutes()).padStart(2, '0');
-        const ss = String(now.getSeconds()).padStart(2, '0');
+function scheduleKyoshinReconnect() {
+    if (!isKyoshinEnabled || kyoshinReconnectTimer) return;
 
-        const url = `https://weather-kyoshin.east.edge.storage-yahoo.jp/RealTimeData/${y}${m}${d}/${y}${m}${d}${hh}${mm}${ss}.json`;
+    kyoshinReconnectAttempt += 1;
+    const delay = Math.min(10_000, 1_000 * kyoshinReconnectAttempt);
+    kyoshinReconnectTimer = window.setTimeout(() => {
+        kyoshinReconnectTimer = null;
+        openKyoshinSocket();
+    }, delay);
+}
 
-        try {
-            const response = await fetch(url);
-            if (!response.ok) throw new Error();
-            
-            const data = await response.json();
-            const intensityStr = data.realTimeData.intensity || ""; 
+function openKyoshinSocket() {
+    if (!isKyoshinEnabled) return;
+    if (kyoshinSocket && (kyoshinSocket.readyState === WebSocket.OPEN || kyoshinSocket.readyState === WebSocket.CONNECTING)) return;
 
-            for (let i = 0; i < intensityStr.length; i++) {
-                if (kyoshinMarkers[i]) {
-                    const char = intensityStr[i];
-                    const pickedColor = kyoshinColorMap[char] || "transparent";
+    cancelKyoshinReconnect();
+    const toggle = document.getElementById('kyoshin-toggle');
+    toggle.title = '한국·일본 지진계 서버에 연결 중입니다.';
 
-                    kyoshinMarkers[i].forEach(marker => {
-                        marker.setStyle({ fillColor: pickedColor });
-                    });
-                }
+    try {
+        const socket = new WebSocket(KSH_SEISMOMETER_WS_URL);
+        kyoshinSocket = socket;
+
+        socket.addEventListener('open', () => {
+            if (kyoshinSocket !== socket) return;
+            kyoshinReconnectAttempt = 0;
+            toggle.title = '한국·일본 지진계가 실시간으로 연결되었습니다.';
+        });
+
+        socket.addEventListener('message', handleKyoshinMessage);
+
+        socket.addEventListener('error', () => {
+            if (kyoshinSocket === socket) {
+                toggle.title = '한국·일본 지진계 연결 오류: 자동으로 재시도합니다.';
             }
-        } catch (e) {}
+        });
+
+        socket.addEventListener('close', () => {
+            if (kyoshinSocket !== socket) return;
+            kyoshinSocket = null;
+            if (isKyoshinEnabled) {
+                toggle.title = '한국·일본 지진계 연결이 끊겼습니다. 자동으로 재접속합니다.';
+                scheduleKyoshinReconnect();
+            }
+        });
+    } catch (error) {
+        console.error('지진계 WebSocket을 열지 못했습니다.', error);
+        scheduleKyoshinReconnect();
     }
+}
 
-    document.getElementById('kyoshin-toggle').addEventListener('click', function() {
-        isKyoshinEnabled = !isKyoshinEnabled;
-        if (isKyoshinEnabled) {
-            this.innerText = '📡 지진계 켜짐';
-            this.style.color = '#17DF69';
-            this.style.borderColor = '#17DF69';
+function closeKyoshinSocket() {
+    cancelKyoshinReconnect();
+    if (!kyoshinSocket) return;
 
-            map.addLayer(kyoshinLayerGroup);
+    const socket = kyoshinSocket;
+    kyoshinSocket = null;
+    socket.close(1000, '지진계 레이어를 사용자가 끔');
+}
 
-            if (!isKyoshinLoaded) {
-                loadKyoshinData();
-            } else {
-                updateKyoshinMarkerSize();
-                fetchRealTimeKyoshin();
-            }
-            kyoshinIntervalId = setInterval(fetchRealTimeKyoshin, 1000); 
-        } else {
-            this.innerText = '📡 지진계 꺼짐';
-            this.style.color = '#888';
-            this.style.borderColor = 'var(--border)';
+document.getElementById('kyoshin-toggle').addEventListener('click', function() {
+    isKyoshinEnabled = !isKyoshinEnabled;
+    if (isKyoshinEnabled) {
+        this.innerText = '📡 지진계 켜짐';
+        this.style.color = '#17DF69';
+        this.style.borderColor = '#17DF69';
 
-            map.removeLayer(kyoshinLayerGroup);
-            clearInterval(kyoshinIntervalId);
-        }
-    });
-    // ============================================
-    // 실시간 지진계 처리 파트 끝
-    // ============================================
+        map.addLayer(kyoshinLayerGroup);
+        updateKyoshinMarkerSize();
+        openKyoshinSocket();
+    } else {
+        this.innerText = '📡 지진계 꺼짐';
+        this.style.color = '#888';
+        this.style.borderColor = 'var(--border)';
+
+        map.removeLayer(kyoshinLayerGroup);
+        // Pending old points belong to the same layer group and their timers
+        // will discard them shortly. Keep the current points intact so the
+        // next toggle does not need to recreate the whole network.
+        kyoshinRetiredMarkerSets.clear();
+        closeKyoshinSocket();
+    }
+});
+// ============================================
+// 실시간 지진계 처리 파트 끝
+// ============================================

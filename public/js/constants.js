@@ -1,4 +1,6 @@
     let currentFilter = 'all';
+    // Empty means the unified feed. Otherwise these keys are ORed together.
+    const selectedFilterKeys = new Set();
     let map;
     let activeMarkers = []; 
     let epicenterMarkers = []; 
@@ -10,19 +12,59 @@
     let isSoundEnabled = false;
     const alertSound = new Audio('https://assets.mixkit.co/active_storage/sfx/2574/2574-preview.mp3');
     let isMarkersVisible = true;
+    const SOURCE_FILTER_MAP = {
+        all: null,
+        korea: 'KMA',
+        japan: 'JMA',
+        emsc: 'EMSC',
+        usgs: 'USGS',
+        ingv: 'INGV',
+        ipgp: 'IPGP',
+        usp: 'USP',
+        geonet: 'GEONET',
+        gfz: 'GFZ',
+        ncedc: 'NCEDC',
+        scedc: 'SCEDC',
+        ethz: 'ETHZ',
+        niep: 'NIEP',
+        noa: 'NOA',
+        ga: 'GA',
+        bgs: 'BGS',
+        bmkg: 'BMKG',
+        knmi: 'KNMI'
+    };
+
+    function getSelectedFilterSources() {
+        return [...selectedFilterKeys]
+            .map(key => SOURCE_FILTER_MAP[key])
+            .filter(Boolean);
+    }
+
+    function matchesSelectedFilters(earthquake) {
+        const selectedSources = getSelectedFilterSources();
+        return selectedSources.length === 0
+            || selectedSources.some(source => earthquake.sources?.includes(source));
+    }
     const bounds = {
         all: { center: [25.0, 130.0], zoom: 3 },
-        korea: { minLat: 32.0, maxLat: 43.0, minLng: 124.0, maxLng: 132.0, center: [36.5, 128.0], zoom: 6 },
+        korea: { center: [36.5, 128.0], zoom: 6 },
         emsc: { center: [48.0, 15.0], zoom: 4 },
         japan: { center: [36.0, 138.0], zoom: 5 },
         usgs: { center: [38.0, -97.0], zoom: 4 },
         ingv: { center: [41.9, 12.5], zoom: 5 },
+        ipgp: { center: [46.2, 2.2], zoom: 5 },
         usp: { center: [-14.0, -51.0], zoom: 4 }, // 브라질 USP 바운드 추가
         geonet: { center: [-41.0, 174.0], zoom: 5 },
         gfz: { center: [51.0, 10.0], zoom: 4 },
+        ncedc: { center: [38.0, -122.0], zoom: 6 },
+        scedc: { center: [34.2, -118.2], zoom: 6 },
+        ethz: { center: [46.8, 8.2], zoom: 6 },
+        niep: { center: [45.9, 25.0], zoom: 6 },
+        noa: { center: [38.5, 23.7], zoom: 6 },
         ga: { center: [-25.0, 134.0], zoom: 4 },
         bgs: { center: [54.5, -3.0], zoom: 5 },
-        phivolcs: { center: [12.2, 121.8], zoom: 6 }
+        bmkg: { center: [-2.5, 118.0], zoom: 5 },
+        knmi: { center: [16.0, -62.0], zoom: 5 }
     };
 
     const prefCoords = {

@@ -1,4 +1,4 @@
-    function getHistoryLimitDateString(days = 14) {
+    function getHistoryLimitDateString(days = 7) {
         const d = new Date();
         d.setDate(d.getDate() - days);
         return d.toISOString().split('T')[0];

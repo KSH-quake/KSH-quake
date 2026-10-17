@@ -7,7 +7,71 @@
             }
         });
     }
+    const BASE_MAPS = [
+        {
+            name: 'Esri Dark Gray',
+            url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+            options: {
+                maxZoom: 16,
+                attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ'
+            }
+        },
+        {
+            name: 'OpenStreetMap Darkened',
+            url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+            options: {
+                maxZoom: 19,
+                className: 'ksh-darkened-osm',
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            }
+        }
+    ];
+    let baseMapLayer = null;
+    let baseMapIndex = 0;
+
+    function loadBaseMap(index) {
+        const source = BASE_MAPS[index];
+        if (!source) return;
+
+        if (baseMapLayer) map.removeLayer(baseMapLayer);
+        baseMapIndex = index;
+        let tileErrors = 0;
+        let firstTileLoaded = false;
+        baseMapLayer = L.tileLayer(source.url, {
+            ...source.options,
+            updateWhenIdle: true,
+            keepBuffer: 2
+        }).addTo(map);
+
+        baseMapLayer.on('tileload', () => {
+            firstTileLoaded = true;
+            const notice = document.getElementById('map-network-notice');
+            if (notice) notice.remove();
+        });
+
+        baseMapLayer.on('tileerror', () => {
+            tileErrors += 1;
+            if (tileErrors >= 3 && baseMapIndex < BASE_MAPS.length - 1) {
+                loadBaseMap(baseMapIndex + 1);
+            } else if (tileErrors >= 3 && !firstTileLoaded) {
+                showMapNetworkNotice();
+            }
+        });
+    }
+
+    function showMapNetworkNotice() {
+        if (document.getElementById('map-network-notice')) return;
+        const notice = document.createElement('div');
+        notice.id = 'map-network-notice';
+        notice.textContent = '지도 타일을 불러오지 못했습니다. 네트워크에서 OpenStreetMap/Esri 접근을 허용한 뒤 새로고침하세요.';
+        document.getElementById('map').appendChild(notice);
+    }
+
     function initMap() {
+        if (!window.L) {
+            showMapNetworkNotice();
+            return;
+        }
         map = L.map('map', { 
             center: bounds.all.center, 
             zoom: bounds.all.zoom, 
@@ -15,10 +79,14 @@
             worldCopyJump: true
         });
         
-        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(map);
+        // Both sources are keyless. The OSM fallback is darkened in CSS to
+        // preserve visibility if Esri is unavailable.
+        loadBaseMap(0);
         L.control.zoom({ position: 'bottomright' }).addTo(map);
 
         map.on('zoomend', updateKyoshinMarkerSize);
+        window.addEventListener('resize', () => map.invalidateSize());
+        setTimeout(() => map.invalidateSize(), 0);
     }
 
     function activateEarthquake(eq, itemElement) {
@@ -29,7 +97,8 @@
         }
         
         if (eq.lat && eq.lng) {
-            map.flyTo([eq.lat, eq.lng], currentFilter === 'all' ? 6 : 7, { duration: 1.2 });
+            const selectedSourceCount = getSelectedFilterSources().length;
+            map.flyTo([eq.lat, eq.lng], selectedSourceCount === 1 ? 7 : 6, { duration: 1.2 });
             drawActiveData(eq); 
         }
     }

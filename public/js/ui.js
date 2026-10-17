@@ -37,6 +37,38 @@
         }
     }
 
+    // Space toggles a clean monitoring view. Do not intercept Space while a
+    // user is operating a native control, where it has its normal behaviour.
+    let isMinimalMonitorMode = false;
+    let tabBeforeMinimalMonitorMode = 'history';
+
+    function setMinimalMonitorMode(enabled) {
+        if (isMinimalMonitorMode === enabled) return;
+        isMinimalMonitorMode = enabled;
+
+        if (enabled) {
+            tabBeforeMinimalMonitorMode = document.getElementById('sources-tab').classList.contains('active')
+                ? 'sources'
+                : 'history';
+            switchTab('history');
+        } else {
+            switchTab(tabBeforeMinimalMonitorMode);
+        }
+
+        document.body.classList.toggle('minimal-monitor-mode', enabled);
+        // The sidebar changes width/contents in this mode, so let Leaflet
+        // recalculate its tile and control positions on the next frame.
+        window.requestAnimationFrame(() => map.invalidateSize());
+    }
+
+    document.addEventListener('keydown', event => {
+        if (event.code !== 'Space' || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+        if (event.target.closest?.('button, input, textarea, select, [contenteditable="true"]')) return;
+
+        event.preventDefault();
+        setMinimalMonitorMode(!isMinimalMonitorMode);
+    });
+
     function updateClock() {
         const now = new Date();
         const hours = String(now.getHours()).padStart(2, '0');
@@ -62,28 +94,57 @@
         
         setTimeout(() => { if(container.contains(toast)) toast.remove(); }, 5000);
     }
+    function updateFilterControls() {
+        const filterButtons = [...document.querySelectorAll('.filter-btn')];
+        filterButtons.forEach(button => {
+            const key = button.getAttribute('data-filter');
+            const isSelected = key === 'all'
+                ? selectedFilterKeys.size === 0
+                : selectedFilterKeys.has(key);
+            button.classList.toggle('active', isSelected);
+            button.setAttribute('aria-pressed', String(isSelected));
+        });
+
+        const selectedLabels = filterButtons
+            .filter(button => selectedFilterKeys.has(button.getAttribute('data-filter')))
+            .map(button => button.innerText.trim());
+        const label = selectedLabels.length === 0
+            ? '통합(최근 500개)'
+            : selectedLabels.length <= 2
+                ? selectedLabels.join(' + ')
+                : `${selectedLabels.slice(0, 2).join(' + ')} 외 ${selectedLabels.length - 2}개`;
+        document.getElementById('current-filter-label').innerHTML = `🌍 지진 필터: ${label} <span style="font-size: 0.7rem;">▼</span>`;
+    }
+
     document.querySelectorAll('.filter-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
-            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-            e.target.classList.add('active');
-            currentFilter = e.target.getAttribute('data-filter');
-            
-            document.getElementById('current-filter-label').innerHTML = `🌍 필터 모드 변경: ${e.target.innerText} <span style="font-size: 0.7rem;">▼</span>`;
-            
-            // 클릭 시 드롭다운 닫기 효과 (클릭하면 바로 숨겨졌다가 복구됨)
-            const dropdownContent = document.querySelector('.dropdown-content');
-            dropdownContent.style.display = 'none';
-            setTimeout(() => dropdownContent.style.display = '', 100);
+            const selectedKey = e.currentTarget.getAttribute('data-filter');
+            if (selectedKey === 'all') {
+                selectedFilterKeys.clear();
+            } else if (selectedFilterKeys.has(selectedKey)) {
+                selectedFilterKeys.delete(selectedKey);
+            } else {
+                selectedFilterKeys.add(selectedKey);
+            }
+
+            const selectedKeys = [...selectedFilterKeys];
+            currentFilter = selectedKeys.length === 0
+                ? 'all'
+                : selectedKeys.length === 1
+                    ? selectedKeys[0]
+                    : 'multiple';
+            updateFilterControls();
 
             lastLatestEqId = null; 
             
-            if(bounds[currentFilter]) {
+            if (selectedKeys.length === 1 && bounds[currentFilter]) {
                 map.flyTo(bounds[currentFilter].center, bounds[currentFilter].zoom, { duration: 1 });
             }
             
-            fetchUnifiedData();
+            fetchUnifiedData({ force: true });
         });
     });
+    updateFilterControls();
     function renderListAndMap(data, shouldAutoActivateFirst) {
         const listEl = document.getElementById('history-list');
         listEl.innerHTML = '';
@@ -95,28 +156,50 @@
             return;
         }
 
+        const escapeRecordText = value => String(value ?? '').replace(/[&<>'"]/g, character => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+        }[character]));
+        const twoDigits = value => String(value).padStart(2, '0');
+        const formatRecordTime = time => `${time.getFullYear()}/${twoDigits(time.getMonth() + 1)}/${twoDigits(time.getDate())} ${twoDigits(time.getHours())}:${twoDigits(time.getMinutes())}`;
+        const getRecordIntensity = eq => {
+            if (eq.source === 'JMA' && Number.isFinite(Number(eq.rawIntensity))) {
+                return { country: '🇯🇵', label: '일본 진도', value: getJmaScaleText(Number(eq.rawIntensity)), className: 'japan' };
+            }
+            if (eq.source === 'KMA' && Number.isFinite(Number(eq.rawIntensity))) {
+                const koreanNumerals = ['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', 'Ⅸ'];
+                const level = Math.max(1, Math.min(koreanNumerals.length, Math.round(Number(eq.rawIntensity))));
+                return { country: '🇰🇷', label: '한국 진도', value: koreanNumerals[level - 1], className: 'korea' };
+            }
+            return null;
+        };
+
         data.forEach((eq, index) => {
-            const timeStr = eq.time.toLocaleString('ko-KR', { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit' });
+            const timeStr = formatRecordTime(eq.time);
             const sourceBadges = eq.sources.map(src => `<div class="eq-source src-${src.toLowerCase()}">${src}</div>`).join('');
             const magDisplay = eq.mag > 0 ? eq.mag.toFixed(1) : "N/A";
-            const depthDisplay = (eq.depth === "-") ? "- km" : `${eq.depth} km`;
-
-            let intensityHtml = "";
-            if (eq.sources.includes('JMA') && eq.scaleInfo.intensityText !== "-") {
-                intensityHtml = `<div class="metric-box"><div class="metric-label">최대진도</div><div class="metric-val" style="color:${eq.scaleInfo.color};">${eq.scaleInfo.intensityText}</div></div>`;
-            }
+            const depthDisplay = (eq.depth === "-") ? "-" : `${eq.depth}`;
+            const intensity = getRecordIntensity(eq);
+            const intensityHtml = intensity
+                ? `<span class="record-intensity record-intensity-${intensity.className}" aria-label="${intensity.label} ${intensity.value}"><span>${intensity.country}</span> ${intensity.label} <strong>${intensity.value}</strong></span>`
+                : '';
 
             const item = document.createElement('div');
             item.className = `eq-item sc-${eq.scaleInfo.class}`;
+            item.style.setProperty('--record-scale', eq.scaleInfo.color);
             item.innerHTML = `
-                <div class="eq-header"><div class="eq-place">${eq.place}</div><div class="eq-sources-wrap">${sourceBadges}</div></div>
-                <div class="eq-details">
-                    <div class="eq-time">${timeStr}</div>
-                    <div class="eq-metrics">
-                        <div class="metric-box"><div class="metric-label">규모(M)</div><div class="metric-val c-${eq.scaleInfo.class}">${magDisplay}</div></div>
-                        <div class="metric-box"><div class="metric-label">깊이</div><div class="metric-val" style="color:#ddd">${depthDisplay}</div></div>
+                <div class="record-magnitude" aria-label="규모 ${magDisplay}">
+                    <span>M</span><strong>${magDisplay}</strong>
+                </div>
+                <div class="record-main">
+                    <div class="eq-place">${escapeRecordText(eq.place)}</div>
+                    <div class="record-subline">
+                        <time class="eq-time">${timeStr}</time>
+                        <span class="eq-sources-wrap">${sourceBadges}</span>
                         ${intensityHtml}
                     </div>
+                </div>
+                <div class="record-depth" aria-label="깊이 ${depthDisplay} 킬로미터">
+                    <span>깊이</span><strong>${depthDisplay}</strong><small>km</small>
                 </div>
             `;
             

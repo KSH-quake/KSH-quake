@@ -1,453 +1,458 @@
+    // A source is only useful when its complete request can finish within 7 seconds.
+    // Keep a small margin for parsing and retry bookkeeping inside that budget.
+    const EARTHQUAKE_SOURCE_TIMEOUT_MS = 7000;
+    const EARTHQUAKE_POLL_TIMEOUT_MS = 6500;
+    const EARTHQUAKE_HISTORY_DAYS = 7;
+    const KMA_HISTORY_DAYS = 14;
+    const UNIFIED_EARTHQUAKE_LIMIT = 500;
+    const UNIFIED_DATA_POLL_INTERVAL_MS = 15000;
+    let unifiedFetchInFlight = false;
+    let queuedUnifiedFetch = false;
+    const sourceCache = {};
+    const sourceState = {};
+    let lastRenderedFingerprint = null;
+
+    const SOURCE_REFRESH_INTERVAL_MS = {
+        default: 7000
+    };
+
+    function withCacheBust(url) {
+        const separator = url.includes('?') ? '&' : '?';
+        return `${url}${separator}_=${Date.now()}`;
+    }
+
+    async function fetchTextWithTimeout(url, options = {}, timeoutMs = EARTHQUAKE_POLL_TIMEOUT_MS) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+        try {
+            const response = await fetch(url, {
+                cache: 'no-store',
+                ...options,
+                signal: controller.signal
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            return await response.text();
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    function proxyUrlsFor(url, skipDirect = false) {
+        const proxiedUrls = [
+            `https://proxy.cors.dev/${url}`,
+            `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
+            `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`
+        ];
+        return skipDirect ? proxiedUrls : [url, ...proxiedUrls];
+    }
+
+    async function fetchTextAny(url, options = {}) {
+        const targetUrl = options.cacheBust ? withCacheBust(url) : url;
+        const attempts = options.proxy === false ? [targetUrl] : proxyUrlsFor(targetUrl, options.skipDirect);
+        const headers = new Headers(options.headers || {});
+        if (!headers.has('Accept')) headers.set('Accept', options.accept || '*/*');
+
+        let lastError = null;
+        const deadline = Date.now() + EARTHQUAKE_SOURCE_TIMEOUT_MS;
+        for (const attemptUrl of attempts) {
+            const remainingMs = deadline - Date.now();
+            if (remainingMs <= 0) break;
+
+            try {
+                const requestTimeout = Math.min(
+                    options.timeoutMs || EARTHQUAKE_POLL_TIMEOUT_MS,
+                    remainingMs
+                );
+                const text = await fetchTextWithTimeout(attemptUrl, { headers }, requestTimeout);
+                if (text && text.trim()) return text;
+                lastError = new Error('empty response');
+            } catch (e) {
+                lastError = e;
+            }
+        }
+
+        throw lastError || new Error('7초 안에 응답하지 않았습니다.');
+    }
+
+    async function fetchJSONAny(url, options = {}) {
+        const text = await fetchTextAny(url, {
+            ...options,
+            accept: options.accept || 'application/json,text/plain,*/*'
+        });
+        return JSON.parse(text);
+    }
+
+    function parseDateValue(value, assumeUtc = false) {
+        if (value === null || value === undefined || value === '') return new Date(NaN);
+        if (typeof value === 'number') return new Date(value < 1000000000000 ? value * 1000 : value);
+
+        let text = String(value).trim();
+        if (!text) return new Date(NaN);
+        if (/^\d{4}[./]\d{1,2}[./]\d{1,2}/.test(text)) {
+            // Replace only the three date components.  Replacing every dot
+            // would corrupt SCEDC's fractional seconds (.5600) into -5600.
+            text = text.replace(/^(\d{4})[./](\d{1,2})[./](\d{1,2})/, '$1-$2-$3');
+        }
+        // SCEDC FDSN returns e.g. "2026/10/17 01:50:33.5600" in UTC.
+        // Convert separators before adding T/Z; otherwise browsers interpret it
+        // as local time and the displayed Korean time is nine hours wrong.
+        if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(text)) text = text.replace(' ', 'T');
+        if (assumeUtc && /^\d{4}-\d{2}-\d{2}T/.test(text) && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(text)) text += 'Z';
+        // JavaScript Date accepts milliseconds to three digits.  SCEDC emits
+        // four decimal places (for example .5600), so keep millisecond precision.
+        text = text.replace(/(\.\d{3})\d+(?=Z$|[+-]\d{2}:?\d{2}$)/, '$1');
+        return new Date(text);
+    }
+
+    function numberOrZero(value) {
+        const num = parseFloat(String(value ?? '').replace(/[^\d.\-]/g, ''));
+        return Number.isFinite(num) ? num : 0;
+    }
+
+    function cleanDepth(value) {
+        if (value === '-') return '-';
+        const num = numberOrZero(value);
+        return Number.isFinite(num) ? Math.abs(num) : 0;
+    }
+
+    function safeEvent(eq) {
+        if (!eq) return null;
+
+        const time = eq.time instanceof Date ? eq.time : parseDateValue(eq.time);
+        const lat = parseFloat(eq.lat);
+        const lng = parseFloat(eq.lng);
+        if (Number.isNaN(time.getTime()) || Number.isNaN(lat) || Number.isNaN(lng)) return null;
+
+        const mag = numberOrZero(eq.mag);
+        const depth = cleanDepth(eq.depth);
+        const scaleInfo = getUnifiedScale(mag, eq.rawIntensity, eq.source);
+
+        return {
+            ...eq,
+            time,
+            lat,
+            lng,
+            mag,
+            depth: typeof depth === 'number' ? depth.toFixed(1) : depth,
+            place: translateRegion(eq.place || '위치 알 수 없음'),
+            scaleInfo
+        };
+    }
+
+    function koreaDateDaysAgo(days) {
+        const parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Seoul',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit'
+        }).formatToParts(new Date(Date.now() - (days * 24 * 60 * 60 * 1000)));
+        const value = Object.fromEntries(parts
+            .filter(part => part.type !== 'literal')
+            .map(part => [part.type, part.value]));
+        return `${value.year}-${value.month}-${value.day}`;
+    }
+
+    function buildKmaSearchUrl() {
+        const params = new URLSearchParams({
+            schOption: '',
+            xls: '0',
+            startTm: koreaDateDaysAgo(KMA_HISTORY_DAYS),
+            endTm: koreaDateDaysAgo(0),
+            startSize: '',
+            endSize: '',
+            startLat: '',
+            endLat: '',
+            startLon: '',
+            endLon: '',
+            lat: '',
+            lon: '',
+            dist: '',
+            keyword: '',
+            dpType: 'a'
+        });
+        return `https://www.weather.go.kr/w/earthquake-volcano/search/korea.do?${params.toString()}`;
+    }
+
+    function kmaText(html) {
+        return String(html)
+            .replace(/<br\s*\/?\s*>/gi, ' ')
+            .replace(/<[^>]*>/g, ' ')
+            .replace(/&nbsp;/gi, ' ')
+            .replace(/&amp;/gi, '&')
+            .replace(/&lt;/gi, '<')
+            .replace(/&gt;/gi, '>')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function parseKmaTime(value) {
+        const match = String(value).match(/(\d{4})\/(\d{2})\/(\d{2})\s+(\d{2}):(\d{2}):(\d{2})/);
+        return match ? `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}+09:00` : '';
+    }
+
+    function parseKmaIntensity(value) {
+        const numerals = ['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', 'Ⅸ'];
+        for (let index = numerals.length - 1; index >= 0; index -= 1) {
+            if (String(value).includes(numerals[index])) return index + 1;
+        }
+        return null;
+    }
+
+    function parseKmaSearchPage(html) {
+        const table = String(html).match(/<table\b[^>]*\bid\s*=\s*["']excel_body["'][^>]*>[\s\S]*?<\/table>/i);
+        if (!table) throw new Error('기상청 지진 검색 결과 표를 찾지 못했습니다.');
+
+        const rows = table[0].match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi) || [];
+        return rows.map(row => {
+            const cells = row.match(/<td\b[^>]*>[\s\S]*?<\/td>/gi) || [];
+            if (cells.length < 8) return null;
+
+            const values = cells.map(kmaText);
+            const time = parseKmaTime(values[1]);
+            if (!time) return null;
+            return {
+                // The table's first column is its changing result-order number;
+                // the occurrence time is the stable KMA event identifier here.
+                id: `KMA_${time.replace(/\D/g, '')}`,
+                source: 'KMA',
+                time,
+                mag: values[2],
+                depth: values[3],
+                rawIntensity: parseKmaIntensity(values[4]),
+                lat: values[5],
+                lng: values[6],
+                place: values[7]
+            };
+        }).filter(Boolean);
+    }
+
     async function fetchKMA() {
         try {
-            const today = new Date();
-            const past = new Date();
-            past.setDate(today.getDate() - 14); 
-
-            const formatDate = (d) => {
-                const yyyy = d.getFullYear();
-                const mm = String(d.getMonth() + 1).padStart(2, '0');
-                const dd = String(d.getDate()).padStart(2, '0');
-                return `${yyyy}-${mm}-${dd}`;
-            };
-
-            const startTm = formatDate(past);
-            const endTm = formatDate(today);
-
-            const targetUrl = `https://www.weather.go.kr/w/earthquake-volcano/search/korea.do?schOption=&xls=0&startTm=${startTm}&endTm=${endTm}&startSize=&endSize=&startLat=&endLat=&startLon=&endLon=&lat=&lon=&dist=&keyword=&dpType=a`;
-            const proxyUrl = `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetUrl)}`;
-            
-            const res = await fetch(proxyUrl);
-            if (!res.ok) throw new Error(`프록시 응답 오류: ${res.status}`);
-            
-            const htmlText = await res.text(); 
-            if (!htmlText || htmlText.length < 100) throw new Error("데이터를 가져오지 못했습니다.");
-            
-            const parser = new DOMParser();
-            const doc = parser.parseFromString(htmlText, 'text/html');
-            const rows = doc.querySelectorAll('table tbody tr');
-            
-            let itemsArray = [];
-            
-            rows.forEach(row => {
-                const cols = row.querySelectorAll('td');
-                if (cols.length >= 8) {
-                    const timeRaw = cols[1].textContent || "";
-                    const timeStr = timeRaw.trim().replace(/\n/g, ' ').replace(/\s+/g, ' '); 
-                    const magStr = (cols[2].textContent || "").trim();
-                    const depthStr = (cols[3].textContent || "").trim();
-                    const rawIntensityStr = (cols[4].textContent || "").trim();
-                    const latStr = (cols[5].textContent || "").replace(/[^0-9.]/g, '');
-                    const lngStr = (cols[6].textContent || "").replace(/[^0-9.]/g, '');
-                    const placeStr = (cols[7].textContent || "").trim();
-                    
-                    if(!timeStr || timeStr.includes("발생시각") || timeStr.includes("자료가 없습니다") || timeStr === "") return;
-                    
-                    const time = new Date(timeStr.replace(/\//g, '-'));
-                    if (isNaN(time.getTime())) return;
-                    
-                    let rawIntensity = null;
-                    const romanNumerals = ['Ⅰ','Ⅱ','Ⅲ','Ⅳ','Ⅴ','Ⅵ','Ⅶ','Ⅷ','Ⅸ'];
-                    romanNumerals.forEach((roman, index) => {
-                        if(rawIntensityStr.includes(roman)) rawIntensity = index + 1;
-                    });
-
-                    itemsArray.push({
-                        id: 'KMA_' + time.getTime(), source: 'KMA',
-                        place: placeStr || "위치 알 수 없음", time: time, 
-                        lat: parseFloat(latStr), lng: parseFloat(lngStr),
-                        mag: parseFloat(magStr) || 0, depth: parseFloat(depthStr) || "-", rawIntensity: rawIntensity
-                    });
-                }
+            // KMA does not grant browser CORS access. This is a public, read-only
+            // request, so route it through the keyless proxy rather than a GAS app.
+            const html = await fetchTextAny(buildKmaSearchUrl(), {
+                skipDirect: true,
+                cacheBust: true,
+                accept: 'text/html,application/xhtml+xml,*/*'
             });
-            return itemsArray;
-        } catch (e) { 
-            return []; 
+            const events = parseKmaSearchPage(html);
+            if (!events.length) throw new Error('기상청 검색 결과가 비어 있습니다.');
+            return events;
+        } catch (error) {
+            console.warn('KMA 수신 실패:', error);
+            return [];
         }
     }
 
     async function fetchJMA() {
         try {
-            const res = await fetch('https://api.p2pquake.net/v2/history?codes=551&limit=100');
-            const data = await res.json();
-            return data.map(eq => ({
-                id: 'JMA_' + eq.id, source: 'JMA',
-                place: translateRegion(eq.earthquake.hypocenter.name),
-                time: new Date(eq.time), lat: eq.earthquake.hypocenter.latitude, lng: eq.earthquake.hypocenter.longitude,
-                mag: eq.earthquake.hypocenter.magnitude === -1 ? 0 : eq.earthquake.hypocenter.magnitude, 
-                depth: Math.abs(eq.earthquake.hypocenter.depth), rawIntensity: eq.earthquake.maxScale,
-                points: eq.points
-            }));
-        } catch { return []; }
+            const data = await fetchJSONAny('https://api.p2pquake.net/v2/history?codes=551&limit=100');
+            return (Array.isArray(data) ? data : []).map(eq => {
+                const hypo = eq.earthquake?.hypocenter || {};
+                return {
+                    id: `JMA_${eq.id}`,
+                    source: 'JMA',
+                    place: hypo.name || '일본 인근',
+                    time: parseDateValue(eq.time),
+                    lat: parseFloat(hypo.latitude),
+                    lng: parseFloat(hypo.longitude),
+                    mag: hypo.magnitude === -1 ? 0 : numberOrZero(hypo.magnitude),
+                    depth: Math.abs(numberOrZero(hypo.depth)),
+                    rawIntensity: eq.earthquake?.maxScale,
+                    points: eq.points
+                };
+            });
+        } catch (e) {
+            console.warn('JMA 수신 실패:', e);
+            return [];
+        }
     }
 
     async function fetchEMSC() {
         try {
-            const startDate = getHistoryLimitDateString(14);
-            const res = await fetch(`https://www.seismicportal.eu/fdsnws/event/1/query?format=json&start=${startDate}&limit=500`);
-            const data = await res.json();
-            return data.features.map(f => ({
-                id: 'EMSC_' + f.id, source: 'EMSC',
-                place: translateRegion(f.properties.flynn_region),
-                time: new Date(f.properties.time), lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0],
-                mag: f.properties.mag, depth: Math.abs(f.geometry.coordinates[2]), rawIntensity: null
+            const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
+            const data = await fetchJSONAny(`https://www.seismicportal.eu/fdsnws/event/1/query?format=json&start=${startDate}&limit=500`);
+            return (data.features || []).map(f => ({
+                id: `EMSC_${f.id}`,
+                source: 'EMSC',
+                place: f.properties?.flynn_region || f.properties?.place || 'EMSC region',
+                time: parseDateValue(f.properties?.time, true),
+                lat: f.geometry?.coordinates?.[1],
+                lng: f.geometry?.coordinates?.[0],
+                mag: f.properties?.mag,
+                depth: Math.abs(numberOrZero(f.geometry?.coordinates?.[2])),
+                rawIntensity: null
             }));
-        } catch { return []; }
+        } catch (e) {
+            console.warn('EMSC 수신 실패:', e);
+            return [];
+        }
     }
 
     async function fetchUSGS() {
         try {
-            const res = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_week.geojson');
-            const data = await res.json();
-            return data.features.map(f => ({
-                id: 'USGS_' + f.id, source: 'USGS',
-                place: translateRegion(f.properties.place),
-                time: new Date(f.properties.time), lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0],
-                mag: f.properties.mag, depth: Math.abs(f.geometry.coordinates[2]), rawIntensity: null
+            const data = await fetchJSONAny('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_week.geojson');
+            return (data.features || []).map(f => ({
+                id: `USGS_${f.id}`,
+                source: 'USGS',
+                place: f.properties?.place || 'USGS region',
+                time: parseDateValue(f.properties?.time),
+                lat: f.geometry?.coordinates?.[1],
+                lng: f.geometry?.coordinates?.[0],
+                mag: f.properties?.mag,
+                depth: Math.abs(numberOrZero(f.geometry?.coordinates?.[2])),
+                rawIntensity: null
             }));
-        } catch { return []; }
+        } catch (e) {
+            console.warn('USGS 수신 실패:', e);
+            return [];
+        }
     }
 
     async function fetchFDSNWS(url, sourceName, placeDefault) {
         try {
-            const res = await fetch(url);
-            const data = await res.json();
-            return data.features.map(f => {
-                let timeStr = f.properties.time;
-                if (timeStr && !timeStr.endsWith('Z')) {
-                    timeStr += 'Z';
-                }
-                return {
-                    id: sourceName + '_' + f.id, source: sourceName,
-                    place: translateRegion(f.properties.place || f.properties.flynn_region || placeDefault),
-                    time: new Date(timeStr), lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0],
-                    mag: f.properties.mag, depth: Math.abs(f.geometry.coordinates[2]), rawIntensity: null
-                };
-            });
-        } catch { return []; }
+            const data = await fetchJSONAny(url);
+            return (data.features || []).map(f => ({
+                id: `${sourceName}_${f.id || f.properties?.eventid || f.properties?.id}`,
+                source: sourceName,
+                place: f.properties?.place || f.properties?.flynn_region || f.properties?.eventLocationName || placeDefault,
+                time: parseDateValue(f.properties?.time || f.properties?.Time, true),
+                lat: f.geometry?.coordinates?.[1],
+                lng: f.geometry?.coordinates?.[0],
+                mag: f.properties?.mag || f.properties?.magnitude || f.properties?.Magnitude,
+                depth: Math.abs(numberOrZero(f.geometry?.coordinates?.[2])),
+                rawIntensity: null
+            }));
+        } catch (e) {
+            console.warn(`${sourceName} 수신 실패:`, e);
+            return [];
+        }
     }
 
     async function fetchINGV() {
-        return fetchFDSNWS(`https://webservices.ingv.it/fdsnws/event/1/query?format=geojson&limit=100&orderby=time`, 'INGV', '이탈리아 인근');
+        const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
+        return fetchFDSNWS(`https://webservices.ingv.it/fdsnws/event/1/query?format=geojson&starttime=${startDate}&limit=100&orderby=time`, 'INGV', '이탈리아 인근');
     }
 
-    // 브라질(USP) 지진 데이터
+    async function fetchIPGP() {
+        const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
+        return fetchFDSNText(`https://ws.ipgp.fr/fdsnws/event/1/query?format=text&starttime=${startDate}T00:00:00&limit=100&orderby=time`, 'IPGP', '프랑스 및 인도양 인근', { earthquakeOnly: true });
+    }
+
     async function fetchUSP() {
-        const startDate = getHistoryLimitDateString(14);
-        return fetchFDSNWS(`https://moho.iag.usp.br/fdsnws/event/1/query?format=geojson&starttime=${startDate}&limit=100&orderby=time`, 'USP', '브라질 인근');
+        const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
+        return fetchFDSNText(`https://moho.iag.usp.br/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'USP', '브라질 인근', { earthquakeOnly: true });
     }
 
     async function fetchGeoNet() {
         try {
-            const res = await fetch('https://api.geonet.org.nz/quake?MMI=0');
-            const data = await res.json();
-            return data.features.map(f => ({
-                id: 'GEONET_' + f.properties.publicID, source: 'GEONET',
-                place: translateRegion(f.properties.locality || "뉴질랜드 인근"),
-                time: new Date(f.properties.time), lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0],
-                mag: f.properties.magnitude, depth: Math.abs(f.properties.depth), rawIntensity: null
+            const data = await fetchJSONAny('https://api.geonet.org.nz/quake?MMI=0');
+            return (data.features || []).map(f => ({
+                id: `GEONET_${f.properties?.publicID || f.id}`,
+                source: 'GEONET',
+                place: f.properties?.locality || '뉴질랜드 인근',
+                time: parseDateValue(f.properties?.time),
+                lat: f.geometry?.coordinates?.[1],
+                lng: f.geometry?.coordinates?.[0],
+                mag: f.properties?.magnitude,
+                depth: Math.abs(numberOrZero(f.properties?.depth)),
+                rawIntensity: null
             })).slice(0, 100);
-        } catch { return []; }
+        } catch (e) {
+            console.warn('GeoNet 수신 실패:', e);
+            return [];
+        }
     }
 
-    async function fetchFDSNText(url, sourceName, placeDefault) {
+    async function fetchFDSNText(url, sourceName, placeDefault, options = {}) {
         try {
-            const res = await fetch(url);
-            const text = await res.text();
+            const text = await fetchTextAny(url, { accept: 'text/plain,*/*', skipDirect: options.skipDirect });
             return text.split(/\r?\n/)
                 .filter(line => line && !line.startsWith('#'))
                 .map(line => {
                     const cols = line.split('|').map(v => v.trim());
-                    const time = new Date(cols[1] && !cols[1].endsWith('Z') ? `${cols[1]}Z` : cols[1]);
+                    if (cols.length < 13) return null;
+                    const eventType = (cols[13] || '').toLowerCase();
+                    if (options.earthquakeOnly && eventType && !eventType.includes('earthquake')) return null;
+
                     return {
-                        id: `${sourceName}_${cols[0]}`, source: sourceName,
-                        place: translateRegion(cols[12] || placeDefault),
-                        time: time, lat: parseFloat(cols[2]), lng: parseFloat(cols[3]),
-                        mag: parseFloat(cols[10]) || 0, depth: Math.abs(parseFloat(cols[4]) || 0), rawIntensity: null
+                        id: `${sourceName}_${cols[0]}`,
+                        source: sourceName,
+                        place: cols[12] || placeDefault,
+                        time: parseDateValue(cols[1], true),
+                        lat: parseFloat(cols[2]),
+                        lng: parseFloat(cols[3]),
+                        mag: numberOrZero(cols[10]),
+                        depth: Math.abs(numberOrZero(cols[4])),
+                        rawIntensity: null
                     };
                 })
-                .filter(eq => !isNaN(eq.time.getTime()) && !isNaN(eq.lat) && !isNaN(eq.lng));
-        } catch { return []; }
+                .filter(Boolean);
+        } catch (e) {
+            console.warn(`${sourceName} 수신 실패:`, e);
+            return [];
+        }
     }
 
     async function fetchGFZ() {
-        const startDate = getHistoryLimitDateString(14);
+        const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
         return fetchFDSNText(`https://geofon.gfz-potsdam.de/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'GFZ', 'GFZ region');
     }
 
-    async function fetchUnifiedData() {
-        const statusEl = document.getElementById('conn-status');
-        
-        try {
-            // 여러 기관의 최신 지진 데이터를 병렬 수신
-            const [jma, emsc, usgs, kma, ingv, usp, geonet, gfz, ga, bgs, phivolcs] = await Promise.all([
-                fetchJMA(), fetchEMSC(), fetchUSGS(), fetchKMA(), fetchINGV(), fetchUSP(), fetchGeoNet(), fetchGFZ(), fetchGA(), fetchBGS(), fetchPHIVOLCS()
-            ]);
-            let rawData = [...jma, ...emsc, ...usgs, ...kma, ...ingv, ...usp, ...geonet, ...gfz, ...ga, ...bgs, ...phivolcs];
-
-            const limitDate = getHistoryLimitDateString(14);
-            const limitTime = new Date(limitDate).getTime();
-
-            let normalizedData = rawData.map(eq => {
-                const scaleInfo = getUnifiedScale(eq.mag, eq.rawIntensity, eq.source);
-                return { ...eq, depth: (typeof eq.depth === 'number') ? eq.depth.toFixed(1) : eq.depth, scaleInfo: scaleInfo };
-            }).filter(eq => eq.time.getTime() >= limitTime && eq.place && eq.place.trim() !== "");
-
-            normalizedData.sort((a, b) => b.time - a.time);
-            
-            let mergedData = mergeEarthquakes(normalizedData);
-
-            if (mergedData.length > 0) {
-                const globalLatestId = mergedData[0].id + (mergedData[0].sources ? mergedData[0].sources.join('-') : '');
-                
-                if (lastGlobalLatestEqId !== null && globalLatestId !== lastGlobalLatestEqId) {
-                    const newEq = mergedData[0];
-                    let isCurrentFilterMatch = false;
-
-                    if (currentFilter === 'all') {
-                        isCurrentFilterMatch = true;
-                    } else {
-                        // 현재 선택한 기관 필터와 새 지진의 출처 비교
-                        const srcMap = { 'korea':'KMA', 'japan':'JMA', 'emsc':'EMSC', 'usgs':'USGS', 'ingv':'INGV', 'usp':'USP', 'geonet':'GEONET', 'gfz':'GFZ', 'ga':'GA', 'bgs':'BGS', 'phivolcs':'PHIVOLCS' };
-                        isCurrentFilterMatch = newEq.sources.includes(srcMap[currentFilter]);
-                    }
-
-                    if (!isCurrentFilterMatch) {
-                        showToast(newEq);
-                    }
-
-                    if (isSoundEnabled) {
-                        alertSound.currentTime = 0; 
-                        alertSound.play().catch(e => console.error("오디오 재생 실패:", e));
-                    }
-                }
-                lastGlobalLatestEqId = globalLatestId;
-            }
-
-            let displayData = mergedData;
-            if (currentFilter !== 'all') {
-                const srcMap = { 'korea':'KMA', 'japan':'JMA', 'emsc':'EMSC', 'usgs':'USGS', 'ingv':'INGV', 'usp':'USP', 'geonet':'GEONET', 'gfz':'GFZ', 'ga':'GA', 'bgs':'BGS', 'phivolcs':'PHIVOLCS' };
-                displayData = displayData.filter(eq => eq.sources.includes(srcMap[currentFilter]));
-            }
-            displayData = displayData.slice(0, 500);
-
-            if (displayData.length > 0) {
-                const latestDisplayId = displayData[0].id + (displayData[0].sources ? displayData[0].sources.join('-') : '');
-                if (latestDisplayId !== lastLatestEqId) {
-                    lastLatestEqId = latestDisplayId;
-                    renderListAndMap(displayData, true);
-                }
-            } else {
-                renderListAndMap(displayData, false);
-            }
-            statusEl.innerHTML = `<span style="color:#00C851;">● 통신 정상 (${new Date().toLocaleTimeString('ko-KR')})</span>`;
-        } catch (e) {
-            statusEl.innerHTML = `<span style="color:#ff4444;">● 연결 지연</span>`;
-        }
+    async function fetchNCEDC() {
+        const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
+        return fetchFDSNText(`https://service.ncedc.org/fdsnws/event/1/query?format=text&starttime=${startDate}T00:00:00&limit=100&orderby=time`, 'NCEDC', 'Northern California region', { earthquakeOnly: true });
     }
-     
-     
-    // 호주(Geoscience Australia) 지진 데이터
+
+    async function fetchSCEDC() {
+        const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
+        return fetchFDSNText(`https://service.scedc.caltech.edu/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'SCEDC', 'Southern California region', { earthquakeOnly: true });
+    }
+
+    async function fetchETHZ() {
+        const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
+        return fetchFDSNText(`https://eida.ethz.ch/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'ETHZ', 'Switzerland region', { earthquakeOnly: true });
+    }
+
+    async function fetchNIEP() {
+        const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
+        return fetchFDSNText(`https://eida-sc3.infp.ro/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'NIEP', 'Romania region', { earthquakeOnly: true });
+    }
+
+    async function fetchNOA() {
+        const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
+        return fetchFDSNText(`https://eida.gein.noa.gr/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'NOA', 'Greece region', { earthquakeOnly: true });
+    }
+
     async function fetchGA() {
         try {
             const url = `https://earthquakes.ga.gov.au/geoserver/earthquakes/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=earthquakes:earthquakes_seven_days&outputFormat=application/json&CQL_FILTER=display_flag='Y'&maxFeatures=100&sortBy=origin_time+D`;
-            const res = await fetch(url);
-            const data = await res.json();
-            return data.features.map(f => {
+            const data = await fetchJSONAny(url);
+            return (data.features || []).map(f => {
                 const props = f.properties || {};
-                const coords = f.geometry.coordinates || [];
+                const coords = f.geometry?.coordinates || [];
                 return {
-                    id: 'GA_' + (props.event_id || f.id), source: 'GA',
-                    place: translateRegion(props.description || 'Australia region'),
-                    time: new Date(props.origin_time || props.epicentral_time),
-                    lat: parseFloat(coords[1]), lng: parseFloat(coords[0]),
-                    mag: parseFloat(props.preferred_magnitude ?? props.mw ?? props.mb ?? props.ml ?? props.md) || 0,
-                    depth: Math.abs(parseFloat(props.depth) || 0), rawIntensity: null
+                    id: `GA_${props.event_id || f.id}`,
+                    source: 'GA',
+                    place: props.description || 'Australia region',
+                    time: parseDateValue(props.origin_time || props.epicentral_time, true),
+                    lat: parseFloat(coords[1]),
+                    lng: parseFloat(coords[0]),
+                    mag: props.preferred_magnitude ?? props.mw ?? props.mb ?? props.ml ?? props.md,
+                    depth: Math.abs(numberOrZero(props.depth)),
+                    rawIntensity: null
                 };
             });
-        } catch { return []; }
-    }
-
-    function parsePHIVOLCSDisplayTimePhST(display) {
-        const s = display
-            .replace(/\uFEFF/g, "")
-            .replace(/[\u00A0\u2007\u202F]/g, " ")
-            .replace(/\s+/g, " ")
-            .trim();
-        const re = /^(\d{1,2})\s+(\w+)\s+(\d{4})\s*[\-–]\s*(\d{1,2}):(\d{2})\s*(AM|PM)$/i;
-        const m = s.match(re);
-        if (!m) return null;
-        const day = parseInt(m[1], 10);
-        const monKey = m[2].toLowerCase().replace(/\.$/, "");
-        const year = parseInt(m[3], 10);
-        let hour = parseInt(m[4], 10);
-        const minute = parseInt(m[5], 10);
-        const isPm = m[6].toUpperCase() === "PM";
-        const MONTHS = {
-            jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3,
-            may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7, sep: 8, sept: 8, september: 8,
-            oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11
-        };
-        const month = MONTHS[monKey];
-        if (month === undefined) return null;
-        if (isPm && hour < 12) hour += 12;
-        if (!isPm && hour === 12) hour = 0;
-        return new Date(Date.UTC(year, month, day, hour - 8, minute, 0));
-    }
-
-    async function decodeMaybeGzipHtml(buf) {
-        const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-        if (u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b) {
-            try {
-                if (typeof DecompressionStream !== "undefined") {
-                    const blob = new Blob([u8]);
-                    const ds = new DecompressionStream("gzip");
-                    const decompressed = await new Response(blob.stream().pipeThrough(ds)).arrayBuffer();
-                    return new TextDecoder("utf-8", { fatal: false }).decode(new Uint8Array(decompressed));
-                }
-            } catch (_) { /* fall through */ }
-        }
-        return new TextDecoder("utf-8", { fatal: false }).decode(u8);
-    }
-
-    function extractIframeEarthquakeUrlFromWP(html) {
-        const m = html.match(/<iframe[^>]+src\s*=\s*["']([^"']*earthquake\.phivolcs[^"']*)["']/i);
-        if (!m) return "";
-        let src = m[1].trim();
-        if (src.startsWith("//")) src = "https:" + src;
-        if (!src.startsWith("http"))
-            src = "https://www.phivolcs.dost.gov.ph" + (src.startsWith("/") ? src : "/" + src);
-        return src.split("#")[0];
-    }
-
-    async function fetchTextPHIVOLCSAny(url) {
-        const hdrs = new Headers({
-            Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.9"
-        });
-
-        async function fromResponse(res) {
-            if (!res || !res.ok) throw new Error("bad");
-            return decodeMaybeGzipHtml(await res.arrayBuffer());
-        }
-
-        const attempts = [];
-
-        attempts.push(async () => fromResponse(await fetch(url, { headers: hdrs })));
-
-        attempts.push(async () => {
-            const u = `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`;
-            return fromResponse(await fetch(u));
-        });
-
-        attempts.push(async () => {
-            const u = `https://api.allorigins.win/get?url=${encodeURIComponent(url)}`;
-            const r = await fetch(u);
-            const j = await r.json();
-            if (!j || typeof j.contents !== "string" || j.contents.length < 200) throw new Error("allorigins");
-            return j.contents;
-        });
-
-        attempts.push(async () => {
-            const u = `https://corsproxy.io/?${encodeURIComponent(url)}`;
-            return fromResponse(await fetch(u));
-        });
-
-        for (const fn of attempts) {
-            try {
-                const txt = await fn();
-                if (
-                    txt
-                    && txt.length > 400
-                    && (/<\s*html/i.test(txt) || /<table/i.test(txt) || /<tr/i.test(txt))
-                ) return txt;
-            } catch (_) { /* 다음 수단 시도 */ }
-        }
-        return "";
-    }
-
-    function parsePHIVOLCSBulletinHtml(htmlText) {
-        const doc = new DOMParser().parseFromString(htmlText, "text/html");
-        const rows = doc.querySelectorAll("tr");
-        const items = [];
-        rows.forEach((tr) => {
-            const a =
-                tr.querySelector('a[href*="Earthquake_Information"], a[href*="earthquake_information"]')
-                || tr.querySelector('a[href*="EQLatest"], a[href*="_Earthquake"]');
-            if (!a || !a.getAttribute("href")) return;
-
-            let timeTxt = "";
-            const span = a.querySelector("span");
-            timeTxt = ((span ? span.textContent : a.textContent) || "").replace(/\s+/g, " ").trim();
-            const tds = tr.querySelectorAll("td");
-            if (tds.length < 6) return;
-
-            const href = (a.getAttribute("href") || "").replace(/\\/g, "/");
-
-            const lat = parseFloat(tds[1].textContent.replace(/[^\d.\-]/g, "").trim());
-            const lng = parseFloat(tds[2].textContent.replace(/[^\d.\-]/g, "").trim());
-            if (Number.isNaN(lat) || Number.isNaN(lng)) return;
-
-            const depthStr = tds[3].textContent.trim();
-            const magStr = tds[4].textContent.trim();
-            const loc = tds[5].textContent.replace(/\s+/g, " ").trim();
-            const depthM = depthStr.match(/\d+/);
-            const magM = magStr.match(/-?\d+\.?\d*/);
-
-            const time = parsePHIVOLCSDisplayTimePhST(timeTxt);
-            if (!time || Number.isNaN(time.getTime())) return;
-
-            const idSlug = (href.split("/").pop() || "x").replace(".html", "");
-            items.push({
-                id: "PHIVOLCS_" + idSlug,
-                source: "PHIVOLCS",
-                place: translateRegion(loc),
-                time,
-                lat,
-                lng,
-                mag: magM ? parseFloat(magM[0]) : 0,
-                depth: depthM ? parseFloat(depthM[0]) : 0,
-                rawIntensity: null
-            });
-        });
-        return items;
-    }
-
-    async function fetchPHIVOLCS() {
-        const bulletinDefault = "https://earthquake.phivolcs.dost.gov.ph/";
-        const wpEarthquakePage = "https://www.phivolcs.dost.gov.ph/earthquake-information/";
-        try {
-            const grabBulletinHtml = async (url) => await fetchTextPHIVOLCSAny(url);
-
-            const parseOrEmpty = async (url) =>
-                parsePHIVOLCSBulletinHtml(await grabBulletinHtml(url));
-
-            let rows = await parseOrEmpty(bulletinDefault);
-            if (rows.length) return rows;
-
-            const wpHtml = await grabBulletinHtml(wpEarthquakePage);
-            if (wpHtml) {
-                const iframeUrl = extractIframeEarthquakeUrlFromWP(wpHtml);
-                if (
-                    iframeUrl
-                    && iframeUrl.includes("earthquake.phivolcs")
-                    && iframeUrl.replace(/\/$/, "") !== bulletinDefault.replace(/\/$/, "")
-                )
-                    rows = parsePHIVOLCSBulletinHtml(await grabBulletinHtml(iframeUrl));
-                if (!rows.length) rows = parsePHIVOLCSBulletinHtml(wpHtml);
-            }
-
-            if (!rows.length) rows = await parseOrEmpty(bulletinDefault);
-            return rows;
-        } catch {
+        } catch (e) {
+            console.warn('GA 수신 실패:', e);
             return [];
         }
     }
 
     async function fetchBGS() {
         try {
-            const res = await fetch('https://earthquakes.bgs.ac.uk/feeds/MhSeismology.xml');
-            const xml = await res.text();
+            const xml = await fetchTextAny('https://earthquakes.bgs.ac.uk/feeds/MhSeismology.xml', { accept: 'application/xml,text/xml,*/*' });
             const doc = new DOMParser().parseFromString(xml, 'text/xml');
             return Array.from(doc.querySelectorAll('item')).map((item, index) => {
                 const getText = (tagName) => item.getElementsByTagName(tagName)[0]?.textContent?.trim() || '';
@@ -457,19 +462,271 @@
                     || getText(tagName)
                 );
                 const description = getText('description');
+                const title = getText('title');
                 const link = getText('link');
                 const place = description.match(/Location:\s*([^;]+)/)?.[1]?.trim() || 'United Kingdom region';
                 const depth = description.match(/Depth:\s*([0-9.]+)/)?.[1];
-                const mag = description.match(/Magnitude:\s*([0-9.]+)/)?.[1] || getText('title').match(/M\s*([0-9.]+)/)?.[1];
+                const mag = description.match(/Magnitude:\s*([0-9.]+)/)?.[1] || title.match(/M\s*([0-9.]+)/)?.[1];
                 const id = link.split('/').pop()?.replace('.html', '') || index;
                 return {
-                    id: 'BGS_' + id, source: 'BGS',
-                    place: translateRegion(place),
-                    time: new Date(`${getText('pubDate')} UTC`),
+                    id: `BGS_${id}`,
+                    source: 'BGS',
+                    place,
+                    time: parseDateValue(getText('pubDate')),
                     lat: parseFloat(getGeoText('lat')),
                     lng: parseFloat(getGeoText('long')),
-                    mag: parseFloat(mag) || 0, depth: Math.abs(parseFloat(depth) || 0), rawIntensity: null
+                    mag,
+                    depth: Math.abs(numberOrZero(depth)),
+                    rawIntensity: null
                 };
-            }).filter(eq => !isNaN(eq.time.getTime()) && !isNaN(eq.lat) && !isNaN(eq.lng));
-        } catch { return []; }
+            });
+        } catch (e) {
+            console.warn('BGS 수신 실패:', e);
+            return [];
+        }
+    }
+
+    function parseBMKGCoordinate(value) {
+        const text = String(value || '').trim();
+        const num = parseFloat(text.replace(',', '.'));
+        if (!Number.isFinite(num)) return NaN;
+        if (/\b(LS|S|BB|W)\b/i.test(text)) return -Math.abs(num);
+        return Math.abs(num);
+    }
+
+    async function fetchBMKG() {
+        try {
+            const data = await fetchJSONAny('https://data.bmkg.go.id/DataMKG/TEWS/gempaterkini.json');
+            const rows = data?.Infogempa?.gempa || [];
+            return rows.map((eq, index) => {
+                const coords = String(eq.Coordinates || '').split(',').map(v => parseFloat(v.trim()));
+                const lat = Number.isFinite(coords[0]) ? coords[0] : parseBMKGCoordinate(eq.Lintang);
+                const lng = Number.isFinite(coords[1]) ? coords[1] : parseBMKGCoordinate(eq.Bujur);
+                const idSeed = eq.DateTime || `${eq.Tanggal || ''}_${eq.Jam || ''}_${index}`;
+
+                return {
+                    id: `BMKG_${idSeed}`,
+                    source: 'BMKG',
+                    place: eq.Wilayah || '인도네시아 인근',
+                    time: parseDateValue(eq.DateTime),
+                    lat,
+                    lng,
+                    mag: eq.Magnitude,
+                    depth: eq.Kedalaman,
+                    rawIntensity: null
+                };
+            });
+        } catch (e) {
+            console.warn('BMKG 수신 실패:', e);
+            return [];
+        }
+    }
+
+    async function fetchKNMI() {
+        const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
+        return fetchFDSNText(`https://rdsa.knmi.nl/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time&nodata=404`, 'KNMI', 'KNMI region', { earthquakeOnly: true });
+    }
+
+    const EARTHQUAKE_SOURCE_FETCHERS = [
+        { code: 'KMA', fetcher: fetchKMA },
+        { code: 'JMA', fetcher: fetchJMA },
+        { code: 'EMSC', fetcher: fetchEMSC },
+        { code: 'USGS', fetcher: fetchUSGS },
+        { code: 'INGV', fetcher: fetchINGV },
+        { code: 'IPGP', fetcher: fetchIPGP },
+        { code: 'USP', fetcher: fetchUSP },
+        { code: 'GEONET', fetcher: fetchGeoNet },
+        { code: 'GFZ', fetcher: fetchGFZ },
+        { code: 'NCEDC', fetcher: fetchNCEDC },
+        { code: 'SCEDC', fetcher: fetchSCEDC },
+        { code: 'ETHZ', fetcher: fetchETHZ },
+        { code: 'NIEP', fetcher: fetchNIEP },
+        { code: 'NOA', fetcher: fetchNOA },
+        { code: 'GA', fetcher: fetchGA },
+        { code: 'BGS', fetcher: fetchBGS },
+        { code: 'BMKG', fetcher: fetchBMKG },
+        { code: 'KNMI', fetcher: fetchKNMI }
+    ];
+
+    function getSourceRefreshInterval(code) {
+        return SOURCE_REFRESH_INTERVAL_MS[code] || SOURCE_REFRESH_INTERVAL_MS.default;
+    }
+
+    function isSourceRefreshDue(sourceConfig, force = false) {
+        const state = sourceState[sourceConfig.code] || {};
+        if (state.inFlight) return false;
+        if (force) return true;
+        return Date.now() - (state.lastStartedAt || 0) >= getSourceRefreshInterval(sourceConfig.code);
+    }
+
+    async function fetchSourceSafely(sourceConfig) {
+        try {
+            const items = await sourceConfig.fetcher();
+            if (Array.isArray(items) && items.length > 0) sourceCache[sourceConfig.code] = items;
+            return {
+                code: sourceConfig.code,
+                items: Array.isArray(items) && items.length > 0 ? items : (sourceCache[sourceConfig.code] || [])
+            };
+        } catch (e) {
+            console.warn(`${sourceConfig.code} 수신 실패:`, e);
+            return { code: sourceConfig.code, items: sourceCache[sourceConfig.code] || [] };
+        }
+    }
+
+    async function refreshSource(sourceConfig, { rerenderOnDone = false } = {}) {
+        const state = sourceState[sourceConfig.code] || {};
+        if (state.inFlight && state.promise) return state.promise;
+
+        state.inFlight = true;
+        state.lastStartedAt = Date.now();
+        sourceState[sourceConfig.code] = state;
+
+        state.promise = fetchSourceSafely(sourceConfig)
+            .then(result => {
+                state.lastFinishedAt = Date.now();
+                state.lastCount = result.items.length;
+                if (rerenderOnDone && result.items.length > 0) renderUnifiedDataFromCache();
+                return result;
+            })
+            .finally(() => {
+                state.inFlight = false;
+                updateConnectionStatus();
+            });
+
+        return state.promise;
+    }
+
+    function waitForSourceBriefly(sourceConfig, timeoutMs = 2500) {
+        return Promise.race([
+            refreshSource(sourceConfig, { rerenderOnDone: true }),
+            new Promise(resolve => {
+                setTimeout(() => {
+                    resolve({
+                        code: sourceConfig.code,
+                        items: sourceCache[sourceConfig.code] || [],
+                        timedOut: true
+                    });
+                }, timeoutMs);
+            })
+        ]);
+    }
+
+    function getCachedSourceResults() {
+        return EARTHQUAKE_SOURCE_FETCHERS.map(source => ({
+            code: source.code,
+            items: sourceCache[source.code] || []
+        }));
+    }
+
+    function getMergedCachedData() {
+        const rawData = getCachedSourceResults().flatMap(result => result.items);
+        const normalizedData = rawData
+            .map(safeEvent)
+            .filter(eq => {
+                if (!eq || !eq.place || eq.place.trim() === '') return false;
+                const historyDays = eq.source === 'KMA' ? KMA_HISTORY_DAYS : EARTHQUAKE_HISTORY_DAYS;
+                const limitTime = new Date(getHistoryLimitDateString(historyDays)).getTime();
+                return eq.time.getTime() >= limitTime;
+            });
+
+        normalizedData.sort((a, b) => b.time - a.time);
+        return mergeEarthquakes(normalizedData);
+    }
+
+    function updateConnectionStatus(textOverride = null, colorOverride = null) {
+        const statusEl = document.getElementById('conn-status');
+        if (!statusEl) return;
+
+        if (textOverride) {
+            statusEl.innerHTML = `<span style="color:${colorOverride || '#feca57'};">● ${textOverride}</span>`;
+            return;
+        }
+
+        const okSources = getCachedSourceResults().filter(result => result.items.length > 0).length;
+        const updatingCount = Object.values(sourceState).filter(state => state.inFlight).length;
+        const statusColor = okSources > 0 ? '#00C851' : '#ffbb33';
+        const statusText = okSources > 0 ? '통신 정상' : '수신 대기';
+        const updatingText = updatingCount > 0 ? ` / ${updatingCount}개 갱신중` : '';
+        statusEl.innerHTML = `<span style="color:${statusColor};">● ${statusText} · 공개 데이터 수신 (${okSources}/${EARTHQUAKE_SOURCE_FETCHERS.length}, ${new Date().toLocaleTimeString('ko-KR')}${updatingText})</span>`;
+    }
+
+    function renderUnifiedDataFromCache() {
+        const mergedData = getMergedCachedData();
+
+        if (mergedData.length > 0) {
+            const globalLatestId = mergedData[0].id + (mergedData[0].sources ? mergedData[0].sources.join('-') : '');
+
+            if (lastGlobalLatestEqId !== null && globalLatestId !== lastGlobalLatestEqId) {
+                const newEq = mergedData[0];
+                const isCurrentFilterMatch = matchesSelectedFilters(newEq);
+
+                if (!isCurrentFilterMatch) showToast(newEq);
+
+                if (isSoundEnabled) {
+                    alertSound.currentTime = 0;
+                    alertSound.play().catch(e => console.error('오디오 재생 실패:', e));
+                }
+            }
+            lastGlobalLatestEqId = globalLatestId;
+        }
+
+        const selectedSources = getSelectedFilterSources();
+        let displayData = selectedSources.length > 0
+            ? mergedData.filter(matchesSelectedFilters)
+            : mergedData;
+        displayData = displayData.slice(0, UNIFIED_EARTHQUAKE_LIMIT);
+
+        const renderFingerprint = displayData
+            .slice(0, 20)
+            .map(eq => `${eq.id}:${(eq.sources || []).join(',')}`)
+            .join('|');
+
+        if (displayData.length > 0) {
+            const latestDisplayId = displayData[0].id + (displayData[0].sources ? displayData[0].sources.join('-') : '');
+            if (latestDisplayId !== lastLatestEqId || renderFingerprint !== lastRenderedFingerprint) {
+                lastLatestEqId = latestDisplayId;
+                lastRenderedFingerprint = renderFingerprint;
+                renderListAndMap(displayData, true);
+            }
+        } else {
+            lastRenderedFingerprint = '';
+            renderListAndMap(displayData, false);
+        }
+
+        updateConnectionStatus();
+    }
+
+    async function loadUnifiedDataOnce(options = {}) {
+        updateConnectionStatus('빠른 수신 중...');
+
+        const selectedSources = getSelectedFilterSources();
+        const dueSources = EARTHQUAKE_SOURCE_FETCHERS.filter(source =>
+            isSourceRefreshDue(source, options.force
+                && (selectedSources.length === 0 || selectedSources.includes(source.code)))
+        );
+
+        await Promise.all(dueSources.map(source => waitForSourceBriefly(source)));
+        renderUnifiedDataFromCache();
+    }
+
+    async function fetchUnifiedData(options = {}) {
+        if (unifiedFetchInFlight) {
+            if (options.force) queuedUnifiedFetch = true;
+            return;
+        }
+
+        unifiedFetchInFlight = true;
+        try {
+            await loadUnifiedDataOnce(options);
+        } catch (e) {
+            console.error('통합 수신 실패:', e);
+            const statusEl = document.getElementById('conn-status');
+            if (statusEl) statusEl.innerHTML = `<span style="color:#ff4444;">● 연결 지연</span>`;
+        } finally {
+            unifiedFetchInFlight = false;
+            if (queuedUnifiedFetch) {
+                queuedUnifiedFetch = false;
+                fetchUnifiedData({ force: true });
+            }
+        }
     }

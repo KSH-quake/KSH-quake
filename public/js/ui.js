@@ -10,6 +10,8 @@
             this.style.color = '#888';
             this.style.borderColor = 'var(--border)';
         }
+        alertSettings.soundEnabled = isSoundEnabled;
+        saveAlertSettings();
     });
     document.getElementById('marker-toggle').addEventListener('click', function() {
         isMarkersVisible = !isMarkersVisible;
@@ -78,13 +80,19 @@
     }
     setInterval(updateClock, 1000);
     updateClock(); 
+    function formatMagnitude(value, unknownLabel) {
+        return value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value))
+            ? Number(value).toFixed(1)
+            : unknownLabel;
+    }
+
     function showToast(eq) {
         const container = document.getElementById('toast-container');
         const toast = document.createElement('div');
         toast.className = 'toast';
         toast.style.borderLeftColor = eq.scaleInfo.color;
         
-        const magDisplay = eq.mag > 0 ? eq.mag.toFixed(1) : "N/A";
+        const magDisplay = formatMagnitude(eq.mag, 'N/A');
         toast.innerHTML = `
             <div style="font-weight:bold; margin-bottom:6px; color:${eq.scaleInfo.color};">🔔 새로운 지진 정보 (${eq.source})</div>
             <div style="color:#ddd; margin-bottom:4px; font-size:0.95rem;">${eq.place}</div>
@@ -94,6 +102,190 @@
         
         setTimeout(() => { if(container.contains(toast)) toast.remove(); }, 5000);
     }
+
+    function escapeDetailText(value) {
+        return String(value ?? '').replace(/[&<>'"]/g, character => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+        }[character]));
+    }
+
+    function getDetailIntensity(eq) {
+        if (eq.source === 'JMA' && Number.isFinite(Number(eq.rawIntensity))) {
+            return `🇯🇵 일본 최대진도 <strong>${getJmaScaleText(Number(eq.rawIntensity))}</strong>`;
+        }
+        if (eq.source === 'KMA' && Number.isFinite(Number(eq.rawIntensity))) {
+            const numerals = ['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', 'Ⅸ'];
+            const level = Math.max(1, Math.min(numerals.length, Math.round(Number(eq.rawIntensity))));
+            return `🇰🇷 한국 최대진도 <strong>${numerals[level - 1]}</strong>`;
+        }
+        return '최대진도 정보 없음';
+    }
+
+    function openDetailPanel(title, html) {
+        const panel = document.getElementById('earthquake-detail-panel');
+        const content = document.getElementById('earthquake-detail-content');
+        document.querySelector('#earthquake-detail-panel .detail-panel-header strong').textContent = title;
+        content.innerHTML = html;
+        panel.hidden = false;
+    }
+
+    function closeInfoPanel() {
+        document.getElementById('earthquake-detail-panel').hidden = true;
+        if (earthquakeDetailDisplayMode === 'popup') {
+            document.querySelectorAll('.eq-item.active').forEach(item => {
+                item.classList.remove('active');
+                item.setAttribute('aria-expanded', 'false');
+            });
+        }
+    }
+
+    document.getElementById('earthquake-detail-close').addEventListener('click', closeInfoPanel);
+
+    const DETAIL_DISPLAY_MODE_STORAGE_KEY = 'ksh-quake-detail-display-mode-v1';
+    let earthquakeDetailDisplayMode = 'inline';
+    try {
+        const storedMode = localStorage.getItem(DETAIL_DISPLAY_MODE_STORAGE_KEY);
+        if (storedMode === 'inline' || storedMode === 'popup') {
+            earthquakeDetailDisplayMode = storedMode;
+        }
+    } catch (error) {
+        console.warn('저장된 지진 상세 표시 방식을 읽지 못했습니다.', error);
+    }
+
+    function updateDetailDisplayModeControls() {
+        document.querySelectorAll('.detail-mode-btn').forEach(button => {
+            const selected = button.dataset.detailMode === earthquakeDetailDisplayMode;
+            button.classList.toggle('active', selected);
+            button.setAttribute('aria-pressed', String(selected));
+        });
+    }
+
+    document.querySelectorAll('.detail-mode-btn').forEach(button => {
+        button.addEventListener('click', () => {
+            const nextMode = button.dataset.detailMode;
+            if (nextMode !== 'inline' && nextMode !== 'popup') return;
+            if (nextMode === earthquakeDetailDisplayMode) return;
+
+            earthquakeDetailDisplayMode = nextMode;
+            closeInfoPanel();
+            setEarthquakeCardExpanded(null, false);
+            updateDetailDisplayModeControls();
+            try {
+                localStorage.setItem(DETAIL_DISPLAY_MODE_STORAGE_KEY, nextMode);
+            } catch (error) {
+                console.warn('지진 상세 표시 방식을 저장하지 못했습니다.', error);
+            }
+        });
+    });
+    updateDetailDisplayModeControls();
+
+    function detailValue(value, fallback = '정보 없음') {
+        return value === undefined || value === null || value === '' || value === '-'
+            ? fallback
+            : escapeDetailText(value);
+    }
+
+    function buildAgencyReportsHtml(eq) {
+        const reports = Array.isArray(eq.reports) && eq.reports.length > 0
+            ? eq.reports
+            : [eq];
+
+        const reportHtml = reports.map(report => {
+            const magnitude = `M${formatMagnitude(report.mag, '분석 중')}`;
+            const depth = report.depth === '-' ? '정보 없음' : `${detailValue(report.depth)} km`;
+            const coordinates = Number.isFinite(Number(report.lat)) && Number.isFinite(Number(report.lng))
+                ? `${Number(report.lat).toFixed(4)}°, ${Number(report.lng).toFixed(4)}°`
+                : '좌표 정보 없음';
+            const announcedAt = report.time instanceof Date && !Number.isNaN(report.time.getTime())
+                ? report.time.toLocaleString('ko-KR', { hour12: false })
+                : '시각 정보 없음';
+            const source = escapeDetailText(report.source || '기관 미상');
+
+            return `
+                <section class="agency-report">
+                    <div class="agency-report-heading">
+                        <span class="eq-source src-${String(report.source || '').toLowerCase()}">${source}</span>
+                        <span>기관 발표</span>
+                    </div>
+                    <dl class="agency-report-grid">
+                        <div><dt>규모</dt><dd>${magnitude}</dd></div>
+                        <div><dt>깊이</dt><dd>${depth}</dd></div>
+                        <div><dt>최대진도</dt><dd>${getDetailIntensity(report)}</dd></div>
+                        <div><dt>발표 시각</dt><dd>${announcedAt}</dd></div>
+                        <div class="agency-report-wide"><dt>발표 위치</dt><dd>${detailValue(report.place, '위치 정보 없음')}</dd></div>
+                        <div class="agency-report-wide"><dt>진앙 좌표</dt><dd>${coordinates}</dd></div>
+                    </dl>
+                </section>
+            `;
+        }).join('');
+
+        return `
+            <div class="record-detail-title">기관별 발표 내역 <span>${reports.length}개 기관</span></div>
+            <div class="agency-report-list">${reportHtml}</div>
+        `;
+    }
+
+    function setEarthquakeCardExpanded(itemElement, expanded) {
+        document.querySelectorAll('.eq-item').forEach(item => {
+            const detail = item.querySelector('.record-detail');
+            item.classList.remove('active', 'expanded');
+            item.setAttribute('aria-expanded', 'false');
+            if (detail) detail.hidden = true;
+        });
+
+        if (!itemElement || !expanded) return;
+        const detail = itemElement.querySelector('.record-detail');
+        itemElement.classList.add('active', 'expanded');
+        itemElement.setAttribute('aria-expanded', 'true');
+        if (detail) detail.hidden = false;
+    }
+
+    function setupSidebarResizer() {
+        const sidebar = document.getElementById('sidebar');
+        const resizer = document.getElementById('sidebar-resizer');
+        const storageKey = 'ksh-quake-sidebar-width-v1';
+        const applyWidth = width => {
+            const maxWidth = Math.max(300, Math.min(640, window.innerWidth - 280));
+            const safeWidth = Math.round(Math.max(300, Math.min(maxWidth, width)));
+            document.documentElement.style.setProperty('--sidebar-width', `${safeWidth}px`);
+            sidebar.style.width = `${safeWidth}px`;
+            return safeWidth;
+        };
+
+        try {
+            const savedWidth = Number(localStorage.getItem(storageKey));
+            if (Number.isFinite(savedWidth) && savedWidth > 0) applyWidth(savedWidth);
+        } catch (error) {
+            // Resizing remains available even when browser storage is disabled.
+        }
+
+        let dragStartX = 0;
+        let dragStartWidth = 0;
+        resizer.addEventListener('pointerdown', event => {
+            if (window.innerWidth <= 820) return;
+            dragStartX = event.clientX;
+            dragStartWidth = sidebar.getBoundingClientRect().width;
+            document.body.classList.add('sidebar-resizing');
+            resizer.setPointerCapture(event.pointerId);
+        });
+        resizer.addEventListener('pointermove', event => {
+            if (!resizer.hasPointerCapture(event.pointerId)) return;
+            applyWidth(dragStartWidth + event.clientX - dragStartX);
+            if (map) map.invalidateSize({ pan: false });
+        });
+        const finishResize = event => {
+            if (!resizer.hasPointerCapture(event.pointerId)) return;
+            const endX = Number.isFinite(event.clientX) ? event.clientX : dragStartX;
+            const savedWidth = applyWidth(dragStartWidth + endX - dragStartX);
+            resizer.releasePointerCapture(event.pointerId);
+            document.body.classList.remove('sidebar-resizing');
+            try { localStorage.setItem(storageKey, String(savedWidth)); } catch (error) { /* ignore */ }
+        };
+        resizer.addEventListener('pointerup', finishResize);
+        resizer.addEventListener('pointercancel', finishResize);
+    }
+
+    setupSidebarResizer();
     function updateFilterControls() {
         const filterButtons = [...document.querySelectorAll('.filter-btn')];
         filterButtons.forEach(button => {
@@ -109,12 +301,15 @@
             .filter(button => selectedFilterKeys.has(button.getAttribute('data-filter')))
             .map(button => button.innerText.trim());
         const label = selectedLabels.length === 0
-            ? '통합(최근 500개)'
+            ? '최근 지진(전체 기관)'
             : selectedLabels.length <= 2
                 ? selectedLabels.join(' + ')
                 : `${selectedLabels.slice(0, 2).join(' + ')} 외 ${selectedLabels.length - 2}개`;
         document.getElementById('current-filter-label').innerHTML = `🌍 지진 필터: ${label} <span style="font-size: 0.7rem;">▼</span>`;
     }
+
+    let visibleEarthquakeCount = 200;
+    const earthquakePageSize = 200;
 
     document.querySelectorAll('.filter-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
@@ -128,6 +323,7 @@
             }
 
             const selectedKeys = [...selectedFilterKeys];
+            visibleEarthquakeCount = earthquakePageSize;
             currentFilter = selectedKeys.length === 0
                 ? 'all'
                 : selectedKeys.length === 1
@@ -144,15 +340,23 @@
             fetchUnifiedData({ force: true });
         });
     });
+    selectedFilterKeys.clear();
     updateFilterControls();
-    function renderListAndMap(data, shouldAutoActivateFirst) {
+    let lastAutoSelectedEarthquakeId = null;
+
+    function renderListAndMap(data) {
         const listEl = document.getElementById('history-list');
+        const listFragment = document.createDocumentFragment();
+        const visibleData = data.slice(0, visibleEarthquakeCount);
+        const previouslySelectedId = listEl.querySelector('.eq-item.active')?.dataset.eventKey;
         listEl.innerHTML = '';
         activeMarkers.forEach(m => map.removeLayer(m));
         activeMarkers = [];
 
         if (data.length === 0) {
-            listEl.innerHTML = `<div id="no-data"><strong style="color:#fff;">데이터 없음</strong></div>`;
+            const selectedSources = getSelectedFilterSources();
+            const sourceText = selectedSources.length ? `선택 기관(${selectedSources.join(', ')})` : '선택한 기관';
+            listEl.innerHTML = `<div id="no-data"><strong style="color:#fff;">최근 지진 데이터 없음</strong><br><small>${sourceText}의 최근 7일 발표를 수신 중이거나 발표가 없습니다.</small></div>`;
             return;
         }
 
@@ -173,10 +377,10 @@
             return null;
         };
 
-        data.forEach((eq, index) => {
+        visibleData.forEach(eq => {
             const timeStr = formatRecordTime(eq.time);
             const sourceBadges = eq.sources.map(src => `<div class="eq-source src-${src.toLowerCase()}">${src}</div>`).join('');
-            const magDisplay = eq.mag > 0 ? eq.mag.toFixed(1) : "N/A";
+            const magDisplay = formatMagnitude(eq.mag, 'N/A');
             const depthDisplay = (eq.depth === "-") ? "-" : `${eq.depth}`;
             const intensity = getRecordIntensity(eq);
             const intensityHtml = intensity
@@ -186,6 +390,10 @@
             const item = document.createElement('div');
             item.className = `eq-item sc-${eq.scaleInfo.class}`;
             item.style.setProperty('--record-scale', eq.scaleInfo.color);
+            item.dataset.eventKey = eq.eventKey || eq.id;
+            item.setAttribute('role', 'button');
+            item.setAttribute('tabindex', '0');
+            item.setAttribute('aria-expanded', 'false');
             item.innerHTML = `
                 <div class="record-magnitude" aria-label="규모 ${magDisplay}">
                     <span>M</span><strong>${magDisplay}</strong>
@@ -201,29 +409,72 @@
                 <div class="record-depth" aria-label="깊이 ${depthDisplay} 킬로미터">
                     <span>깊이</span><strong>${depthDisplay}</strong><small>km</small>
                 </div>
+                <div class="record-detail" hidden>${buildAgencyReportsHtml(eq)}</div>
             `;
             
-            item.onclick = () => activateEarthquake(eq, item);
-            listEl.appendChild(item);
+            item.addEventListener('click', event => {
+                if (event.target.closest('.record-detail')) return;
+                activateEarthquake(eq, item);
+            });
+            item.addEventListener('keydown', event => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                activateEarthquake(eq, item);
+            });
+            listFragment.appendChild(item);
 
-            if (eq.lat && eq.lng) {
-                const dotIcon = L.divIcon({
-                    className: 'intensity-icon',
-                    html: `<div style="width:10px; height:10px; background-color:${eq.scaleInfo.color}; border-radius:50%; border:1px solid #fff; opacity:0.8;"></div>`,
-                    iconSize: [10, 10], iconAnchor: [5, 5]
-                });
-                
-                [-360, 0, 360].forEach(offset => {
-                    const marker = L.marker([eq.lat, eq.lng + offset], { icon: dotIcon });
-                    marker.on('click', () => activateEarthquake(eq, item));
-                    activeMarkers.push(marker);
-                    
-                    if (isMarkersVisible) {
-                        marker.addTo(map);
-                    }
-                });
-            }
-
-            if(index === 0 && shouldAutoActivateFirst) activateEarthquake(eq, item);
         });
+        listEl.appendChild(listFragment);
+        data.forEach((eq, index) => {
+            if (!Number.isFinite(Number(eq.lat)) || !Number.isFinite(Number(eq.lng))) return;
+            const dotIcon = L.divIcon({
+                className: 'intensity-icon',
+                html: `<div style="width:10px; height:10px; background-color:${eq.scaleInfo.color}; border-radius:50%; border:1px solid #fff; opacity:0.8;"></div>`,
+                iconSize: [10, 10], iconAnchor: [5, 5]
+            });
+
+            [-360, 0, 360].forEach(offset => {
+                const marker = L.marker([eq.lat, eq.lng + offset], { icon: dotIcon });
+                marker.on('click', () => {
+                    if (index >= visibleEarthquakeCount) {
+                        visibleEarthquakeCount = Math.ceil((index + 1) / earthquakePageSize) * earthquakePageSize;
+                        renderListAndMap(data);
+                    }
+                    const item = listEl.querySelectorAll('.eq-item')[index];
+                    activateEarthquake(eq, item, { forceExpand: true });
+                });
+                activeMarkers.push(marker);
+                if (isMarkersVisible) marker.addTo(map);
+            });
+        });
+        if (visibleData.length < data.length) {
+            const moreButton = document.createElement('button');
+            moreButton.type = 'button';
+            moreButton.className = 'load-more-earthquakes';
+            moreButton.textContent = `더 보기 (${data.length - visibleData.length}건 남음)`;
+            moreButton.addEventListener('click', () => {
+                const scrollTop = listEl.scrollTop;
+                visibleEarthquakeCount += earthquakePageSize;
+                renderListAndMap(data);
+                listEl.scrollTop = scrollTop;
+            });
+            listEl.appendChild(moreButton);
+        }
+        const latestEarthquake = visibleData[0];
+        const latestEarthquakeId = latestEarthquake?.eventKey || latestEarthquake?.id;
+        const previouslySelected = previouslySelectedId
+            ? visibleData.find(eq => (eq.eventKey || eq.id) === previouslySelectedId)
+            : null;
+        const latestChanged = latestEarthquakeId && latestEarthquakeId !== lastAutoSelectedEarthquakeId;
+        const earthquakeToSelect = latestChanged
+            ? latestEarthquake
+            : previouslySelected || latestEarthquake;
+        if (earthquakeToSelect) {
+            const latestItem = [...listEl.querySelectorAll('.eq-item')]
+                .find(item => item.dataset.eventKey === (earthquakeToSelect.eventKey || earthquakeToSelect.id));
+            if (latestItem) {
+                activateEarthquake(earthquakeToSelect, latestItem, { forceExpand: true, scroll: false });
+                lastAutoSelectedEarthquakeId = latestEarthquakeId;
+            }
+        }
     }

@@ -1,0 +1,117 @@
+import { QuakeHub } from './quake-hub';
+import { earthquakeSources, limitEventsAcrossSources, limitReportsPerSource, mergeReportsLikeBrowser } from './sources';
+import type { Env } from './types';
+
+export { QuakeHub };
+
+const corsHeaders = (request: Request, env: Env) => {
+  const origin = request.headers.get('Origin');
+  const allowed = (env.ALLOWED_ORIGINS || '*').split(',').map(value => value.trim()).filter(Boolean);
+  const headers = new Headers({
+    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Last-Event-ID',
+    'Vary': 'Origin'
+  });
+  if (!origin || allowed.includes('*')) headers.set('Access-Control-Allow-Origin', '*');
+  else if (allowed.includes(origin)) headers.set('Access-Control-Allow-Origin', origin);
+  return headers;
+};
+
+const json = (payload: unknown, status: number, headers: Headers) => {
+  const responseHeaders = new Headers(headers);
+  responseHeaders.set('Content-Type', 'application/json; charset=utf-8');
+  responseHeaders.set('Cache-Control', 'no-store');
+  return new Response(JSON.stringify(payload), { status, headers: responseHeaders });
+};
+
+const parseLimit = (value: string | null) => {
+  if (value === null) return 600;
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(1, Math.min(600, Math.floor(number))) : 600;
+};
+
+// A free-tier Durable Object can temporarily reject every SQL operation once
+// its daily write allowance is exhausted. This read-only fallback keeps the
+// dashboard usable in that narrow period without attempting another storage
+// write. Normal requests always use QuakeHub first.
+const degradedResponse = async (request: Request, env: Env, reason: unknown) => {
+  const url = new URL(request.url);
+  const cors = corsHeaders(request, env);
+  const message = reason instanceof Error ? reason.message : String(reason);
+
+  if (url.pathname === '/api/earthquakes') {
+    const requested = (url.searchParams.get('sources') || '')
+      .split(',').map(value => value.trim().toUpperCase()).filter(Boolean);
+    // The browser collector merges all agencies before filtering. Fetch the
+    // same complete set here so an EMSC/USGS primary report is retained when
+    // a selected agency published a matching follow-up report.
+    const settled = await Promise.allSettled(earthquakeSources.map(source => source.fetcher()));
+    const sourceStatus = Object.fromEntries(settled.map((result, index) => [
+      earthquakeSources[index].code,
+      result.status === 'fulfilled'
+        ? { ok: true, count: result.value.length }
+        : { ok: false, error: result.reason instanceof Error ? result.reason.message : String(result.reason) }
+    ]));
+    const reports = limitReportsPerSource(settled.flatMap(result => result.status === 'fulfilled' ? result.value : []));
+    const events = mergeReportsLikeBrowser(reports);
+    const filtered = (requested.length
+      ? events.filter(event => event.sources.some(source => requested.includes(source.toUpperCase())))
+      : events
+    );
+    const limited = limitEventsAcrossSources(filtered, parseLimit(url.searchParams.get('limit')));
+    return json({
+      events: limited,
+      count: limited.length,
+      cursor: 0,
+      generatedAt: new Date().toISOString(),
+      sourceStatus,
+      degraded: true,
+      reason: 'Durable Object storage write allowance is temporarily unavailable'
+    }, 200, cors);
+  }
+
+  if (url.pathname === '/api/stream') {
+    const headers = new Headers(cors);
+    headers.set('Content-Type', 'text/event-stream; charset=utf-8');
+    headers.set('Cache-Control', 'no-cache, no-transform');
+    // Closing this response makes EventSource retry. Once the quota resets,
+    // the retry is transparently served by the normal Durable Object stream.
+    return new Response('retry: 5000\nevent: degraded\ndata: {"message":"temporary storage quota"}\n\n', { headers });
+  }
+
+  if (url.pathname === '/api/live') {
+    return json({ error: 'Live WebSocket is temporarily unavailable', degraded: true }, 503, cors);
+  }
+
+  if (url.pathname === '/api/stations/latest') {
+    return json({
+      error: 'Station data is received directly from jpkreq in the browser.',
+      websocket: 'wss://jpkreq.com:2053/ws?stationDelta=1'
+    }, 410, cors);
+  }
+  if (url.pathname === '/api/stations/history') {
+    return json({
+      error: 'Station replay is kept locally by the direct jpkreq browser connection.',
+      websocket: 'wss://jpkreq.com:2053/ws?stationDelta=1'
+    }, 410, cors);
+  }
+  if (url.pathname === '/api/sources') return json({ sources: {}, degraded: true, reason: message }, 200, cors);
+  if (url.pathname === '/health') return json({ ok: false, degraded: true, reason: message }, 200, cors);
+  return json({ error: 'Not found' }, 404, cors);
+};
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    const cors = corsHeaders(request, env);
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    if (!url.pathname.startsWith('/api/') && url.pathname !== '/health') return json({ error: 'Not found' }, 404, cors);
+    const id = env.QUAKE_HUB.idFromName('global-ksh-quake-hub');
+    try {
+      const response = await env.QUAKE_HUB.get(id).fetch(request);
+      return response.status >= 500 ? degradedResponse(request, env, `QuakeHub returned HTTP ${response.status}`) : response;
+    } catch (error) {
+      return degradedResponse(request, env, error);
+    }
+  }
+};

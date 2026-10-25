@@ -89,11 +89,28 @@
         setTimeout(() => map.invalidateSize(), 0);
     }
 
-    function activateEarthquake(eq, itemElement) {
-        document.querySelectorAll('.eq-item').forEach(el => el.classList.remove('active'));
-        if (itemElement) {
-            itemElement.classList.add('active');
-            itemElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    function activateEarthquake(eq, itemElement, options = {}) {
+        if (earthquakeDetailDisplayMode === 'popup') {
+            setEarthquakeCardExpanded(null, false);
+            if (itemElement) {
+                itemElement.classList.add('active');
+                itemElement.setAttribute('aria-expanded', 'true');
+                if (options.scroll !== false) {
+                    itemElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            }
+            openDetailPanel(eq.place, buildAgencyReportsHtml(eq));
+        } else {
+            const wasExpanded = Boolean(itemElement?.classList.contains('expanded'));
+            if (itemElement) {
+                const shouldExpand = options.forceExpand || !wasExpanded;
+                setEarthquakeCardExpanded(itemElement, shouldExpand);
+                if (shouldExpand && options.scroll !== false) {
+                    itemElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+                if (!shouldExpand) return;
+            }
+            closeInfoPanel();
         }
         
         if (eq.lat && eq.lng) {
@@ -105,7 +122,10 @@
     function drawActiveData(eq) {
         if (!eq.lat || !eq.lng) return;
         const epiIcon = L.divIcon({ className: 'epi', html: '<div class="epicenter-cross">X</div>', iconSize: [28, 28], iconAnchor: [14, 14] });
-        const badgeIcon = L.divIcon({ className: 'badge', html: `<div class="intensity-badge" style="background:${eq.scaleInfo.color}; margin-top:35px;">M ${eq.mag.toFixed(1)}</div>`, iconSize: [60, 30], iconAnchor: [30, 15] });
+        const magnitude = eq.mag !== null && eq.mag !== undefined && Number.isFinite(Number(eq.mag))
+            ? Number(eq.mag).toFixed(1)
+            : 'N/A';
+        const badgeIcon = L.divIcon({ className: 'badge', html: `<div class="intensity-badge" style="background:${eq.scaleInfo.color}; margin-top:35px;">M ${magnitude}</div>`, iconSize: [60, 30], iconAnchor: [30, 15] });
 
         epicenterMarkers.forEach(m => map.removeLayer(m));
         focusBadgeMarkers.forEach(m => map.removeLayer(m));

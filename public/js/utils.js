@@ -127,6 +127,20 @@
         const TIME_THRESHOLD = 3 * 60 * 1000;
         const DIST_THRESHOLD = 1.5;
 
+        // The unified entry retains each agency's own announcement so the
+        // record card can compare rather than flatten conflicting values.
+        const toAgencyReport = eq => ({
+            id: eq.id,
+            source: eq.source,
+            time: eq.time,
+            place: eq.place,
+            mag: eq.mag,
+            depth: eq.depth,
+            rawIntensity: eq.rawIntensity,
+            lat: eq.lat,
+            lng: eq.lng
+        });
+
         data.forEach(eq => {
             let isMerged = false;
             for (let i = 0; i < merged.length; i++) {
@@ -136,7 +150,11 @@
                 const lngDiff = Math.abs(eq.lng - mEq.lng);
 
                 if (timeDiff <= TIME_THRESHOLD && latDiff <= DIST_THRESHOLD && lngDiff <= DIST_THRESHOLD) {
-                    if (!mEq.sources.includes(eq.source)) mEq.sources.push(eq.source);
+                    const reportIndex = mEq.reports.findIndex(report => report.source === eq.source);
+                    if (reportIndex === -1) {
+                        mEq.reports.push(toAgencyReport(eq));
+                        mEq.sources.push(eq.source);
+                    }
                     if (eq.points && !mEq.points) mEq.points = eq.points;
                     isMerged = true;
                     break;
@@ -144,6 +162,7 @@
             }
             if (!isMerged) {
                 eq.sources = [eq.source];
+                eq.reports = [toAgencyReport(eq)];
                 merged.push(eq);
             }
         });

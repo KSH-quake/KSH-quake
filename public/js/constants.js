@@ -30,6 +30,7 @@
         noa: 'NOA',
         ga: 'GA',
         bgs: 'BGS',
+        phivolcs: 'PHIVOLCS',
         bmkg: 'BMKG',
         knmi: 'KNMI'
     };
@@ -63,6 +64,7 @@
         noa: { center: [38.5, 23.7], zoom: 6 },
         ga: { center: [-25.0, 134.0], zoom: 4 },
         bgs: { center: [54.5, -3.0], zoom: 5 },
+        phivolcs: { center: [12.8, 122.8], zoom: 5 },
         bmkg: { center: [-2.5, 118.0], zoom: 5 },
         knmi: { center: [16.0, -62.0], zoom: 5 }
     };

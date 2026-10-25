@@ -8,6 +8,7 @@
     
     // 💡 변경점: id만 추적하던 것을 id+reportNum 으로 추적하도록 변경
     let lastEewKey = null; 
+    const eewRevisionHistory = new Map();
 
     const EEW_APIS = [
         { source: '일본(JMA)', url: 'https://api.wolfx.jp/jma_eew.json' },
@@ -24,6 +25,38 @@
             else cleanStr += '+08:00';
         }
         return new Date(cleanStr);
+    }
+
+    function saveEEWRevision(eew) {
+        const eventKey = `${eew.source}:${eew.id}`;
+        const revisions = eewRevisionHistory.get(eventKey) || [];
+        const revision = {
+            reportNum: String(eew.reportNum),
+            isFinal: Boolean(eew.isFinal),
+            mag: eew.mag,
+            depth: eew.depth,
+            place: eew.place,
+            maxInt: eew.maxInt || '',
+            receivedAt: new Date()
+        };
+        const signature = JSON.stringify([revision.reportNum, revision.isFinal, revision.mag, revision.depth, revision.place, revision.maxInt]);
+        if (revisions[revisions.length - 1]?.signature !== signature) {
+            revisions.push({ ...revision, signature });
+            eewRevisionHistory.set(eventKey, revisions);
+        }
+
+        // Keep a short history for recent events without letting a long-running
+        // tab accumulate stale reports forever.
+        while (eewRevisionHistory.size > 12) {
+            eewRevisionHistory.delete(eewRevisionHistory.keys().next().value);
+        }
+        return revisions;
+    }
+
+    function escapeEEWText(value) {
+        return String(value ?? '').replace(/[&<>'"]/g, character => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+        }[character]));
     }
 
     async function fetchEEWData() {
@@ -91,6 +124,7 @@
         // 💡 변경점: 지진 EventID와 'N보' 숫자를 조합해서 새로운 키 생성
         // 이렇게 하면 1보 -> 2보로 바뀔 때 새로운 정보로 인식해서 소리가 다시 나고 UI가 갱신됩니다.
         const currentEventKey = `${eew.id}-${eew.reportNum}`;
+        const revisions = saveEEWRevision(eew);
 
         if (currentEventKey !== lastEewKey) {
             lastEewKey = currentEventKey;
@@ -110,6 +144,11 @@
             `<span style="color:#aaa; font-size:0.85rem; margin-left:6px;">[제 ${eew.reportNum}보]</span>`;
             
         let intensityText = eew.maxInt ? ` | <strong style="color:#ff8800;">최대진도: ${eew.maxInt}</strong>` : '';
+        const revisionsHtml = revisions.map((revision, index) => {
+            const label = revision.isFinal ? '최종보' : `제 ${revision.reportNum}보`;
+            const latestClass = index === revisions.length - 1 ? ' latest' : '';
+            return `<li class="eew-revision${latestClass}"><span>${label}</span><span>${escapeEEWText(revision.mag)} · ${escapeEEWText(revision.depth)}</span><small>${escapeEEWText(revision.place)}</small></li>`;
+        }).join('');
 
         // 💡 변경점: UI 업데이트 내용
         panel.innerHTML = `
@@ -121,6 +160,10 @@
                 <strong>진앙:</strong> ${eew.place}<br>
                 <strong>규모:</strong> ${eew.mag} | <strong>깊이:</strong> ${eew.depth}${intensityText}<br>
                 <strong>발생시각:</strong> ${eew.time.toLocaleTimeString('ko-KR')}
+            </div>
+            <div class="eew-revision-wrap">
+                <strong>발표 변경 이력</strong>
+                <ol class="eew-revision-list">${revisionsHtml}</ol>
             </div>
             <div class="eew-legend">
                 <span style="color:#4dabf7; margin-right: 10px;">🔵 P파 도달 예상</span>

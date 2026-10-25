@@ -26,13 +26,32 @@ const kyoshinRetiredMarkerSets = new Set();
 // Japanese station identifier. Keep a stable geographic key for its marker,
 // then map each incoming array position to that marker.
 const kyoshinJapanStationKeyBySourceIndex = [];
+const kyoshinJapanSourceIndexByStationKey = new Map();
 const kyoshinJapanMarkersByKey = new Map();
 const kyoshinJapanMarkerColorsByKey = new Map();
+const kyoshinStationMetadata = { KS: [], OR: [], BO: new Map() };
+const kyoshinStationLastUpdatedAt = { KS: [], OR: [], BO: new Map() };
 const kyoshinReadings = {
     KS: [],
     OR: [],
     BO: { shindo: [], pga: [], ignored: [], detection: [] }
 };
+
+// Client-side station replay: compact typed-array snapshots are kept only in
+// this tab. No historical data is requested or sent to a backend.
+const STATION_REPLAY_SAMPLE_MS = 3_000;
+const STATION_REPLAY_MAX_AGE_MS = 30 * 60 * 1_000;
+const STATION_REPLAY_PLAYBACK_RATE = 12;
+const kyoshinReplaySnapshots = [];
+const kyoshinReplayCatalogs = new Map();
+const kyoshinReplayCatalogIdsBySignature = new Map();
+let kyoshinReplayNextCatalogId = 1;
+let kyoshinReplayCurrentCatalogId = null;
+let kyoshinReplayCaptureTimer = null;
+let kyoshinReplayLastCaptureAt = 0;
+let isKyoshinReplaying = false;
+let kyoshinReplayActiveIndex = null;
+let kyoshinReplayAnimationId = null;
 
 // These are the supplied PGA palette colours, but the supplied PGA values are
 // deliberately not used. The colour anchors below are intensity positions:
@@ -126,15 +145,15 @@ function getStationColor(group, index) {
     return getKoreaSeismometerColor(kyoshinReadings[group][index]);
 }
 
+function setJapanStationStyleByKey(stationKey, color) {
+    const markersForPoint = kyoshinJapanMarkersByKey.get(stationKey);
+    if (!markersForPoint || kyoshinJapanMarkerColorsByKey.get(stationKey) === color) return;
+    kyoshinJapanMarkerColorsByKey.set(stationKey, color);
+    markersForPoint.forEach(marker => marker.setStyle({ fillColor: color }));
+}
+
 function setStationStyle(group, index, color) {
-    if (group === 'BO') {
-        const stationKey = kyoshinJapanStationKeyBySourceIndex[index];
-        const markersForPoint = kyoshinJapanMarkersByKey.get(stationKey);
-        if (!markersForPoint || kyoshinJapanMarkerColorsByKey.get(stationKey) === color) return;
-        kyoshinJapanMarkerColorsByKey.set(stationKey, color);
-        markersForPoint.forEach(marker => marker.setStyle({ fillColor: color }));
-        return;
-    }
+    if (group === 'BO') return setJapanStationStyleByKey(kyoshinJapanStationKeyBySourceIndex[index], color);
 
     const markersForPoint = kyoshinMarkers[group][index];
     if (!markersForPoint) return;
@@ -144,11 +163,60 @@ function setStationStyle(group, index, color) {
 }
 
 function refreshKoreanStation(group, index) {
+    if (isKyoshinReplaying) return;
     setStationStyle(group, index, getStationColor(group, index));
 }
 
 function refreshJapanStation(index) {
+    if (isKyoshinReplaying) return;
     setStationStyle('BO', index, getStationColor('BO', index));
+}
+
+function stationMetadataFor(group, stationIndex, stationKey = String(stationIndex)) {
+    return group === 'BO'
+        ? kyoshinStationMetadata.BO.get(stationKey)
+        : kyoshinStationMetadata[group][stationIndex];
+}
+
+function showKyoshinStationDetails(group, stationIndex, stationKey = String(stationIndex)) {
+    const effectiveIndex = group === 'BO'
+        ? kyoshinJapanSourceIndexByStationKey.get(stationKey)
+        : stationIndex;
+    const metadata = stationMetadataFor(group, effectiveIndex, stationKey);
+    if (!metadata || !Number.isInteger(effectiveIndex)) return;
+
+    const isJapan = group === 'BO';
+    const rawValue = isJapan
+        ? Number(kyoshinReadings.BO.shindo[effectiveIndex])
+        : Number(kyoshinReadings[group][effectiveIndex]);
+    const receivedValue = isJapan
+        ? (Number.isFinite(rawValue) ? `계측진도 ${rawValue.toFixed(2)}` : '계측진도 수신 대기')
+        : (Number.isFinite(rawValue)
+            ? `MMI ${(rawValue >= 10 ? rawValue / 10 : rawValue).toFixed(1)}`
+            : 'MMI 수신 대기');
+    const updatedAt = isJapan
+        ? kyoshinStationLastUpdatedAt.BO.get(stationKey)
+        : kyoshinStationLastUpdatedAt[group][effectiveIndex];
+    const updateText = updatedAt instanceof Date
+        ? updatedAt.toLocaleTimeString('ko-KR', { hour12: false })
+        : '수신 대기';
+    const escape = value => String(value ?? '').replace(/[&<>'"]/g, character => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+    }[character]));
+    const country = isJapan ? '🇯🇵 일본 지진계' : '🇰🇷 한국 지진계';
+    const stationName = metadata.name || metadata.code || '관측소';
+    const descriptor = metadata.region || metadata.code || group;
+
+    openDetailPanel('지진계 관측소', `
+        <div class="detail-place">${country} · ${escape(stationName)}</div>
+        <div class="detail-primary"><span>${receivedValue}</span><span>갱신 ${updateText}</span></div>
+        <dl class="detail-grid">
+            <div><dt>관측소 코드 / 지역</dt><dd>${escape(descriptor)}</dd></div>
+            <div><dt>관측망</dt><dd>${escape(group)}</dd></div>
+            <div><dt>위도</dt><dd>${Number(metadata.lat).toFixed(4)}°</dd></div>
+            <div><dt>경도</dt><dd>${Number(metadata.lon).toFixed(4)}°</dd></div>
+        </dl>
+    `);
 }
 
 function getStationDescriptors(stationsByGroup, group) {
@@ -166,7 +234,15 @@ function getStationDescriptors(stationsByGroup, group) {
         const stationKey = group === 'BO'
             ? `${station.region || ''}\u001f${station.name || ''}\u001f${lat.toFixed(6)}\u001f${lon.toFixed(6)}`
             : String(stationIndex);
-        descriptorsByIndex.set(stationIndex, { stationIndex, lat, lon, stationKey });
+        descriptorsByIndex.set(stationIndex, {
+            stationIndex,
+            lat,
+            lon,
+            stationKey,
+            name: station.name || '',
+            region: station.region || '',
+            code: station.code || ''
+        });
     });
 
     return [...descriptorsByIndex.values()].sort((left, right) => left.stationIndex - right.stationIndex);
@@ -181,8 +257,9 @@ function addKyoshinStationMarkers(group, stationIndex, lat, lon, stationKey = St
             color: 'transparent',
             weight: 0,
             fillOpacity: 1,
-            interactive: false
+            interactive: true
         });
+        marker.on('click', () => showKyoshinStationDetails(group, stationIndex, stationKey));
         kyoshinLayerGroup.addLayer(marker);
         return marker;
     });
@@ -202,9 +279,13 @@ function reconcileJapanStationMetadata(descriptors) {
     // Replace this lookup for every metadata message: upstream changes the
     // array order even when all station locations themselves are unchanged.
     kyoshinJapanStationKeyBySourceIndex.length = 0;
+    kyoshinJapanSourceIndexByStationKey.clear();
+    kyoshinReplayCurrentCatalogId = null;
     let addedCount = 0;
-    descriptors.forEach(({ stationIndex, lat, lon, stationKey }) => {
+    descriptors.forEach(({ stationIndex, lat, lon, stationKey, name, region, code }) => {
         kyoshinJapanStationKeyBySourceIndex[stationIndex] = stationKey;
+        kyoshinJapanSourceIndexByStationKey.set(stationKey, stationIndex);
+        kyoshinStationMetadata.BO.set(stationKey, { name, region, code, lat, lon });
         if (kyoshinJapanMarkersByKey.has(stationKey)) return;
         addKyoshinStationMarkers('BO', stationIndex, lat, lon, stationKey);
         addedCount += 1;
@@ -258,8 +339,9 @@ function buildKyoshinStations(stationsByGroup) {
         const incomingIndexes = new Set();
         stationCount += incomingStations.length;
 
-        incomingStations.forEach(({ stationIndex, lat, lon }) => {
+        incomingStations.forEach(({ stationIndex, lat, lon, name, region, code }) => {
             incomingIndexes.add(stationIndex);
+            kyoshinStationMetadata[group][stationIndex] = { name, region, code, lat, lon };
             const previousCoordinates = kyoshinStationCoordinates[group][stationIndex];
             if (previousCoordinates
                 && previousCoordinates.lat === lat
@@ -291,6 +373,9 @@ function buildKyoshinStations(stationsByGroup) {
     kyoshinStationLayoutSignature = layoutSignature;
     if (isKyoshinEnabled && !map.hasLayer(kyoshinLayerGroup)) map.addLayer(kyoshinLayerGroup);
     updateKyoshinMarkerSize();
+    if (isKyoshinReplaying && Number.isInteger(kyoshinReplayActiveIndex)) {
+        applyReplaySnapshot(kyoshinReplaySnapshots[kyoshinReplayActiveIndex]);
+    }
     console.info(`한국·일본 지진계 ${stationCount.toLocaleString()}개: 추가 ${addedCount}, 이동 ${movedCount}, 제거 ${removedCount}`);
 }
 
@@ -305,6 +390,7 @@ function applyKoreanReadings(group, update) {
         const index = Number(indexes[position]);
         if (!Number.isInteger(index) || index < 0) return;
         kyoshinReadings[group][index] = mmi;
+        kyoshinStationLastUpdatedAt[group][index] = new Date();
         refreshKoreanStation(group, index);
     });
 }
@@ -332,7 +418,198 @@ function applyJapanReadings(update) {
         });
     }
 
-    changedIndexes.forEach(index => refreshJapanStation(index));
+    changedIndexes.forEach(index => {
+        const stationKey = kyoshinJapanStationKeyBySourceIndex[index];
+        if (stationKey) kyoshinStationLastUpdatedAt.BO.set(stationKey, new Date());
+        refreshJapanStation(index);
+    });
+}
+
+function copyReplayValues(values) {
+    const copy = new Float32Array(values.length);
+    copy.fill(Number.NaN);
+    values.forEach((value, index) => {
+        const numericValue = Number(value);
+        if (Number.isFinite(numericValue)) copy[index] = numericValue;
+    });
+    return copy;
+}
+
+function copyReplayFlags(values) {
+    const copy = new Uint8Array(values.length);
+    values.forEach((value, index) => { copy[index] = value === true ? 1 : 0; });
+    return copy;
+}
+
+function getReplayJapanCatalogId() {
+    if (kyoshinReplayCurrentCatalogId !== null) return kyoshinReplayCurrentCatalogId;
+
+    const keys = kyoshinJapanStationKeyBySourceIndex.slice();
+    const signature = keys.join('\u001e');
+    let catalogId = kyoshinReplayCatalogIdsBySignature.get(signature);
+    if (!catalogId) {
+        catalogId = kyoshinReplayNextCatalogId++;
+        kyoshinReplayCatalogIdsBySignature.set(signature, catalogId);
+        kyoshinReplayCatalogs.set(catalogId, keys);
+    }
+    kyoshinReplayCurrentCatalogId = catalogId;
+    return catalogId;
+}
+
+function updateStationReplayUi() {
+    const panel = document.getElementById('station-replay-panel');
+    const scrubber = document.getElementById('station-replay-scrubber');
+    const rangeMinutes = Number(document.getElementById('station-replay-range').value);
+    const status = document.getElementById('station-replay-status');
+    const startText = document.getElementById('station-replay-start');
+    const currentText = document.getElementById('station-replay-current');
+    const endText = document.getElementById('station-replay-end');
+    const playButton = document.getElementById('station-replay-play');
+    const liveButton = document.getElementById('station-replay-live');
+    const formatTime = timestamp => new Date(timestamp).toLocaleTimeString('ko-KR', { hour12: false });
+
+    if (kyoshinReplaySnapshots.length === 0) {
+        scrubber.min = '0'; scrubber.max = '0'; scrubber.value = '0';
+        status.textContent = isKyoshinEnabled ? '기록 수집 중…' : '지진계를 먼저 켜세요';
+        startText.textContent = '--:--:--'; currentText.textContent = '--:--:--'; endText.textContent = '--:--:--';
+        playButton.disabled = true; liveButton.disabled = true;
+        playButton.textContent = `▶ ${STATION_REPLAY_PLAYBACK_RATE}× 재생`;
+        return;
+    }
+
+    const minimumTimestamp = Date.now() - (rangeMinutes * 60 * 1_000);
+    const firstIndex = Math.max(0, kyoshinReplaySnapshots.findIndex(snapshot => snapshot.timestamp >= minimumTimestamp));
+    const lastIndex = kyoshinReplaySnapshots.length - 1;
+    const selectedIndex = isKyoshinReplaying && Number.isInteger(kyoshinReplayActiveIndex)
+        ? Math.max(firstIndex, Math.min(lastIndex, kyoshinReplayActiveIndex))
+        : lastIndex;
+    const firstSnapshot = kyoshinReplaySnapshots[firstIndex];
+    const selectedSnapshot = kyoshinReplaySnapshots[selectedIndex];
+    const lastSnapshot = kyoshinReplaySnapshots[lastIndex];
+    const availableMinutes = Math.max(0, Math.floor((lastSnapshot.timestamp - firstSnapshot.timestamp) / 60_000));
+
+    scrubber.min = String(firstIndex);
+    scrubber.max = String(lastIndex);
+    scrubber.value = String(selectedIndex);
+    startText.textContent = formatTime(firstSnapshot.timestamp);
+    currentText.textContent = formatTime(selectedSnapshot.timestamp);
+    endText.textContent = formatTime(lastSnapshot.timestamp);
+    status.textContent = isKyoshinReplaying
+        ? `과거 재생 중 · ${formatTime(selectedSnapshot.timestamp)}`
+        : `${availableMinutes}분 기록 · 현재`;
+    playButton.disabled = lastIndex <= firstIndex;
+    liveButton.disabled = !isKyoshinReplaying;
+    playButton.textContent = kyoshinReplayAnimationId
+        ? '❚❚ 일시정지'
+        : `▶ ${STATION_REPLAY_PLAYBACK_RATE}× 재생`;
+
+    if (panel.hidden) return;
+}
+
+function captureKyoshinReplaySnapshot() {
+    kyoshinReplayCaptureTimer = null;
+    if (!isKyoshinEnabled || !isKyoshinLoaded) return;
+
+    const timestamp = Date.now();
+    kyoshinReplaySnapshots.push({
+        timestamp,
+        ks: copyReplayValues(kyoshinReadings.KS),
+        or: copyReplayValues(kyoshinReadings.OR),
+        japanCatalogId: getReplayJapanCatalogId(),
+        japanShindo: copyReplayValues(kyoshinReadings.BO.shindo),
+        japanIgnored: copyReplayFlags(kyoshinReadings.BO.ignored)
+    });
+    kyoshinReplayLastCaptureAt = timestamp;
+
+    const oldestAllowedTimestamp = timestamp - STATION_REPLAY_MAX_AGE_MS;
+    while (kyoshinReplaySnapshots.length > 0 && kyoshinReplaySnapshots[0].timestamp < oldestAllowedTimestamp) {
+        kyoshinReplaySnapshots.shift();
+    }
+    updateStationReplayUi();
+}
+
+function scheduleKyoshinReplaySnapshot() {
+    if (!isKyoshinEnabled || !isKyoshinLoaded || kyoshinReplayCaptureTimer) return;
+    const elapsed = Date.now() - kyoshinReplayLastCaptureAt;
+    const delay = Math.max(80, STATION_REPLAY_SAMPLE_MS - elapsed);
+    kyoshinReplayCaptureTimer = window.setTimeout(captureKyoshinReplaySnapshot, delay);
+}
+
+function applyReplaySnapshot(snapshot) {
+    snapshot.ks.forEach((value, index) => setStationStyle('KS', index, getKoreaSeismometerColor(value)));
+    snapshot.or.forEach((value, index) => setStationStyle('OR', index, getKoreaSeismometerColor(value)));
+
+    const japanKeys = kyoshinReplayCatalogs.get(snapshot.japanCatalogId) || [];
+    snapshot.japanShindo.forEach((value, index) => {
+        const stationKey = japanKeys[index];
+        if (!stationKey) return;
+        const color = snapshot.japanIgnored[index] === 1
+            ? 'transparent'
+            : getJapanSeismometerColor(value);
+        setJapanStationStyleByKey(stationKey, color);
+    });
+}
+
+function stopStationReplayPlayback() {
+    if (kyoshinReplayAnimationId !== null) window.cancelAnimationFrame(kyoshinReplayAnimationId);
+    kyoshinReplayAnimationId = null;
+}
+
+function viewKyoshinReplaySnapshot(index) {
+    const snapshot = kyoshinReplaySnapshots[index];
+    if (!snapshot) return;
+
+    stopStationReplayPlayback();
+    isKyoshinReplaying = true;
+    kyoshinReplayActiveIndex = index;
+    applyReplaySnapshot(snapshot);
+    updateStationReplayUi();
+}
+
+function restoreLiveKyoshinView() {
+    stopStationReplayPlayback();
+    isKyoshinReplaying = false;
+    kyoshinReplayActiveIndex = null;
+    ['KS', 'OR'].forEach(group => kyoshinReadings[group].forEach((_, index) => refreshKoreanStation(group, index)));
+    kyoshinJapanStationKeyBySourceIndex.forEach((_, index) => refreshJapanStation(index));
+    updateStationReplayUi();
+}
+
+function playKyoshinReplay() {
+    if (kyoshinReplaySnapshots.length < 2) return;
+    if (kyoshinReplayAnimationId !== null) {
+        stopStationReplayPlayback();
+        updateStationReplayUi();
+        return;
+    }
+
+    const scrubber = document.getElementById('station-replay-scrubber');
+    const firstIndex = Number(scrubber.min);
+    const lastIndex = Number(scrubber.max);
+    let index = isKyoshinReplaying && Number.isInteger(kyoshinReplayActiveIndex)
+        ? kyoshinReplayActiveIndex
+        : firstIndex;
+    if (index >= lastIndex) index = firstIndex;
+    viewKyoshinReplaySnapshot(index);
+
+    const startedAt = performance.now();
+    const startTimestamp = kyoshinReplaySnapshots[index].timestamp;
+    const frame = now => {
+        const targetTimestamp = startTimestamp + ((now - startedAt) * STATION_REPLAY_PLAYBACK_RATE);
+        while (index < lastIndex && kyoshinReplaySnapshots[index + 1].timestamp <= targetTimestamp) index += 1;
+        if (index !== kyoshinReplayActiveIndex) {
+            kyoshinReplayActiveIndex = index;
+            applyReplaySnapshot(kyoshinReplaySnapshots[index]);
+            updateStationReplayUi();
+        }
+        if (index >= lastIndex) {
+            restoreLiveKyoshinView();
+            return;
+        }
+        kyoshinReplayAnimationId = window.requestAnimationFrame(frame);
+    };
+    kyoshinReplayAnimationId = window.requestAnimationFrame(frame);
+    updateStationReplayUi();
 }
 
 function handleKyoshinMessage(event) {
@@ -447,9 +724,14 @@ document.getElementById('kyoshin-toggle').addEventListener('click', function() {
         // will discard them shortly. Keep the current points intact so the
         // next toggle does not need to recreate the whole network.
         kyoshinRetiredMarkerSets.clear();
+        if (kyoshinReplayCaptureTimer) window.clearTimeout(kyoshinReplayCaptureTimer);
+        kyoshinReplayCaptureTimer = null;
+        restoreLiveKyoshinView();
         closeKyoshinSocket();
     }
+
 });
+
 // ============================================
 // 실시간 지진계 처리 파트 끝
 // ============================================

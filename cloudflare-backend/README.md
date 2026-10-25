@@ -1,0 +1,110 @@
+# KSH QUAKE Cloudflare 백엔드
+
+기존 KSH QUAKE 전용 수집 서버입니다. NYJ/NYJquake와는 관계없습니다.
+
+이 백엔드는 하나의 Cloudflare Durable Object가 다음을 담당합니다.
+
+1. 공개 지진 데이터 소스를 수집·중복 병합합니다.
+2. 각 기관별 최신 지진을 최대 100건씩 수집하고, 시간순 병합 결과는 최대 600건까지 보냅니다.
+3. WebSocket 연결 시 모든 기관의 수집이 끝난 병합 스냅샷을 한 번 보내고, 이후 새 지진만 WebSocket/SSE로 보냅니다.
+4. 한국 `KS`/`OR` 및 일본 `BO` 지진계 데이터는 브라우저가 `jpkreq` WebSocket에서 직접 수신합니다.
+
+## API 계약
+
+| 경로 | 용도 |
+| --- | --- |
+| `GET /api/earthquakes?limit=600` | 기관별 최근 100건 이내를 시간순·기관 균형으로 병합한 최대 600건, `cursor`, 기관별 `sourceStatus` |
+| `GET /api/earthquakes?limit=600&sources=USP,SCEDC` | 선택한 기관이 포함된 지진만 최대 600건 반환 |
+| `GET /api/live` | WebSocket 업그레이드 후 전체 기관 수집 완료 스냅샷을 한 번 받고, 이후 새 지진을 실시간 수신 |
+| `GET /api/stream?after={cursor}` | WebSocket 연결이 안 될 때 사용하는 SSE 대체 스트림 |
+| `GET /api/stations/latest` | 현재 한국·일본 지진계 상태 |
+| `GET /api/stations/history?from={ISO 시간}` | 사용 중단된 재생 API (`410`); 지진계는 브라우저에서 실시간 수신 |
+| `GET /api/sources` | 이번 Durable Object 실행 중의 소스 상태 |
+| `GET /health` | 동작 점검 |
+
+수집 기관은 기존 화면 코드와 같은 KMA, JMA, EMSC, USGS, INGV, IPGP, USP, GEONET, GFZ, NCEDC, SCEDC, ETHZ, NIEP, NOA, GA, BGS, PHIVOLCS, BMKG, KNMI입니다.
+
+## 배포 순서
+
+1. Node.js 22 이상과 Cloudflare 계정을 준비합니다.
+
+2. 이 폴더에서 의존성을 설치하고 타입 검사를 합니다. 별도 패키지 관리자를 설치할 필요 없이 Node.js에 기본 포함된 `npm`을 사용합니다.
+
+   ```powershell
+   cd C:\Users\user\Desktop\KSH-quake\cloudflare-backend
+   npm install
+   npm run check
+   ```
+
+3. 처음에는 `ALLOWED_ORIGINS = "*"`로 설정되어 있어 로컬 파일과 배포된 페이지 모두 연결됩니다. 사이트 주소가 확정된 뒤에는 `wrangler.toml`의 값을 실제 KSH QUAKE 웹사이트 주소로 제한할 수 있습니다. 여러 주소는 쉼표로 구분합니다. 예:
+
+   ```toml
+   ALLOWED_ORIGINS = "https://quake.example.com,http://localhost:8787"
+   ```
+
+4. Cloudflare에 로그인하고 로컬에서 실행합니다.
+
+   ```powershell
+   npx wrangler login
+   npm run dev
+   ```
+
+   다른 터미널에서 아래처럼 확인합니다.
+
+   ```powershell
+   Invoke-RestMethod http://localhost:8787/health
+   Invoke-RestMethod "http://localhost:8787/api/earthquakes?limit=600"
+   ```
+
+5. 실제 배포를 합니다.
+
+   ```powershell
+   npm run deploy
+   ```
+
+   출력되는 Worker 주소(예: `https://ksh-quake-api.<계정>.workers.dev`)를 복사합니다. Durable Object의 SQLite 데이터는 이 Worker와 함께 생성됩니다.
+
+6. 프론트엔드에 Worker 주소를 한 번만 설정합니다. 아래 설정 파일의 빈 문자열을 배포 주소로 바꾸고 KSH QUAKE 정적 파일도 다시 배포합니다.
+
+   ```js
+   // public/js/cloudflare-config.js
+   window.KSH_API_BASE_URL = 'https://ksh-quake-api.<계정>.workers.dev';
+   ```
+
+   이 설정이 비어 있으면 기존 브라우저 직접 수신 방식이 유지됩니다. 따라서 Worker 배포 전 기존 페이지가 깨지지 않습니다.
+
+## 프론트엔드 수신 흐름
+
+지진 목록은 반드시 아래 순서로 연결해야 중복 알림이 없습니다.
+
+```js
+const first = await fetch(`${base}/api/earthquakes?limit=600`).then(r => r.json());
+renderListAndMap(first.events);
+
+const socketUrl = new URL(`${base}/api/live`);
+socketUrl.protocol = socketUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+const live = new WebSocket(socketUrl);
+live.addEventListener('message', message => {
+  const payload = JSON.parse(message.data);
+  if (payload.type === 'snapshot') {
+    renderListAndMap(payload.events);
+  } else if (payload.type === 'earthquake') {
+    // 스냅샷 이후 새로 생성된 지진만 수신한다.
+    renderEarthquake(payload.event);
+  }
+});
+```
+
+포함된 `public/js/cloudflare-earthquakes.js`는 위 흐름을 기존 KSH QUAKE UI에 연결합니다. `cloudflare-config.js`에 주소를 설정하면 HTTP 초기 목록을 표시한 뒤, WebSocket이 모든 기관의 첫 수집을 완료해 전달하는 통합 스냅샷으로 목록을 맞춥니다. 그 뒤에는 새로운 지진만 WebSocket으로 받습니다. WebSocket을 사용할 수 없는 환경에서는 SSE 대체 스트림으로 자동 전환합니다. Durable Object 쓰기 한도 초과 등으로 API가 `degraded` 응답을 보내거나 API 조회가 실패하면 브라우저가 기존 기관별 공개 피드를 직접 수집하며 20초 간격으로 갱신합니다. 직접 수신은 각 기관의 CORS 허용 여부와 브라우저 네트워크에 따라 일부 기관에서 실패할 수 있습니다. 단, 공개 기관이 HTTP 피드만 제공하는 경우 Worker 또는 브라우저는 주기적으로 피드를 조회하므로, 실제 지진 발생부터 기관 피드 게시 및 수집까지 지연이 생길 수 있습니다. 페이지를 열면 전체 기관의 최근 지진 목록이 기본 선택되고, 초기 목록의 최신 지진 하나가 자동 선택됩니다. 새 지진이 실시간 스트림으로 들어오면 선택은 새 지진 하나로 이동합니다. 목록은 처음 200건을 표시하고 `더 보기`를 누를 때마다 이미 받은 목록에서 200건씩 추가합니다. 상세 정보는 목록 안에서 펼치거나 목록 오른쪽 팝업으로 표시하도록 선택할 수 있습니다. 지도 마커는 표시 페이지와 관계없이 수신된 목록 전체에 표시되며, 마커를 누르면 해당 목록 페이지가 자동으로 열립니다.
+
+## 운영 메모
+
+- 첫 수집은 모든 소스의 최근 기록을 데이터베이스에 모은 뒤 WebSocket 초기 스냅샷으로 한 번 전달하며, 새 지진만 announcements에 기록해 실시간으로 전송합니다.
+- JMA 지진 시각은 지진 발생 시각을 JST로 해석합니다. Worker는 JMA를 15초, 주요 소스를 약 30초, 지역 소스를 5분 목표 주기로 확인합니다.
+- 각 기관의 데이터는 최근 100건으로 제한한 뒤 전체를 발생 시각 내림차순으로 병합하며 API 응답은 최대 600건입니다. 사이트는 최신 200건을 먼저 표시하고 `더 보기`로 200건씩 추가 표시합니다.
+- KMA 기록은 14일, NIEP와 BGS 기록은 기관 피드가 더 오래된 최근 이벤트를 제공할 수 있어 30일, 나머지 기관은 7일을 표시합니다.
+- PHIVOLCS 지진 목록은 공식 공개 페이지에서 수집하고, Philippine Standard Time(UTC+8)을 UTC로 변환해 최근 7일의 이벤트를 표시합니다.
+- 지진 이벤트는 발생 시각 3분, 위·경도 거리 1.5도 이내이면 같은 물리 지진으로 병합합니다. 이 값은 `src/quake-hub.ts` 상단에서 조정할 수 있습니다.
+- 지진계 프레임은 30분과 직전 스냅샷만 남습니다. 장기 보관이 필요하면 R2/D1 등 별도 저장소를 추가해야 합니다.
+- Durable Object는 활성 `jpkreq` 외부 WebSocket과 15초 알람으로 연결을 복구합니다. 비용·호출량은 Cloudflare 대시보드에서 관찰하세요.
+- 공개 데이터 제공처와 `jpkreq`의 사용 조건·가용성은 별도로 확인해야 합니다.

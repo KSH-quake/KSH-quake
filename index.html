@@ -6,7 +6,7 @@
     <title>KSH QUAKE</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="public/css/style.css?v=multi-filter-1" />
+    <link rel="stylesheet" href="public/css/style.css?v=phivolcs-source-1" />
 </head>
 <body>
 
@@ -39,9 +39,9 @@
             </div>
 
             <div class="dropdown-menu">
-                <div class="dropdown-header" id="current-filter-label">🌍 필터 모드 변경: 통합(최근 500개) <span style="font-size: 0.7rem;">▼</span></div>
+                <div class="dropdown-header" id="current-filter-label">🌍 지진 필터: 최근 지진(전체 기관) <span style="font-size: 0.7rem;">▼</span></div>
                 <div class="dropdown-content">
-                    <button class="filter-btn active" data-filter="all">통합(최근 500개)</button>
+                    <button class="filter-btn active" data-filter="all">최근 지진(전체 기관)</button>
                     <button class="filter-btn" data-filter="korea">🇰🇷 한국(KMA)</button>
                     <button class="filter-btn" data-filter="japan">🇯🇵 일본(JMA)</button>
                     <button class="filter-btn" data-filter="emsc">🇪🇺 유럽(EMSC)</button>
@@ -58,9 +58,16 @@
                     <button class="filter-btn" data-filter="noa">🇬🇷 그리스(NOA)</button>
                     <button class="filter-btn" data-filter="ga">🇦🇺 호주(GA)</button>
                     <button class="filter-btn" data-filter="bgs">🇬🇧 영국(BGS)</button>
+                    <button class="filter-btn" data-filter="phivolcs">🇵🇭 필리핀(PHIVOLCS)</button>
                     <button class="filter-btn" data-filter="bmkg">🇮🇩 인도네시아(BMKG)</button>
                     <button class="filter-btn" data-filter="knmi">🇳🇱 네덜란드(KNMI)</button>
                 </div>
+            </div>
+
+            <div class="detail-mode-control" role="group" aria-label="지진 상세 표시 방식">
+                <span>상세 표시</span>
+                <button class="detail-mode-btn active" type="button" data-detail-mode="inline" aria-pressed="true">목록 안</button>
+                <button class="detail-mode-btn" type="button" data-detail-mode="popup" aria-pressed="false">오른쪽 팝업</button>
             </div>
 
             <div id="history-list"></div>
@@ -161,6 +168,11 @@
                 <a href="https://earthquakes.bgs.ac.uk/" target="_blank" class="source-link">공식 홈페이지 방문</a>
             </div>
             <div class="source-card">
+                <h3><span class="eq-source src-phivolcs">PHIVOLCS</span> 필리핀 화산지진학연구소</h3>
+                <p>필리핀 지진 관측망에서 발표한 최근 지진 정보와 진앙·규모 데이터를 제공합니다.</p>
+                <a href="https://earthquake.phivolcs.dost.gov.ph/" target="_blank" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
                 <h3><span class="eq-source src-bmkg">BMKG</span> 인도네시아 기상기후지구물리청</h3>
                 <p>인도네시아 및 주변 해역의 최근 유감/주요 지진 정보를 JSON 피드로 제공합니다.</p>
                 <a href="https://data.bmkg.go.id/gempabumi/" target="_blank" class="source-link">공식 홈페이지 방문</a>
@@ -175,7 +187,17 @@
             </div>
         </div>
     </div>
+    <div id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="지진 목록 너비 조절"></div>
     <div id="map"></div>
+
+    <aside id="earthquake-detail-panel" aria-label="지진 상세 정보" hidden>
+        <div class="detail-panel-header">
+            <strong>지진 상세</strong>
+            <button id="earthquake-detail-close" type="button" aria-label="지진 상세 닫기">×</button>
+        </div>
+        <div id="earthquake-detail-content"></div>
+    </aside>
+
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -185,14 +207,17 @@
     if (!window.L) document.write('<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"><\\/script>');
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
-<script src="public/js/constants.js?v=multi-filter-1"></script>
-<script src="public/js/utils.js"></script>
-<script src="public/js/map.js?v=multi-filter-1"></script>
-<script src="public/js/ui.js?v=multi-filter-1"></script>
-<script src="public/js/api.js?v=multi-filter-1"></script>
-<script src="public/js/eew.js"></script>
-<script src="public/js/kyoshin.js?v=no-legend-1"></script>
+<script src="public/js/constants.js?v=phivolcs-source-1"></script>
+<script src="public/js/cloudflare-config.js?v=cloudflare-2"></script>
+<script src="public/js/utils.js?v=agency-reports-1"></script>
+<script src="public/js/settings.js?v=alerts-simplified-1"></script>
+<script src="public/js/map.js?v=unknown-magnitude-display-1"></script>
+<script src="public/js/ui.js?v=unknown-magnitude-display-1"></script>
+<script src="public/js/api.js?v=phivolcs-source-3"></script>
+<script src="public/js/cloudflare-earthquakes.js?v=phivolcs-source-1"></script>
+<script src="public/js/eew.js?v=monitor-tools-2"></script>
+<script src="public/js/kyoshin.js?v=station-live-1"></script>
 <script src="public/js/main.js?v=eew-3s-1"></script>
-<script src="public/js/tw.js"></script>
+<script src="public/js/tw.js?v=quiet-1"></script>
 </body>
 </html>

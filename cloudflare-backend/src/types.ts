@@ -43,6 +43,10 @@ export type SourceStatus = {
   count?: number;
   updatedAt: string;
   error?: string;
+  // Last time this source answered successfully, and how many polls in a row
+  // have failed since. These make a silently stale source visible in /health.
+  lastSuccessAt?: string;
+  failures?: number;
 };
 
 export interface Env {

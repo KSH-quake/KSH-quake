@@ -4,6 +4,11 @@ compatibility_date = "2026-10-23"
 
 # SQLite-backed Durable Objects are used because this API must keep one shared
 # jpkreq stream and a replayable 30-minute timeline for every browser.
+# Keep Worker logs in the Cloudflare dashboard (Workers > ksh-quake-api > Logs)
+# so failing sources can be diagnosed.
+[observability]
+enabled = true
+
 [durable_objects]
 bindings = [
   { name = "QUAKE_HUB", class_name = "QuakeHub" }

@@ -61,6 +61,10 @@ type FetchOptions = {
   timeoutMs?: number;
   deadlineMs?: number;
   allowEmpty?: boolean;
+  // Return false for a response that arrived but is not the expected page
+  // (a proxy error page, a captcha, a changed layout). fetchText then moves on
+  // to the next route instead of returning something that parses to nothing.
+  validate?: (text: string) => boolean;
 };
 
 const withCacheBust = (url: string) => `${url}${url.includes('?') ? '&' : '?'}_=${Date.now()}`;
@@ -94,8 +98,12 @@ const fetchText = async (url: string, options: FetchOptions = {}): Promise<strin
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const text = await response.text();
       if (!text.trim() && options.allowEmpty) return '';
-      if (text.trim()) return text;
-      lastError = new Error('empty response');
+      if (text.trim()) {
+        if (!options.validate || options.validate(text)) return text;
+        lastError = new Error('unexpected response content');
+      } else {
+        lastError = new Error('empty response');
+      }
     } catch (error) {
       lastError = error;
     } finally {
@@ -308,8 +316,9 @@ const fetchBgs = async (): Promise<EarthquakeReport[]> => {
   }).filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null);
 };
 
-const parsePhivolcsTime = (value: string) => {
-  const match = value.trim().match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})\s*-\s*(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+export const parsePhivolcsTime = (value: string) => {
+  // The page prints Philippine Standard Time, e.g. "11 December 2026 - 07:30 PM".
+  const match = value.trim().match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})\s*[-\u2013\u2014]\s*(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
   if (!match) return null;
   const months = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
   const month = months.indexOf(match[2].toLowerCase());
@@ -318,20 +327,18 @@ const parsePhivolcsTime = (value: string) => {
   return `${match[3]}-${String(month + 1).padStart(2, '0')}-${match[1].padStart(2, '0')}T${String(hour).padStart(2, '0')}:${match[5]}:00+08:00`;
 };
 
-const htmlText = (value: string) => decodeXmlText(value)
+const htmlText = (value: string) => decodeXmlText(value.replace(/&nbsp;|&#160;/gi, ' '))
   .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
   .replace(/&#x([0-9a-f]+);/gi, (_, code: string) => String.fromCodePoint(Number.parseInt(code, 16)));
 
-const fetchPhivolcs = async (): Promise<EarthquakeReport[]> => {
-  const html = await fetchText('https://earthquake.phivolcs.dost.gov.ph/', {
-    accept: 'text/html,application/xhtml+xml,*/*'
-  });
+export const parsePhivolcsRows = (html: string): EarthquakeReport[] => {
   const rows = html.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi) || [];
   const reports = rows.flatMap((row, index) => {
     const cells = [...row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)]
       .map(match => htmlText(match[1].replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim());
     if (cells.length < 6) return [];
     const time = parsePhivolcsTime(cells[0]);
+    if (!time) return [];
     const coordinates = row.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1];
     const id = coordinates?.split(/[\\/]/).pop()?.replace(/\.html?$/i, '') || `row-${index}`;
     const report = makeReport({
@@ -347,6 +354,20 @@ const fetchPhivolcs = async (): Promise<EarthquakeReport[]> => {
     return report ? [report] : [];
   });
   return reports.sort((left, right) => right.timeMs - left.timeMs).slice(0, 100);
+};
+
+// The PHIVOLCS site is slow and often rejects datacenter addresses, so it gets
+// a longer deadline than the other agencies (it is only polled every 5 minutes).
+// A page that yields no rows is reported as a failure, never as "0 earthquakes":
+// otherwise the hub would keep serving old rows while claiming the source is fine.
+const fetchPhivolcs = async (): Promise<EarthquakeReport[]> => {
+  const html = await fetchText('https://earthquake.phivolcs.dost.gov.ph/', {
+    accept: 'text/html,application/xhtml+xml,*/*',
+    timeoutMs: 15_000,
+    deadlineMs: 28_000,
+    validate: text => parsePhivolcsRows(text).length > 0
+  });
+  return parsePhivolcsRows(html);
 };
 
 export const limitReportsPerSource = (reports: EarthquakeReport[]): EarthquakeReport[] => {

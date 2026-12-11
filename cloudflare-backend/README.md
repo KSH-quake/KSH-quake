@@ -77,6 +77,16 @@
 
    이 설정이 비어 있으면 기존 브라우저 직접 수신 방식이 유지됩니다. 따라서 Worker 배포 전 기존 페이지가 깨지지 않습니다.
 
+### 자동 배포 (GitHub Actions)
+
+`main`에 `cloudflare-backend/` 변경이 올라가면 `.github/workflows/deploy-worker.yml`이 타입 검사와 테스트를 거쳐 `wrangler deploy`를 실행합니다. 처음 한 번만 아래를 설정하세요.
+
+1. Cloudflare 대시보드 > My Profile > API Tokens > Create Token > **Edit Cloudflare Workers** 템플릿으로 토큰을 만듭니다.
+2. GitHub 저장소 > Settings > Secrets and variables > Actions에 `CLOUDFLARE_API_TOKEN`(위 토큰)과 `CLOUDFLARE_ACCOUNT_ID`(Workers & Pages 개요 화면의 Account ID)를 추가합니다.
+3. Actions 탭 > Deploy Worker > Run workflow로 바로 실행할 수 있습니다. 시크릿이 없으면 경고만 남기고 배포는 건너뜁니다.
+
+배포 뒤에는 `/health`의 `failingSources`와 `sourceStatus.<기관>.lastSuccessAt`으로 기관별 수집 상태를 확인할 수 있습니다.
+
 ## 프론트엔드 수신 흐름
 
 지진 목록은 반드시 아래 순서로 연결해야 중복 알림이 없습니다.

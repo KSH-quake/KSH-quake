@@ -1,0 +1,70 @@
+name: Deploy Worker
+
+# Deploys cloudflare-backend to Cloudflare whenever it changes on main.
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   CLOUDFLARE_API_TOKEN   token created from the "Edit Cloudflare Workers" template
+#   CLOUDFLARE_ACCOUNT_ID  the account id shown on the Workers & Pages overview page
+# Without the token the job only prints a warning, so it never fails a push.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cloudflare-backend/**'
+      - '.github/workflows/deploy-worker.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Check credentials
+        id: creds
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN is not set, so the Worker was not deployed. See the comment at the top of this workflow."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.creds.outputs.ready == 'true'
+      - uses: pnpm/action-setup@v4
+        if: steps.creds.outputs.ready == 'true'
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        if: steps.creds.outputs.ready == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: cloudflare-backend/pnpm-lock.yaml
+      - name: Install, check and test
+        if: steps.creds.outputs.ready == 'true'
+        working-directory: cloudflare-backend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run check
+          pnpm test
+      - name: Deploy
+        if: steps.creds.outputs.ready == 'true'
+        working-directory: cloudflare-backend
+        run: pnpm exec wrangler deploy
+      - name: Smoke test
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if curl -fsS --max-time 20 https://ksh-quake-api.jaikon-kimi.workers.dev/health; then echo; exit 0; fi
+            sleep 10
+          done
+          echo "::warning::/health did not answer after deploy"

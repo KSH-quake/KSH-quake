@@ -66,6 +66,8 @@ export class QuakeHub {
   private lastJmaPollAt = 0;
   private lastRegionalPollAt = 0;
   private readonly sourceStatus = new Map<string, SourceStatus>();
+  private dataVersion = 0;
+  private mergedCache: { version: number; at: number; events: EarthquakeEvent[] } | null = null;
   private readonly sourcePolling = new Set<string>();
   private sourceBatchPromise: Promise<void> | null = null;
   private readonly streamClients = new Set<StreamClient>();
@@ -197,6 +199,10 @@ export class QuakeHub {
       if (now - this.lastRegionalPollAt >= REGIONAL_POLL_MS) await this.pollSources('regional', true);
       this.prune(now);
       this.sendKeepalive();
+    } catch (error) {
+      // Most likely a storage write being refused. Log it and keep the alarm
+      // chain alive instead of letting the runtime retry this invocation.
+      console.warn('Alarm cycle failed', error);
     } finally {
       await this.scheduleNextAlarm();
     }
@@ -270,6 +276,8 @@ export class QuakeHub {
       stationWebSocket: this.env.JPKREQ_WS_URL || 'wss://jpkreq.com:2053/ws?stationDelta=1',
       earthquakes: this.rows<{ count: number }>('SELECT COUNT(*) AS count FROM event_groups')[0]?.count || 0,
       lastSequence: this.latestSequence(),
+      // Sources whose most recent poll failed, so a stale feed is easy to spot.
+      failingSources: [...this.sourceStatus.entries()].filter(([, status]) => !status.ok).map(([code]) => code),
       sourceStatus: Object.fromEntries(this.sourceStatus)
     }, 200, cors);
     return this.json({ error: 'Not found' }, 404, cors);
@@ -298,13 +306,22 @@ export class QuakeHub {
   }
 
   private currentEvents(limit = 600, requestedSources: string[] = []) {
-    const reports = this.rows<{ event_json: string }>(
-      'SELECT event_json FROM event_groups ORDER BY time_ms DESC LIMIT 20000'
-    ).flatMap(row => {
-      const event = safeJson<EarthquakeEvent | null>(row.event_json, null);
-      return event?.reports || [];
-    }).sort((left, right) => right.timeMs - left.timeMs);
-    const merged = mergeReportsLikeBrowser(reports);
+    // Parsing every stored event is the expensive part of a request. The merged
+    // list only changes when a report is written or pruned, so reuse it until
+    // then (with a 60 s ceiling because the merge also depends on today's date).
+    let merged: EarthquakeEvent[];
+    if (this.mergedCache && this.mergedCache.version === this.dataVersion && Date.now() - this.mergedCache.at < 60_000) {
+      merged = this.mergedCache.events;
+    } else {
+      const reports = this.rows<{ event_json: string }>(
+        'SELECT event_json FROM event_groups ORDER BY time_ms DESC LIMIT 20000'
+      ).flatMap(row => {
+        const event = safeJson<EarthquakeEvent | null>(row.event_json, null);
+        return event?.reports || [];
+      }).sort((left, right) => right.timeMs - left.timeMs);
+      merged = mergeReportsLikeBrowser(reports);
+      this.mergedCache = { version: this.dataVersion, at: Date.now(), events: merged };
+    }
     const filtered = requestedSources.length
       ? merged.filter(event => event.sources.some(source => requestedSources.includes(source.toUpperCase())))
       : merged;
@@ -419,9 +436,16 @@ export class QuakeHub {
         // Rewriting it on every 30-second poll needlessly consumes Durable
         // Object storage writes.
         if (firstSuccess) this.setMetadata(sourceReadyKey, true);
-        this.sourceStatus.set(source.code, { ok: true, count: reports.length, updatedAt: new Date().toISOString() });
+        const stamp = new Date().toISOString();
+        this.sourceStatus.set(source.code, { ok: true, count: reports.length, updatedAt: stamp, lastSuccessAt: stamp, failures: 0 });
       } catch (error) {
-        this.sourceStatus.set(source.code, { ok: false, error: error instanceof Error ? error.message : String(error), updatedAt: new Date().toISOString() });
+        const previous = this.sourceStatus.get(source.code);
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn(`Source ${source.code} failed: ${message}`);
+        this.sourceStatus.set(source.code, {
+          ok: false, error: message, updatedAt: new Date().toISOString(),
+          lastSuccessAt: previous?.lastSuccessAt, failures: (previous?.failures || 0) + 1
+        });
       } finally {
         this.sourcePolling.delete(source.code);
       }
@@ -449,6 +473,7 @@ export class QuakeHub {
         'UPDATE event_groups SET time_ms = ?, lat = ?, lng = ?, event_json = ?, updated_at = ? WHERE event_key = ?',
         event.timeMs, event.lat, event.lng, JSON.stringify(event), Date.now(), existing.event_key
       );
+      this.dataVersion += 1;
       return;
     }
 
@@ -474,6 +499,7 @@ export class QuakeHub {
         event.timeMs, event.lat, event.lng, JSON.stringify(event), now, matched.event_key
       );
       this.exec('INSERT INTO report_map (report_id, event_key) VALUES (?, ?)', report.id, matched.event_key);
+      this.dataVersion += 1;
       return;
     }
 
@@ -484,6 +510,7 @@ export class QuakeHub {
       eventKey, report.timeMs, report.lat, report.lng, JSON.stringify(event), now, now
     );
     this.exec('INSERT INTO report_map (report_id, event_key) VALUES (?, ?)', report.id, eventKey);
+    this.dataVersion += 1;
     if (!announce) return;
     if (announce) this.publishEvent(event, now);
   }
@@ -623,7 +650,9 @@ export class QuakeHub {
   private prune(now: number) {
     const cutoff = now - EARTHQUAKE_RETENTION_MS;
     this.exec('DELETE FROM report_map WHERE event_key IN (SELECT event_key FROM event_groups WHERE time_ms < ?)', cutoff);
-    this.exec('DELETE FROM event_groups WHERE time_ms < ?', cutoff);
+    const deletion = this.ctx.storage.sql.exec('DELETE FROM event_groups WHERE time_ms < ?', cutoff);
+    deletion.toArray(); // finish the statement so rowsWritten is final
+    if (deletion.rowsWritten > 0) this.dataVersion += 1;
     this.exec('DELETE FROM announcements WHERE created_at < ?', cutoff);
   }
 }

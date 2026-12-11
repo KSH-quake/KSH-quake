@@ -6,7 +6,8 @@
     <title>KSH QUAKE</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="public/css/style.css?v=phivolcs-source-1" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+    <link rel="stylesheet" href="public/css/style.css?v=design-2026-12" />
 </head>
 <body>
 
@@ -14,9 +15,9 @@
     <div id="realtime-clock">
         <div class="blink-dot"></div>
         <span id="clock-text">00:00:00</span>
-        <button id="sound-toggle" style="background: rgba(0,0,0,0.5); border: 1px solid var(--border); color: #888; border-radius: 4px; padding: 2px 8px; cursor: pointer; margin-left: 10px; font-size: 0.8rem; font-weight: bold; transition: 0.2s;">🔕 알림 꺼짐</button>
-        <button id="marker-toggle" style="background: rgba(0,0,0,0.5); border: 1px solid var(--accent); color: var(--accent); border-radius: 4px; padding: 2px 8px; cursor: pointer; margin-left: 5px; font-size: 0.8rem; font-weight: bold; transition: 0.2s;">🔵 마커 켜짐</button>
-        <button id="kyoshin-toggle" style="background: rgba(0,0,0,0.5); border: 1px solid var(--border); color: #888; border-radius: 4px; padding: 2px 8px; cursor: pointer; margin-left: 5px; font-size: 0.8rem; font-weight: bold; transition: 0.2s;">📡 지진계 꺼짐</button>
+        <button id="sound-toggle" class="hud-btn" type="button">🔕 알림 꺼짐</button>
+        <button id="marker-toggle" class="hud-btn" type="button">🔵 마커 켜짐</button>
+        <button id="kyoshin-toggle" class="hud-btn" type="button">📡 지진계 꺼짐</button>
     </div>
 
     <div id="toast-container"></div>

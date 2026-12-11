@@ -1,3 +1,12 @@
+    // Shared HTML escaper. Every string that originates from an external
+    // agency feed (place names, source codes, station names...) must pass
+    // through this before being interpolated into innerHTML.
+    function escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>'"]/g, character => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+        }[character]));
+    }
+
     function getHistoryLimitDateString(days = 7) {
         const d = new Date();
         d.setDate(d.getDate() - days);

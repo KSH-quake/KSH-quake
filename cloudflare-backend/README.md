@@ -28,12 +28,14 @@
 
 1. Node.js 22 이상과 Cloudflare 계정을 준비합니다.
 
-2. 이 폴더에서 의존성을 설치하고 타입 검사를 합니다. 별도 패키지 관리자를 설치할 필요 없이 Node.js에 기본 포함된 `npm`을 사용합니다.
+2. 이 폴더에서 의존성을 설치하고 타입 검사·테스트를 합니다. 저장소에 `pnpm-lock.yaml`이 있으므로 pnpm을 사용합니다(Node.js 22 이상에서 `corepack enable`로 활성화).
 
-   ```powershell
-   cd C:\Users\user\Desktop\KSH-quake\cloudflare-backend
-   npm install
-   npm run check
+   ```bash
+   cd cloudflare-backend
+   corepack enable
+   pnpm install --frozen-lockfile
+   pnpm run check   # 타입 검사
+   pnpm test        # 병합·제한 로직 단위 테스트
    ```
 
 3. 처음에는 `ALLOWED_ORIGINS = "*"`로 설정되어 있어 로컬 파일과 배포된 페이지 모두 연결됩니다. 사이트 주소가 확정된 뒤에는 `wrangler.toml`의 값을 실제 KSH QUAKE 웹사이트 주소로 제한할 수 있습니다. 여러 주소는 쉼표로 구분합니다. 예:
@@ -44,22 +46,22 @@
 
 4. Cloudflare에 로그인하고 로컬에서 실행합니다.
 
-   ```powershell
-   npx wrangler login
-   npm run dev
+   ```bash
+   pnpm exec wrangler login
+   pnpm run dev
    ```
 
    다른 터미널에서 아래처럼 확인합니다.
 
-   ```powershell
-   Invoke-RestMethod http://localhost:8787/health
-   Invoke-RestMethod "http://localhost:8787/api/earthquakes?limit=600"
+   ```bash
+   curl http://localhost:8787/health
+   curl "http://localhost:8787/api/earthquakes?limit=600"
    ```
 
 5. 실제 배포를 합니다.
 
-   ```powershell
-   npm run deploy
+   ```bash
+   pnpm run deploy
    ```
 
    출력되는 Worker 주소(예: `https://ksh-quake-api.<계정>.workers.dev`)를 복사합니다. Durable Object의 SQLite 데이터는 이 Worker와 함께 생성됩니다.
@@ -70,6 +72,8 @@
    // public/js/cloudflare-config.js
    window.KSH_API_BASE_URL = 'https://ksh-quake-api.<계정>.workers.dev';
    ```
+
+   `ALLOWED_ORIGINS`를 `*`로 두면 누구나 이 Worker를 자기 사이트에서 호출해 무료 한도를 소모시킬 수 있습니다. 운영 도메인이 정해지면 반드시 해당 주소로 제한하세요.
 
    이 설정이 비어 있으면 기존 브라우저 직접 수신 방식이 유지됩니다. 따라서 Worker 배포 전 기존 페이지가 깨지지 않습니다.
 
@@ -107,4 +111,5 @@ live.addEventListener('message', message => {
 - 지진 이벤트는 발생 시각 3분, 위·경도 거리 1.5도 이내이면 같은 물리 지진으로 병합합니다. 이 값은 `src/quake-hub.ts` 상단에서 조정할 수 있습니다.
 - 지진계 프레임은 30분과 직전 스냅샷만 남습니다. 장기 보관이 필요하면 R2/D1 등 별도 저장소를 추가해야 합니다.
 - Durable Object는 활성 `jpkreq` 외부 WebSocket과 15초 알람으로 연결을 복구합니다. 비용·호출량은 Cloudflare 대시보드에서 관찰하세요.
+- Durable Object 저장소를 쓸 수 없는 `degraded` 상태에서는 `/api/earthquakes` 결과를 엣지 캐시에 30초간 공유해, 요청마다 전 기관을 다시 호출하지 않습니다.
 - 공개 데이터 제공처와 `jpkreq`의 사용 조건·가용성은 별도로 확인해야 합니다.

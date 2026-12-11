@@ -30,6 +30,38 @@ const parseLimit = (value: string | null) => {
   return Number.isFinite(number) ? Math.max(1, Math.min(600, Math.floor(number))) : 600;
 };
 
+const DEGRADED_CACHE_SECONDS = 30;
+
+const buildDegradedEarthquakes = async (url: URL) => {
+  const requested = (url.searchParams.get('sources') || '')
+    .split(',').map(value => value.trim().toUpperCase()).filter(Boolean);
+  // The browser collector merges all agencies before filtering. Fetch the
+  // same complete set here so an EMSC/USGS primary report is retained when
+  // a selected agency published a matching follow-up report.
+  const settled = await Promise.allSettled(earthquakeSources.map(source => source.fetcher()));
+  const sourceStatus = Object.fromEntries(settled.map((result, index) => [
+    earthquakeSources[index].code,
+    result.status === 'fulfilled'
+      ? { ok: true, count: result.value.length }
+      : { ok: false, error: result.reason instanceof Error ? result.reason.message : String(result.reason) }
+  ]));
+  const reports = limitReportsPerSource(settled.flatMap(result => result.status === 'fulfilled' ? result.value : []));
+  const events = mergeReportsLikeBrowser(reports);
+  const filtered = requested.length
+    ? events.filter(event => event.sources.some(source => requested.includes(source.toUpperCase())))
+    : events;
+  const limited = limitEventsAcrossSources(filtered, parseLimit(url.searchParams.get('limit')));
+  return {
+    events: limited,
+    count: limited.length,
+    cursor: 0,
+    generatedAt: new Date().toISOString(),
+    sourceStatus,
+    degraded: true,
+    reason: 'Durable Object storage write allowance is temporarily unavailable'
+  };
+};
+
 // A free-tier Durable Object can temporarily reject every SQL operation once
 // its daily write allowance is exhausted. This read-only fallback keeps the
 // dashboard usable in that narrow period without attempting another storage
@@ -40,34 +72,20 @@ const degradedResponse = async (request: Request, env: Env, reason: unknown) => 
   const message = reason instanceof Error ? reason.message : String(reason);
 
   if (url.pathname === '/api/earthquakes') {
-    const requested = (url.searchParams.get('sources') || '')
-      .split(',').map(value => value.trim().toUpperCase()).filter(Boolean);
-    // The browser collector merges all agencies before filtering. Fetch the
-    // same complete set here so an EMSC/USGS primary report is retained when
-    // a selected agency published a matching follow-up report.
-    const settled = await Promise.allSettled(earthquakeSources.map(source => source.fetcher()));
-    const sourceStatus = Object.fromEntries(settled.map((result, index) => [
-      earthquakeSources[index].code,
-      result.status === 'fulfilled'
-        ? { ok: true, count: result.value.length }
-        : { ok: false, error: result.reason instanceof Error ? result.reason.message : String(result.reason) }
-    ]));
-    const reports = limitReportsPerSource(settled.flatMap(result => result.status === 'fulfilled' ? result.value : []));
-    const events = mergeReportsLikeBrowser(reports);
-    const filtered = (requested.length
-      ? events.filter(event => event.sources.some(source => requested.includes(source.toUpperCase())))
-      : events
-    );
-    const limited = limitEventsAcrossSources(filtered, parseLimit(url.searchParams.get('limit')));
-    return json({
-      events: limited,
-      count: limited.length,
-      cursor: 0,
-      generatedAt: new Date().toISOString(),
-      sourceStatus,
-      degraded: true,
-      reason: 'Durable Object storage write allowance is temporarily unavailable'
-    }, 200, cors);
+    // While storage is unavailable every request would otherwise fan out to all
+    // agencies. Share one upstream fetch per query for DEGRADED_CACHE_SECONDS.
+    // The cached copy has no CORS headers; they are added per request below.
+    const cache = (caches as unknown as { default: Cache }).default;
+    const params = [...url.searchParams.entries()].sort(([a], [b]) => a.localeCompare(b));
+    const cacheKey = new Request(`${url.origin}/__degraded/earthquakes?${new URLSearchParams(params)}`);
+    const hit = await cache.match(cacheKey);
+    if (hit) return json(await hit.json(), 200, cors);
+
+    const payload = await buildDegradedEarthquakes(url);
+    await cache.put(cacheKey, new Response(JSON.stringify(payload), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${DEGRADED_CACHE_SECONDS}` }
+    }));
+    return json(payload, 200, cors);
   }
 
   if (url.pathname === '/api/stream') {

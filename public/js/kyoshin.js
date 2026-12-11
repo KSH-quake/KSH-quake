@@ -200,9 +200,7 @@ function showKyoshinStationDetails(group, stationIndex, stationKey = String(stat
     const updateText = updatedAt instanceof Date
         ? updatedAt.toLocaleTimeString('ko-KR', { hour12: false })
         : '수신 대기';
-    const escape = value => String(value ?? '').replace(/[&<>'"]/g, character => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
-    }[character]));
+    const escape = escapeHtml;
     const country = isJapan ? '🇯🇵 일본 지진계' : '🇰🇷 한국 지진계';
     const stationName = metadata.name || metadata.code || '관측소';
     const descriptor = metadata.region || metadata.code || group;

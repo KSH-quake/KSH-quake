@@ -39,6 +39,10 @@
         }
     }
 
+    document.querySelectorAll('.tab-btn[data-tab]').forEach(button => {
+        button.addEventListener('click', () => switchTab(button.dataset.tab));
+    });
+
     // Space toggles a clean monitoring view. Do not intercept Space while a
     // user is operating a native control, where it has its normal behaviour.
     let isMinimalMonitorMode = false;
@@ -93,20 +97,16 @@
         toast.style.borderLeftColor = eq.scaleInfo.color;
         
         const magDisplay = formatMagnitude(eq.mag, 'N/A');
+        const depthText = Number.isFinite(Number(eq.depth)) ? `${eq.depth}km` : '-';
+        const scaleColor = /^#[0-9a-f]{3,8}$/i.test(eq.scaleInfo.color) ? eq.scaleInfo.color : '#ffffff';
         toast.innerHTML = `
-            <div style="font-weight:bold; margin-bottom:6px; color:${eq.scaleInfo.color};">🔔 새로운 지진 정보 (${eq.source})</div>
-            <div style="color:#ddd; margin-bottom:4px; font-size:0.95rem;">${eq.place}</div>
-            <div style="font-size:0.8rem; color:#aaa;">규모 M${magDisplay} | 깊이 ${eq.depth}km</div>
+            <div style="font-weight:bold; margin-bottom:6px; color:${scaleColor};">🔔 새로운 지진 정보 (${escapeHtml(eq.source)})</div>
+            <div style="color:#ddd; margin-bottom:4px; font-size:0.95rem;">${escapeHtml(eq.place)}</div>
+            <div style="font-size:0.8rem; color:#aaa;">규모 M${escapeHtml(magDisplay)} | 깊이 ${escapeHtml(depthText)}</div>
         `;
         container.appendChild(toast);
         
         setTimeout(() => { if(container.contains(toast)) toast.remove(); }, 5000);
-    }
-
-    function escapeDetailText(value) {
-        return String(value ?? '').replace(/[&<>'"]/g, character => ({
-            '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
-        }[character]));
     }
 
     function getDetailIntensity(eq) {
@@ -182,7 +182,7 @@
     function detailValue(value, fallback = '정보 없음') {
         return value === undefined || value === null || value === '' || value === '-'
             ? fallback
-            : escapeDetailText(value);
+            : escapeHtml(value);
     }
 
     function buildAgencyReportsHtml(eq) {
@@ -199,7 +199,7 @@
             const announcedAt = report.time instanceof Date && !Number.isNaN(report.time.getTime())
                 ? report.time.toLocaleString('ko-KR', { hour12: false })
                 : '시각 정보 없음';
-            const source = escapeDetailText(report.source || '기관 미상');
+            const source = escapeHtml(report.source || '기관 미상');
 
             return `
                 <section class="agency-report">
@@ -360,9 +360,6 @@
             return;
         }
 
-        const escapeRecordText = value => String(value ?? '').replace(/[&<>'"]/g, character => ({
-            '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
-        }[character]));
         const twoDigits = value => String(value).padStart(2, '0');
         const formatRecordTime = time => `${time.getFullYear()}/${twoDigits(time.getMonth() + 1)}/${twoDigits(time.getDate())} ${twoDigits(time.getHours())}:${twoDigits(time.getMinutes())}`;
         const getRecordIntensity = eq => {
@@ -399,7 +396,7 @@
                     <span>M</span><strong>${magDisplay}</strong>
                 </div>
                 <div class="record-main">
-                    <div class="eq-place">${escapeRecordText(eq.place)}</div>
+                    <div class="eq-place">${escapeHtml(eq.place)}</div>
                     <div class="record-subline">
                         <time class="eq-time">${timeStr}</time>
                         <span class="eq-sources-wrap">${sourceBadges}</span>

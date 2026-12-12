@@ -378,19 +378,32 @@ function buildKyoshinStations(stationsByGroup) {
 }
 
 function applyKoreanReadings(group, update) {
-    if (!update || !Array.isArray(update.mmi)) return;
+    if (!update || typeof update !== 'object') return;
 
-    const indexes = Array.isArray(update.idx)
-        ? update.idx
-        : update.mmi.map((_, index) => index);
-
-    update.mmi.forEach((mmi, position) => {
-        const index = Number(indexes[position]);
+    const applyReading = (rawIndex, mmi) => {
+        const index = Number(rawIndex);
         if (!Number.isInteger(index) || index < 0) return;
+        if (Object.is(kyoshinReadings[group][index], mmi)) return;
         kyoshinReadings[group][index] = mmi;
         kyoshinStationLastUpdatedAt[group][index] = new Date();
         refreshKoreanStation(group, index);
-    });
+    };
+
+    if (Array.isArray(update.mmi)) {
+        const indexes = Array.isArray(update.idx)
+            ? update.idx
+            : update.mmi.map((_, index) => index);
+        update.mmi.forEach((mmi, position) => applyReading(indexes[position], mmi));
+    }
+
+    // jpkreq sends later Korean readings as alternating index/value pairs,
+    // for example { patch: { mmi: [12, 13, 32, 12] } }. Apply those deltas
+    // instead of waiting for another full snapshot.
+    const patchedMmi = update.patch?.mmi;
+    if (!Array.isArray(patchedMmi)) return;
+    for (let position = 0; position + 1 < patchedMmi.length; position += 2) {
+        applyReading(patchedMmi[position], patchedMmi[position + 1]);
+    }
 }
 
 // ---- 일본 지진계: api.earthquake.kr kmoni ----
@@ -747,7 +760,9 @@ function handleKyoshinMessage(event) {
         }
 
         kyoshinLastMessageAt = Date.now();
-        if (data.KS && Array.isArray(data.KS.mmi)) kyoshinLastKoreaAt = kyoshinLastMessageAt;
+        if (data.KS && (Array.isArray(data.KS.mmi) || Array.isArray(data.KS.patch?.mmi))) {
+            kyoshinLastKoreaAt = kyoshinLastMessageAt;
+        }
         if (data.type === 'meta' && data.STATIONS) buildKyoshinStations(data.STATIONS);
         applyKoreanReadings('KS', data.KS);
         applyKoreanReadings('OR', data.OR);

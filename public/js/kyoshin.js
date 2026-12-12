@@ -13,7 +13,7 @@ const KSH_SEISMOMETER_WS_URL = 'wss://jpkreq.com:2053/ws?stationDelta=1';
 // 한국(KS)·대만 등(OR)은 jpkreq, 일본(BO)은 api.earthquake.kr 의 kmoni(NIED 강진모니터) 웹소켓과 고정 관측점 목록을 쓴다.
 const KSH_STATION_GROUPS = ['KS', 'OR'];
 const KSH_JAPAN_WS_URL = 'wss://api.earthquake.kr/ws';
-const KSH_JAPAN_STATIONS_URL = 'public/data/jp-stations.json?v=1';
+const KSH_JAPAN_STATIONS_URL = 'public/data/jp-stations-kmoni.json?v=1';
 
 // A station has three copies so it remains visible on Leaflet's wrapped world map.
 let kyoshinMarkers = { KS: [], OR: [], BO: [] };
@@ -414,7 +414,7 @@ let japanReconnectAttempt = 0;
 let japanWatchdogTimer = null;
 let japanLastMessageAt = 0;
 let japanStationCount = 0;
-let japanLengthWarned = false;
+let japanLengthMismatchWarned = false;
 const JAPAN_SILENCE_LIMIT_MS = 15_000;
 
 function loadJapanStations() {
@@ -425,7 +425,12 @@ function loadJapanStations() {
                 return response.json();
             })
             .then(data => {
-                const stations = (data.stations || []).map(([name, region, lat, lon], idx) => ({ name, region, lat, lon, idx }));
+                const stations = (data.stations || []).map(([code, name, region, lat, lon], idx) => ({
+                    code, name, region, lat, lon, idx
+                }));
+                if (stations.length !== 1_568) {
+                    throw new Error(`예상한 1,568개 대신 ${stations.length}개 관측점을 받았습니다.`);
+                }
                 const descriptors = getStationDescriptors({ BO: stations }, 'BO');
                 reconcileJapanStationMetadata(descriptors);
                 japanStationCount = descriptors.length;
@@ -442,18 +447,22 @@ function loadJapanStations() {
     return japanStationsPromise;
 }
 
-// vals[i] 는 관측점 목록의 idx i 와 같은 순서이고, 값은 계측진도 ×10(-29 = -2.9), null 은 결측이다.
+// vals[i] 는 kmoni 관측점 파일의 idx i 와 같은 순서이고, 값은 계측진도 ×10(-29 = -2.9), null 은 결측이다.
 function applyJapanKmoni(data) {
     const vals = data && data.vals;
     if (!Array.isArray(vals)) return;
-    if (!japanLengthWarned && japanStationCount && vals.length !== japanStationCount) {
-        japanLengthWarned = true;
-        console.warn(`일본 지진계 값 ${vals.length}개 / 관측점 ${japanStationCount}개: 개수가 달라 앞에서부터 순서대로 대응시킵니다.`);
+    if (vals.length !== japanStationCount) {
+        if (!japanLengthMismatchWarned) {
+            japanLengthMismatchWarned = true;
+            console.warn(`일본 지진계 값 ${vals.length}개 / 관측점 ${japanStationCount}개가 일치하지 않아 잘못된 위치에 표시하지 않습니다.`);
+        }
+        return;
     }
+    japanLengthMismatchWarned = false;
     const reading = kyoshinReadings.BO;
     const now = new Date();
     for (let index = 0; index < japanStationCount; index += 1) {
-        const value = index < vals.length ? vals[index] : null;
+        const value = vals[index];
         const missing = typeof value !== 'number' || !Number.isFinite(value);
         const shindo = missing ? NaN : value / 10;
         if (reading.shindo[index] === shindo && reading.ignored[index] === missing) continue;
@@ -929,3 +938,4 @@ document.getElementById('kyoshin-toggle').addEventListener('click', function() {
 // ============================================
 // 실시간 지진계 처리 파트 끝
 // ============================================
+

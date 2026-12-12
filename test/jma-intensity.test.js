@@ -157,14 +157,20 @@ test('세분구역: 실제 데이터 파일 — 192구역, 모든 관측점이 �
     assert.strictEqual(locate(35.68, 139.69) && locate(35.68, 139.69).startsWith('東京都'), true);
 });
 
-test('일본 지진계 관측점 목록: 1694곳, 좌표가 일본 범위 안', () => {
-    const data = JSON.parse(require('fs').readFileSync(__dirname + '/../public/data/jp-stations.json', 'utf8'));
-    assert.strictEqual(data.stations.length, 1694);
+test('일본 kmoni 지진계 관측점 목록: vals와 같은 순서의 1568곳', () => {
+    const data = JSON.parse(require('fs').readFileSync(__dirname + '/../public/data/jp-stations-kmoni.json', 'utf8'));
+    assert.strictEqual(data.dataVersion, 'v2025.12.27');
+    assert.deepStrictEqual(data.fields, ['code', 'name', 'region', 'lat', 'lon']);
+    assert.strictEqual(data.stations.length, 1568);
     const keys = new Set();
-    data.stations.forEach(([name, region, lat, lon]) => {
+    data.stations.forEach(([code, name, region, lat, lon]) => {
+        assert.match(code, /^[A-Z0-9]+$/);
         assert.ok(name && region);
         assert.ok(lat > 20 && lat < 47 && lon > 122 && lon < 149, `${name} ${lat},${lon}`);
-        keys.add(`${region}|${name}|${lat}|${lon}`);
+        keys.add(code);
     });
-    assert.strictEqual(keys.size, 1694, '관측점 키가 겹칩니다');
+    assert.strictEqual(keys.size, 1568, '관측점 코드가 겹칩니다');
+    assert.deepStrictEqual(data.stations[0], ['ABSH01', '雄武', '北海道', 44.528, 142.844]);
+    assert.deepStrictEqual(data.stations.at(-1), ['TCGH19', '大田原2', '栃木県', 36.906, 140.112]);
 });
+

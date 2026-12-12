@@ -403,6 +403,7 @@
             return;
         }
         L.geoJSON(geo.data, {
+            pane: ensureMaskPane(),
             interactive: true,
             style: feature => {
                 const level = prefectureMax.get(featurePrefectureIndex(feature));
@@ -419,6 +420,13 @@
         let top = null;
         prefectureMax.forEach(level => { if (!top || level.rank > top.rank) top = level; });
         setStatus(`도도부현 ${prefectureMax.size}곳 · 최대 진도 ${top.korean}`);
+    }
+
+    // 도도부현 색칠은 지진계 마커(overlayPane, z-index 400)보다 아래에 그려야 지진계가 가려지지 않는다.
+    function ensureMaskPane() {
+        const instance = getMapInstance();
+        if (!instance.getPane('jmaMask')) instance.createPane('jmaMask').style.zIndex = 350;
+        return 'jmaMask';
     }
 
     function redraw() {

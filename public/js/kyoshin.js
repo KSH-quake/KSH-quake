@@ -10,7 +10,10 @@ let kyoshinReconnectAttempt = 0;
 let kyoshinStationLayoutSignature = '';
 
 const KSH_SEISMOMETER_WS_URL = 'wss://jpkreq.com:2053/ws?stationDelta=1';
-const KSH_STATION_GROUPS = ['KS', 'OR', 'BO'];
+// 한국(KS)·대만 등(OR)은 jpkreq, 일본(BO)은 api.earthquake.kr 의 kmoni(NIED 강진모니터) 웹소켓과 고정 관측점 목록을 쓴다.
+const KSH_STATION_GROUPS = ['KS', 'OR'];
+const KSH_JAPAN_WS_URL = 'wss://api.earthquake.kr/ws';
+const KSH_JAPAN_STATIONS_URL = 'public/data/jp-stations.json?v=1';
 
 // A station has three copies so it remains visible on Leaflet's wrapped world map.
 let kyoshinMarkers = { KS: [], OR: [], BO: [] };
@@ -309,13 +312,11 @@ function buildKyoshinStations(stationsByGroup) {
     const descriptorsByGroup = Object.fromEntries(
         KSH_STATION_GROUPS.map(group => [group, getStationDescriptors(stationsByGroup, group)])
     );
-    const japanAddedCount = reconcileJapanStationMetadata(descriptorsByGroup.BO);
+    const japanAddedCount = 0;
     // Japanese idx values are a transient array position. The geographic
     // station key is the only safe identity to include in the BO signature.
     const layoutSignature = KSH_STATION_GROUPS.map(group => descriptorsByGroup[group]
-        .map(({ stationIndex, lat, lon, stationKey }) => group === 'BO'
-            ? stationKey
-            : `${stationIndex}:${lat.toFixed(6)}:${lon.toFixed(6)}`)
+        .map(({ stationIndex, lat, lon }) => `${stationIndex}:${lat.toFixed(6)}:${lon.toFixed(6)}`)
         .sort()
         .join(','))
         .join('|');
@@ -332,7 +333,6 @@ function buildKyoshinStations(stationsByGroup) {
         // Keep all observed Japanese station markers at their fixed location.
         // A snapshot can omit 1–3 records temporarily, and it may assign the
         // same station a different idx in its next update.
-        if (group === 'BO') return;
         const incomingStations = descriptorsByGroup[group];
         const incomingIndexes = new Set();
         stationCount += incomingStations.length;
@@ -391,6 +391,132 @@ function applyKoreanReadings(group, update) {
         kyoshinStationLastUpdatedAt[group][index] = new Date();
         refreshKoreanStation(group, index);
     });
+}
+
+// ---- 일본 지진계: api.earthquake.kr kmoni ----
+let japanStationsPromise = null;
+let japanSocket = null;
+let japanReconnectTimer = null;
+let japanReconnectAttempt = 0;
+let japanWatchdogTimer = null;
+let japanLastMessageAt = 0;
+let japanStationCount = 0;
+let japanLengthWarned = false;
+const JAPAN_SILENCE_LIMIT_MS = 15_000;
+
+function loadJapanStations() {
+    if (!japanStationsPromise) {
+        japanStationsPromise = fetch(KSH_JAPAN_STATIONS_URL)
+            .then(response => {
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                return response.json();
+            })
+            .then(data => {
+                const stations = (data.stations || []).map(([name, region, lat, lon], idx) => ({ name, region, lat, lon, idx }));
+                const descriptors = getStationDescriptors({ BO: stations }, 'BO');
+                reconcileJapanStationMetadata(descriptors);
+                japanStationCount = descriptors.length;
+                isKyoshinLoaded = true;
+                if (isKyoshinEnabled && !map.hasLayer(kyoshinLayerGroup)) map.addLayer(kyoshinLayerGroup);
+                updateKyoshinMarkerSize();
+                console.info(`일본 지진계 ${descriptors.length.toLocaleString()}개 관측점을 불러왔습니다.`);
+            });
+        japanStationsPromise.catch(error => {
+            console.warn('일본 지진계 관측점 목록을 불러오지 못했습니다.', error);
+            japanStationsPromise = null;
+        });
+    }
+    return japanStationsPromise;
+}
+
+// vals[i] 는 관측점 목록의 idx i 와 같은 순서이고, 값은 계측진도 ×10(-29 = -2.9), null 은 결측이다.
+function applyJapanKmoni(data) {
+    const vals = data && data.vals;
+    if (!Array.isArray(vals)) return;
+    if (!japanLengthWarned && japanStationCount && vals.length !== japanStationCount) {
+        japanLengthWarned = true;
+        console.warn(`일본 지진계 값 ${vals.length}개 / 관측점 ${japanStationCount}개: 개수가 달라 앞에서부터 순서대로 대응시킵니다.`);
+    }
+    const reading = kyoshinReadings.BO;
+    const now = new Date();
+    for (let index = 0; index < japanStationCount; index += 1) {
+        const value = index < vals.length ? vals[index] : null;
+        const missing = typeof value !== 'number' || !Number.isFinite(value);
+        const shindo = missing ? NaN : value / 10;
+        if (reading.shindo[index] === shindo && reading.ignored[index] === missing) continue;
+        reading.shindo[index] = shindo;
+        reading.ignored[index] = missing;
+        if (!missing) {
+            const key = kyoshinJapanStationKeyBySourceIndex[index];
+            if (key) kyoshinStationLastUpdatedAt.BO.set(key, now);
+        }
+        refreshJapanStation(index);
+    }
+}
+
+function handleJapanMessage(event) {
+    const parse = text => {
+        let message;
+        try { message = JSON.parse(text); } catch (error) { return; }
+        japanLastMessageAt = Date.now();
+        if (message && message.event === 'kmoni' && message.data && message.data.active !== false) {
+            applyJapanKmoni(message.data);
+        }
+    };
+    if (typeof event.data === 'string') parse(event.data);
+    else if (event.data instanceof Blob) event.data.text().then(parse).catch(() => {});
+    else if (event.data instanceof ArrayBuffer) parse(new TextDecoder().decode(event.data));
+}
+
+function openJapanSocket() {
+    if (!isKyoshinEnabled) return;
+    if (japanSocket && (japanSocket.readyState === WebSocket.OPEN || japanSocket.readyState === WebSocket.CONNECTING)) return;
+    if (japanReconnectTimer) window.clearTimeout(japanReconnectTimer);
+    japanReconnectTimer = null;
+    try {
+        const socket = new WebSocket(KSH_JAPAN_WS_URL);
+        japanSocket = socket;
+        japanLastMessageAt = Date.now();
+        if (!japanWatchdogTimer) {
+            japanWatchdogTimer = window.setInterval(() => {
+                if (!isKyoshinEnabled || !japanSocket || japanSocket.readyState === WebSocket.CONNECTING) return;
+                if (Date.now() - japanLastMessageAt > JAPAN_SILENCE_LIMIT_MS) {
+                    console.warn('일본 지진계 데이터가 오지 않아 다시 연결합니다.');
+                    const stale = japanSocket;
+                    japanSocket = null;
+                    try { stale.close(); } catch (error) { /* 이미 닫힘 */ }
+                    japanReconnectAttempt = 0;
+                    openJapanSocket();
+                }
+            }, 5_000);
+        }
+        socket.addEventListener('open', () => { if (japanSocket === socket) japanReconnectAttempt = 0; });
+        socket.addEventListener('message', handleJapanMessage);
+        socket.addEventListener('close', () => {
+            if (japanSocket !== socket) return;
+            japanSocket = null;
+            if (!isKyoshinEnabled || japanReconnectTimer) return;
+            japanReconnectAttempt += 1;
+            japanReconnectTimer = window.setTimeout(() => { japanReconnectTimer = null; openJapanSocket(); },
+                Math.min(10_000, 1_000 * japanReconnectAttempt));
+        });
+    } catch (error) {
+        console.error('일본 지진계 WebSocket을 열지 못했습니다.', error);
+    }
+}
+
+function closeJapanSocket() {
+    if (japanReconnectTimer) window.clearTimeout(japanReconnectTimer);
+    japanReconnectTimer = null;
+    if (japanWatchdogTimer) window.clearInterval(japanWatchdogTimer);
+    japanWatchdogTimer = null;
+    const socket = japanSocket;
+    japanSocket = null;
+    if (socket) socket.close(1000, '지진계 레이어를 사용자가 끔');
+}
+
+function startJapanSeismometers() {
+    loadJapanStations().then(openJapanSocket).catch(() => {});
 }
 
 function applyJapanReadings(update) {
@@ -625,7 +751,6 @@ function handleKyoshinMessage(event) {
         if (data.type === 'meta' && data.STATIONS) buildKyoshinStations(data.STATIONS);
         applyKoreanReadings('KS', data.KS);
         applyKoreanReadings('OR', data.OR);
-        applyJapanReadings(data.BO);
     };
 
     if (typeof event.data === 'string') {
@@ -766,6 +891,7 @@ document.getElementById('kyoshin-toggle').addEventListener('click', function() {
         map.addLayer(kyoshinLayerGroup);
         updateKyoshinMarkerSize();
         openKyoshinSocket();
+        startJapanSeismometers();
     } else {
         this.innerText = '📡 지진계 꺼짐';
         this.style.color = '#888';
@@ -780,6 +906,7 @@ document.getElementById('kyoshin-toggle').addEventListener('click', function() {
         kyoshinReplayCaptureTimer = null;
         restoreLiveKyoshinView();
         closeKyoshinSocket();
+        closeJapanSocket();
     }
 
 });

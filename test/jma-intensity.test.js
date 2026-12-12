@@ -156,3 +156,15 @@ test('세분구역: 실제 데이터 파일 — 192구역, 모든 관측점이 �
     assert.strictEqual(locate(43.17, 141.32), '石狩地方北部');
     assert.strictEqual(locate(35.68, 139.69) && locate(35.68, 139.69).startsWith('東京都'), true);
 });
+
+test('일본 지진계 관측점 목록: 1694곳, 좌표가 일본 범위 안', () => {
+    const data = JSON.parse(require('fs').readFileSync(__dirname + '/../public/data/jp-stations.json', 'utf8'));
+    assert.strictEqual(data.stations.length, 1694);
+    const keys = new Set();
+    data.stations.forEach(([name, region, lat, lon]) => {
+        assert.ok(name && region);
+        assert.ok(lat > 20 && lat < 47 && lon > 122 && lon < 149, `${name} ${lat},${lon}`);
+        keys.add(`${region}|${name}|${lat}|${lon}`);
+    });
+    assert.strictEqual(keys.size, 1694, '관측점 키가 겹칩니다');
+});

@@ -620,6 +620,8 @@ function handleKyoshinMessage(event) {
             return;
         }
 
+        kyoshinLastMessageAt = Date.now();
+        if (data.KS && Array.isArray(data.KS.mmi)) kyoshinLastKoreaAt = kyoshinLastMessageAt;
         if (data.type === 'meta' && data.STATIONS) buildKyoshinStations(data.STATIONS);
         applyKoreanReadings('KS', data.KS);
         applyKoreanReadings('OR', data.OR);
@@ -636,6 +638,54 @@ function handleKyoshinMessage(event) {
         parseMessage(new TextDecoder().decode(event.data));
     }
 }
+
+// 연결은 열려 있는데 데이터가 오지 않는 "반쯤 끊긴" 소켓을 감지해 강제로 재접속한다.
+const KYOSHIN_SILENCE_LIMIT_MS = 30_000;
+const KYOSHIN_KOREA_SILENCE_LIMIT_MS = 90_000;
+let kyoshinLastMessageAt = 0;
+let kyoshinLastKoreaAt = 0;
+let kyoshinWatchdogTimer = null;
+
+function forceKyoshinReconnect(reason) {
+    console.warn('지진계 연결을 다시 시작합니다:', reason);
+    const socket = kyoshinSocket;
+    kyoshinSocket = null;
+    if (socket) {
+        try { socket.close(); } catch (error) { /* 이미 닫힘 */ }
+    }
+    kyoshinReconnectAttempt = 0;
+    cancelKyoshinReconnect();
+    openKyoshinSocket();
+}
+
+function checkKyoshinWatchdog() {
+    if (!isKyoshinEnabled || !kyoshinSocket) return;
+    if (kyoshinSocket.readyState === WebSocket.CONNECTING) return;
+    const now = Date.now();
+    if (now - kyoshinLastMessageAt > KYOSHIN_SILENCE_LIMIT_MS) {
+        forceKyoshinReconnect('메시지 없음');
+    } else if (now - kyoshinLastKoreaAt > KYOSHIN_KOREA_SILENCE_LIMIT_MS) {
+        forceKyoshinReconnect('한국 지진계 데이터 없음');
+        kyoshinLastKoreaAt = now;
+    }
+}
+
+function startKyoshinWatchdog() {
+    if (kyoshinWatchdogTimer) return;
+    kyoshinWatchdogTimer = window.setInterval(checkKyoshinWatchdog, 5_000);
+}
+
+function stopKyoshinWatchdog() {
+    if (kyoshinWatchdogTimer) window.clearInterval(kyoshinWatchdogTimer);
+    kyoshinWatchdogTimer = null;
+}
+
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && isKyoshinEnabled) checkKyoshinWatchdog();
+});
+window.addEventListener('online', () => {
+    if (isKyoshinEnabled) forceKyoshinReconnect('네트워크 복구');
+});
 
 function cancelKyoshinReconnect() {
     if (kyoshinReconnectTimer) window.clearTimeout(kyoshinReconnectTimer);
@@ -664,6 +714,9 @@ function openKyoshinSocket() {
     try {
         const socket = new WebSocket(KSH_SEISMOMETER_WS_URL);
         kyoshinSocket = socket;
+        kyoshinLastMessageAt = Date.now();
+        kyoshinLastKoreaAt = Date.now();
+        startKyoshinWatchdog();
 
         socket.addEventListener('open', () => {
             if (kyoshinSocket !== socket) return;
@@ -695,6 +748,7 @@ function openKyoshinSocket() {
 
 function closeKyoshinSocket() {
     cancelKyoshinReconnect();
+    stopKyoshinWatchdog();
     if (!kyoshinSocket) return;
 
     const socket = kyoshinSocket;

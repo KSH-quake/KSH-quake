@@ -222,18 +222,6 @@
         .filter-btn.active { background: rgba(168, 220, 240, 0.14); color: var(--accent); border-color: var(--accent); font-weight: 700; }
         .filter-btn.active::after { content: ' ✓'; }
 
-        .detail-mode-control {
-            display: flex; align-items: center; gap: 5px; padding: 8px 14px 2px;
-            color: var(--muted); font-size: 0.69rem;
-        }
-        .detail-mode-control > span { margin-right: auto; font-weight: 700; }
-        .detail-mode-btn {
-            padding: 4px 9px; border: 1px solid var(--border); border-radius: 6px;
-            background: transparent; color: #a3b3be; cursor: pointer; font-size: 0.68rem;
-        }
-        .detail-mode-btn:hover { border-color: var(--accent); color: #fff; }
-        .detail-mode-btn.active { border-color: var(--accent); background: rgba(168, 220, 240, 0.14); color: var(--accent); }
-
         #history-list { flex-grow: 1; overflow-y: auto; padding: 8px 12px 12px; scroll-behavior: smooth; }
         .load-more-earthquakes {
             width: 100%; margin: 8px 0 4px; padding: 10px 12px;

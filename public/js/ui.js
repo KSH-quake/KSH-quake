@@ -131,53 +131,9 @@
 
     function closeInfoPanel() {
         document.getElementById('earthquake-detail-panel').hidden = true;
-        if (earthquakeDetailDisplayMode === 'popup') {
-            document.querySelectorAll('.eq-item.active').forEach(item => {
-                item.classList.remove('active');
-                item.setAttribute('aria-expanded', 'false');
-            });
-        }
     }
 
     document.getElementById('earthquake-detail-close').addEventListener('click', closeInfoPanel);
-
-    const DETAIL_DISPLAY_MODE_STORAGE_KEY = 'ksh-quake-detail-display-mode-v1';
-    let earthquakeDetailDisplayMode = 'inline';
-    try {
-        const storedMode = localStorage.getItem(DETAIL_DISPLAY_MODE_STORAGE_KEY);
-        if (storedMode === 'inline' || storedMode === 'popup') {
-            earthquakeDetailDisplayMode = storedMode;
-        }
-    } catch (error) {
-        console.warn('저장된 지진 상세 표시 방식을 읽지 못했습니다.', error);
-    }
-
-    function updateDetailDisplayModeControls() {
-        document.querySelectorAll('.detail-mode-btn').forEach(button => {
-            const selected = button.dataset.detailMode === earthquakeDetailDisplayMode;
-            button.classList.toggle('active', selected);
-            button.setAttribute('aria-pressed', String(selected));
-        });
-    }
-
-    document.querySelectorAll('.detail-mode-btn').forEach(button => {
-        button.addEventListener('click', () => {
-            const nextMode = button.dataset.detailMode;
-            if (nextMode !== 'inline' && nextMode !== 'popup') return;
-            if (nextMode === earthquakeDetailDisplayMode) return;
-
-            earthquakeDetailDisplayMode = nextMode;
-            closeInfoPanel();
-            setEarthquakeCardExpanded(null, false);
-            updateDetailDisplayModeControls();
-            try {
-                localStorage.setItem(DETAIL_DISPLAY_MODE_STORAGE_KEY, nextMode);
-            } catch (error) {
-                console.warn('지진 상세 표시 방식을 저장하지 못했습니다.', error);
-            }
-        });
-    });
-    updateDetailDisplayModeControls();
 
     function detailValue(value, fallback = '정보 없음') {
         return value === undefined || value === null || value === '' || value === '-'

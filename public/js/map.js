@@ -90,17 +90,6 @@
     }
 
     function activateEarthquake(eq, itemElement, options = {}) {
-        if (earthquakeDetailDisplayMode === 'popup') {
-            setEarthquakeCardExpanded(null, false);
-            if (itemElement) {
-                itemElement.classList.add('active');
-                itemElement.setAttribute('aria-expanded', 'true');
-                if (options.scroll !== false) {
-                    itemElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                }
-            }
-            openDetailPanel(eq.place, buildAgencyReportsHtml(eq));
-        } else {
             const wasExpanded = Boolean(itemElement?.classList.contains('expanded'));
             if (itemElement) {
                 const shouldExpand = options.forceExpand || !wasExpanded;
@@ -111,7 +100,6 @@
                 if (!shouldExpand) return;
             }
             closeInfoPanel();
-        }
         
         if (eq.lat && eq.lng) {
             const selectedSourceCount = getSelectedFilterSources().length;

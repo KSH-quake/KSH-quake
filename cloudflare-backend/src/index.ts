@@ -32,6 +32,37 @@ const parseLimit = (value: string | null) => {
 
 const DEGRADED_CACHE_SECONDS = 30;
 
+// Observation-point detail for Japanese earthquakes comes from KR_EQK. The
+// browser would need KR_EQK to allow this site's origin (CORS); going through
+// the Worker avoids that and lets one upstream request serve every visitor.
+const JP_QUAKE_URL = 'https://api.earthquake.kr/jp/quake?code=551&limit=60';
+const JP_QUAKE_CACHE_SECONDS = 60;
+
+const jpQuakeResponse = async (request: Request, env: Env, ctx: ExecutionContext) => {
+  const cors = corsHeaders(request, env);
+  const cache = (caches as unknown as { default: Cache }).default;
+  const cacheKey = new Request(`${new URL(request.url).origin}/__cache/jp-quake`);
+  const hit = await cache.match(cacheKey);
+  if (hit) return json(await hit.json(), 200, cors);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
+  try {
+    const upstream = await fetch(JP_QUAKE_URL, { headers: { Accept: 'application/json' }, signal: controller.signal });
+    if (!upstream.ok) return json({ error: `KR_EQK API HTTP ${upstream.status}` }, 502, cors);
+    const data: any = await upstream.json();
+    if (!Array.isArray(data?.items)) return json({ error: 'KR_EQK response has no items array' }, 502, cors);
+    ctx.waitUntil(cache.put(cacheKey, new Response(JSON.stringify(data), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${JP_QUAKE_CACHE_SECONDS}` }
+    })));
+    return json(data, 200, cors);
+  } catch (error) {
+    return json({ error: error instanceof Error ? error.message : String(error) }, 502, cors);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 const buildDegradedEarthquakes = async (url: URL) => {
   const requested = (url.searchParams.get('sources') || '')
     .split(',').map(value => value.trim().toUpperCase()).filter(Boolean);
@@ -119,11 +150,13 @@ const degradedResponse = async (request: Request, env: Env, reason: unknown) => 
 };
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const cors = corsHeaders(request, env);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (!url.pathname.startsWith('/api/') && url.pathname !== '/health') return json({ error: 'Not found' }, 404, cors);
+    // Stateless route: no Durable Object involved, so it also works while storage is unavailable.
+    if (url.pathname === '/api/jp/quake' && request.method === 'GET') return jpQuakeResponse(request, env, ctx);
     const id = env.QUAKE_HUB.idFromName('global-ksh-quake-hub');
     try {
       const response = await env.QUAKE_HUB.get(id).fetch(request);

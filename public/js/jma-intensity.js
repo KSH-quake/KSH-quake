@@ -1,0 +1,497 @@
+// 일본(JMA) 지진을 선택했을 때 지도에 진도를 표시한다.
+//  - 관측점 모드: 관측점마다 진도색 동그라미 + 숫자
+//  - 도도부현 모드: 도도부현 경계를 그 안의 최대진도 색으로 칠함
+// 관측점 좌표는 KR_EQK API(api.earthquake.kr)에서 가져온다. 선택한 지진에 대해서만 그린다.
+(() => {
+    'use strict';
+
+    const MODE_KEY = 'ksh-jma-intensity-mode';
+    const KR_EQK_URL = 'https://api.earthquake.kr/jp/quake?code=551&limit=60';
+    const DETAIL_TTL_MS = 60 * 1000;
+    const MATCH_WINDOW_MS = 3 * 60 * 1000;
+    const MATCH_DISTANCE_DEGREES = 1.5;
+    // 경계 데이터는 처음 도도부현 모드를 켤 때 한 번만 받는다(약간 단순화된 47개 도도부현).
+    const PREFECTURE_GEOJSON_URLS = [
+        'https://cdn.jsdelivr.net/gh/dataofjapan/land@master/japan.geojson',
+        'https://raw.githubusercontent.com/dataofjapan/land/master/japan.geojson'
+    ];
+
+    // rank는 비교용 순서, code는 P2P지진정보의 scale 값, label은 진도 계급 표기.
+    const LEVELS = [
+        { key: '1',  rank: 1, code: 10, label: '1',  korean: '1',  color: '#55a7ff', text: '#06111f' },
+        { key: '2',  rank: 2, code: 20, label: '2',  korean: '2',  color: '#62d66b', text: '#06140a' },
+        { key: '3',  rank: 3, code: 30, label: '3',  korean: '3',  color: '#d9dc45', text: '#171a00' },
+        { key: '4',  rank: 4, code: 40, label: '4',  korean: '4',  color: '#ffb347', text: '#1f1200' },
+        { key: '5-', rank: 5, code: 45, label: '5-', korean: '5약', color: '#ff7a45', text: '#1f0a00' },
+        { key: '5+', rank: 6, code: 50, label: '5+', korean: '5강', color: '#f0344f', text: '#ffffff' },
+        { key: '6-', rank: 7, code: 55, label: '6-', korean: '6약', color: '#d81b60', text: '#ffffff' },
+        { key: '6+', rank: 8, code: 60, label: '6+', korean: '6강', color: '#a3166f', text: '#ffffff' },
+        { key: '7',  rank: 9, code: 70, label: '7',  korean: '7',  color: '#7b2cbf', text: '#ffffff' }
+    ];
+    const levelByKey = key => LEVELS.find(level => level.key === key) || null;
+
+    // [한자, 한국어, 영어] — JIS 순서(1~47). dataofjapan GeoJSON의 id와 같은 순서다.
+    const PREFECTURES = [
+        ['北海道', '홋카이도', 'Hokkaido'], ['青森県', '아오모리현', 'Aomori'], ['岩手県', '이와테현', 'Iwate'],
+        ['宮城県', '미야기현', 'Miyagi'], ['秋田県', '아키타현', 'Akita'], ['山形県', '야마가타현', 'Yamagata'],
+        ['福島県', '후쿠시마현', 'Fukushima'], ['茨城県', '이바라키현', 'Ibaraki'], ['栃木県', '도치기현', 'Tochigi'],
+        ['群馬県', '군마현', 'Gunma'], ['埼玉県', '사이타마현', 'Saitama'], ['千葉県', '지바현', 'Chiba'],
+        ['東京都', '도쿄도', 'Tokyo'], ['神奈川県', '가나가와현', 'Kanagawa'], ['新潟県', '니가타현', 'Niigata'],
+        ['富山県', '도야마현', 'Toyama'], ['石川県', '이시카와현', 'Ishikawa'], ['福井県', '후쿠이현', 'Fukui'],
+        ['山梨県', '야마나시현', 'Yamanashi'], ['長野県', '나가노현', 'Nagano'], ['岐阜県', '기후현', 'Gifu'],
+        ['静岡県', '시즈오카현', 'Shizuoka'], ['愛知県', '아이치현', 'Aichi'], ['三重県', '미에현', 'Mie'],
+        ['滋賀県', '시가현', 'Shiga'], ['京都府', '교토부', 'Kyoto'], ['大阪府', '오사카부', 'Osaka'],
+        ['兵庫県', '효고현', 'Hyogo'], ['奈良県', '나라현', 'Nara'], ['和歌山県', '와카야마현', 'Wakayama'],
+        ['鳥取県', '돗토리현', 'Tottori'], ['島根県', '시마네현', 'Shimane'], ['岡山県', '오카야마현', 'Okayama'],
+        ['広島県', '히로시마현', 'Hiroshima'], ['山口県', '야마구치현', 'Yamaguchi'], ['徳島県', '도쿠시마현', 'Tokushima'],
+        ['香川県', '가가와현', 'Kagawa'], ['愛媛県', '에히메현', 'Ehime'], ['高知県', '고치현', 'Kochi'],
+        ['福岡県', '후쿠오카현', 'Fukuoka'], ['佐賀県', '사가현', 'Saga'], ['長崎県', '나가사키현', 'Nagasaki'],
+        ['熊本県', '구마모토현', 'Kumamoto'], ['大分県', '오이타현', 'Oita'], ['宮崎県', '미야자키현', 'Miyazaki'],
+        ['鹿児島県', '가고시마현', 'Kagoshima'], ['沖縄県', '오키나와현', 'Okinawa']
+    ];
+
+    // 공용 escapeHtml(utils.js)을 쓰고, Node 테스트처럼 없을 때만 같은 동작의 대체 함수를 쓴다.
+    const escapeText = typeof escapeHtml === 'function' ? escapeHtml : value => String(value ?? '').replace(/[&<>'"]/g, character => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+    }[character]));
+
+    // ---------------------------------------------------------------- 이름 → 도도부현
+    const normalizeName = value => String(value ?? '')
+        .normalize('NFKD').replace(/[̀-ͯ]/g, '')
+        .toLowerCase().replace(/\s+/g, '')
+        .replace(/prefecture|metropolis|-ken|-to|-fu/g, '');
+
+    const NAME_INDEX = new Map();
+    PREFECTURES.forEach(([kanji, korean, english], index) => {
+        const stripKanji = kanji.length > 2 ? kanji.replace(/[都道府県]$/, '') : kanji.replace(/[県]$/, '');
+        [kanji, stripKanji, korean, korean.replace(/[도부현]$/, ''), english].forEach(name => {
+            const key = normalizeName(name);
+            if (key) NAME_INDEX.set(key, index);
+        });
+    });
+    // 주소 문자열("東京千代田区…")은 앞부분이 도도부현 이름인 경우가 많다.
+    const PREFIX_NAMES = [...NAME_INDEX.entries()]
+        .filter(([key]) => /[぀-ヿ一-鿿가-힯]/.test(key))
+        .sort((left, right) => right[0].length - left[0].length);
+
+    function resolvePrefecture(...candidates) {
+        for (const candidate of candidates) {
+            if (candidate === null || candidate === undefined || candidate === '') continue;
+            const key = normalizeName(candidate);
+            if (NAME_INDEX.has(key)) return NAME_INDEX.get(key);
+        }
+        for (const candidate of candidates) {
+            const key = normalizeName(candidate);
+            const hit = key && PREFIX_NAMES.find(([name]) => key.startsWith(name));
+            if (hit) return hit[1];
+        }
+        return null;
+    }
+
+    // ---------------------------------------------------------------- 진도 해석
+    // 문자열("5弱", "5-", "5강", "4")을 먼저 보고, 없으면 scale(10~70 또는 1~7)을 본다.
+    function levelFromText(text) {
+        const value = String(text ?? '').replace(/\s+/g, '').replace(/^(震度|진도)/, '');
+        let match = value.match(/^([1-7])(弱|약|-|－|−|–)$/);
+        if (match) return levelByKey(match[1] === '7' ? '7' : `${match[1]}-`);
+        match = value.match(/^([1-7])(強|강|\+|＋)$/);
+        if (match) return levelByKey(match[1] === '7' ? '7' : `${match[1]}+`);
+        match = value.match(/^([1-7])$/);
+        if (match) return { ...levelByKey(match[1] === '5' ? '5-' : match[1] === '6' ? '6-' : match[1]), label: match[1], korean: match[1] };
+        return null;
+    }
+
+    function levelFromScale(scale) {
+        const number = Number(scale);
+        if (!Number.isFinite(number) || number <= 0) return null;
+        if (number >= 10) {
+            const candidates = LEVELS.filter(level => level.code <= number);
+            return candidates.length ? candidates[candidates.length - 1] : null;
+        }
+        const whole = Math.floor(number);
+        if (whole < 1 || whole > 7) return null;
+        return levelFromText(String(whole));
+    }
+
+    function parseLevel(entry) {
+        if (!entry) return null;
+        const text = entry.intensity ?? entry.maxIntensity ?? entry.shindo;
+        if (typeof text === 'string' && text.trim()) {
+            const fromText = levelFromText(text);
+            if (fromText) return fromText;
+        }
+        return levelFromScale(entry.scale ?? entry.maxScale ?? entry.maxIntensityScale ?? (typeof text === 'number' ? text : NaN));
+    }
+
+    const hasCoordinate = (lat, lng) =>
+        lat !== null && lat !== undefined && lat !== '' && lng !== null && lng !== undefined && lng !== ''
+        && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
+
+    // 상세(KR_EQK)나 P2P points 목록에서 진도가 있는 관측 항목만 골라낸다.
+    function collectEntries(detail, eq) {
+        const raw = (Array.isArray(detail?.points) && detail.points.length ? detail.points : eq?.points) || [];
+        return raw.filter(point => point && point.isArea !== true).map(point => {
+            const lat = point.lat ?? point.latitude;
+            const lng = point.lon ?? point.lng ?? point.longitude;
+            return {
+                name: point.addr || point.name || point.station || '관측 지점',
+                pref: point.pref,
+                lat: hasCoordinate(lat, lng) ? Number(lat) : null,
+                lng: hasCoordinate(lat, lng) ? Number(lng) : null,
+                level: parseLevel(point)
+            };
+        }).filter(entry => entry.level);
+    }
+
+    // ---------------------------------------------------------------- KR_EQK 상세 매칭
+    function matchDetail(eq, items) {
+        const report = (eq.reports || []).find(item => item.source === 'JMA') || eq;
+        const time = new Date(report.time).getTime();
+        const lat = Number(report.lat);
+        const lng = Number(report.lng);
+        if (!Number.isFinite(time)) return null;
+        let best = null;
+        let bestDiff = Infinity;
+        for (const item of items || []) {
+            const itemTime = new Date(item?.occurredAt || item?.originTime || item?.time).getTime();
+            if (!Number.isFinite(itemTime)) continue;
+            const diff = Math.abs(itemTime - time);
+            if (diff > MATCH_WINDOW_MS) continue;
+            const itemLat = item.latitude ?? item.lat;
+            const itemLng = item.longitude ?? item.lon ?? item.lng;
+            if (hasCoordinate(itemLat, itemLng) && Number.isFinite(lat) && Number.isFinite(lng)
+                && Math.hypot(Number(itemLat) - lat, Number(itemLng) - lng) > MATCH_DISTANCE_DEGREES) continue;
+            if (diff < bestDiff) { best = item; bestDiff = diff; }
+        }
+        return best;
+    }
+
+    // ---------------------------------------------------------------- 도도부현 최대진도
+    // 항목마다 (1) 이름으로, 안 되면 (2) 좌표가 어느 도도부현 경계 안인지로 도도부현을 정한다.
+    function computePrefectureMax(entries, detail, locate) {
+        const result = new Map();
+        const note = (index, level) => {
+            if (index === null || index === undefined || !level) return;
+            const current = result.get(index);
+            if (!current || level.rank > current.rank) result.set(index, level);
+        };
+        (detail?.prefIntensity || []).forEach(item => note(resolvePrefecture(item?.name, item?.pref), parseLevel(item)));
+        entries.forEach(entry => {
+            let index = resolvePrefecture(entry.pref, entry.name);
+            if (index === null && locate && entry.lat !== null) index = locate(entry.lat, entry.lng);
+            note(index, entry.level);
+        });
+        return result;
+    }
+
+    function pointInRing(lng, lat, ring) {
+        let inside = false;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+            const [xi, yi] = ring[i];
+            const [xj, yj] = ring[j];
+            if ((yi > lat) !== (yj > lat) && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+        }
+        return inside;
+    }
+
+    function pointInGeometry(lng, lat, geometry) {
+        const polygons = geometry?.type === 'Polygon' ? [geometry.coordinates]
+            : geometry?.type === 'MultiPolygon' ? geometry.coordinates : [];
+        return polygons.some(rings => pointInRing(lng, lat, rings[0]) && !rings.slice(1).some(hole => pointInRing(lng, lat, hole)));
+    }
+
+    function featurePrefectureIndex(feature) {
+        const properties = feature?.properties || {};
+        for (const value of Object.values(properties)) {
+            if (typeof value !== 'string') continue;
+            const index = resolvePrefecture(value);
+            if (index !== null) return index;
+        }
+        const id = Number(properties.id ?? properties.pref ?? properties.code);
+        return Number.isInteger(id) && id >= 1 && id <= 47 ? id - 1 : null;
+    }
+
+    function buildLocator(geo) {
+        const shapes = (geo.features || []).map(feature => {
+            const index = featurePrefectureIndex(feature);
+            return index === null ? null : { index, geometry: feature.geometry };
+        }).filter(Boolean);
+        return (lat, lng) => {
+            const hit = shapes.find(shape => pointInGeometry(lng, lat, shape.geometry));
+            return hit ? hit.index : null;
+        };
+    }
+
+    // ---------------------------------------------------------------- 테스트용 내보내기
+    const api = {
+        LEVELS, PREFECTURES, resolvePrefecture, levelFromText, levelFromScale, parseLevel,
+        collectEntries, matchDetail, computePrefectureMax, pointInGeometry, featurePrefectureIndex, buildLocator
+    };
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+    if (typeof window === 'undefined') return;
+    window.KSH_JMA_INTENSITY = api;
+
+    // ================================================================ 브라우저 전용 (지도/화면)
+    // constants.js의 `let map`은 window 속성이 아니라 전역 변수라서 이름으로 직접 읽는다.
+    const getMapInstance = () => (typeof map !== 'undefined' ? map : null);
+
+    let mode = 'points';
+    try { if (localStorage.getItem(MODE_KEY) === 'prefecture') mode = 'prefecture'; } catch (error) { /* 저장소 사용 불가 */ }
+
+    let layer = null;
+    let control = null;
+    let controlElement = null;
+    let activeToken = 0;
+    let currentEq = null;
+    let currentDetail = null;
+    let currentError = null;
+    let detailCache = null;
+    let detailPromise = null;
+    let geoPromise = null;
+
+    async function fetchJsonWithTimeout(url, timeoutMs) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+            const response = await fetch(url, { cache: 'no-store', signal: controller.signal });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            return await response.json();
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    // Worker 중계(/api/jp/quake)를 먼저 쓰고, 안 되면 KR_EQK에 직접 요청한다.
+    // 직접 요청은 KR_EQK가 이 사이트의 출처를 CORS로 허용해야 읽힌다.
+    function loadDetailItems() {
+        if (detailCache && Date.now() - detailCache.at < DETAIL_TTL_MS) return Promise.resolve(detailCache.items);
+        if (!detailPromise) {
+            detailPromise = (async () => {
+                const base = String(window.KSH_API_BASE_URL || '').replace(/\/$/, '');
+                const urls = [...(base ? [`${base}/api/jp/quake`] : []), KR_EQK_URL];
+                let lastError = null;
+                for (const url of urls) {
+                    try {
+                        const data = await fetchJsonWithTimeout(url, 12000);
+                        if (Array.isArray(data?.items)) {
+                            detailCache = { at: Date.now(), items: data.items };
+                            return data.items;
+                        }
+                        lastError = new Error('응답에 items 배열이 없습니다.');
+                    } catch (error) {
+                        lastError = error;
+                    }
+                }
+                throw lastError || new Error('수신 실패');
+            })().finally(() => { detailPromise = null; });
+        }
+        return detailPromise;
+    }
+
+    function loadPrefectureGeo() {
+        if (!geoPromise) {
+            geoPromise = (async () => {
+                let lastError = null;
+                for (const url of PREFECTURE_GEOJSON_URLS) {
+                    try {
+                        const data = await fetchJsonWithTimeout(url, 20000);
+                        const features = Array.isArray(data?.features) ? data.features : [];
+                        const resolved = features.filter(feature => featurePrefectureIndex(feature) !== null).length;
+                        if (resolved < 40) throw new Error('도도부현 경계 형식이 예상과 다릅니다.');
+                        return { data, locate: buildLocator(data) };
+                    } catch (error) {
+                        lastError = error;
+                    }
+                }
+                throw lastError || new Error('경계 데이터 수신 실패');
+            })();
+            geoPromise.catch(() => { geoPromise = null; });
+        }
+        return geoPromise;
+    }
+
+    // ---------------------------------------------------------------- 그리기
+    const markerSize = zoom => (zoom <= 5 ? 16 : zoom === 6 ? 20 : zoom === 7 ? 24 : 28);
+    function applyMarkerSize() {
+        if (!getMapInstance()) return;
+        const size = markerSize(getMapInstance().getZoom());
+        getMapInstance().getContainer().style.setProperty('--jma-size', `${size}px`);
+        getMapInstance().getContainer().style.setProperty('--jma-font', `${Math.max(9, Math.round(size * 0.46))}px`);
+    }
+
+    function circleIcon(level) {
+        return L.divIcon({
+            className: 'jma-intensity-icon',
+            html: `<div class="jma-circle" style="background:${level.color};color:${level.text}">${escapeText(level.label)}</div>`,
+            iconSize: [0, 0]
+        });
+    }
+
+    function clearLayer() {
+        if (layer && getMapInstance()) getMapInstance().removeLayer(layer);
+        layer = null;
+    }
+
+    function setStatus(text, isError = false) {
+        const element = controlElement?.querySelector('.jma-ctrl-status');
+        if (!element) return;
+        element.textContent = text;
+        element.classList.toggle('error', isError);
+    }
+
+    function setVisible(visible) {
+        if (!controlElement) return;
+        controlElement.hidden = !visible;
+        const credit = controlElement.querySelector('.jma-ctrl-credit');
+        if (credit) credit.hidden = mode !== 'prefecture';
+        controlElement.querySelectorAll('[data-mode]').forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+        });
+    }
+
+    function drawPrefectureCircles(prefectureMax) {
+        // 좌표가 없을 때의 대체 표시: 도도부현 대표 위치(도청 소재지 부근)에 최대진도를 찍는다.
+        let count = 0;
+        prefectureMax.forEach((level, index) => {
+            const coords = typeof prefCoords !== 'undefined' ? prefCoords[PREFECTURES[index][0]] : null;
+            if (!coords) return;
+            L.marker(coords, { icon: circleIcon(level), zIndexOffset: level.rank * 100, keyboard: false })
+                .bindTooltip(`${escapeText(PREFECTURES[index][1])} · 진도 ${escapeText(level.korean)}`).addTo(layer);
+            count += 1;
+        });
+        return count;
+    }
+
+    function drawPoints(eq, detail) {
+        const entries = collectEntries(detail, eq);
+        const placed = entries.filter(entry => entry.lat !== null);
+        if (placed.length) {
+            placed.sort((left, right) => left.level.rank - right.level.rank);
+            placed.forEach(entry => {
+                L.marker([entry.lat, entry.lng], { icon: circleIcon(entry.level), zIndexOffset: entry.level.rank * 100, keyboard: false })
+                    .bindTooltip(`${escapeText(entry.name)} · 진도 ${escapeText(entry.level.korean)}`).addTo(layer);
+            });
+            const top = placed[placed.length - 1].level;
+            setStatus(`관측점 ${placed.length}곳 · 최대 진도 ${top.korean}`);
+            return;
+        }
+        const prefectureMax = computePrefectureMax(entries, detail, null);
+        if (prefectureMax.size && drawPrefectureCircles(prefectureMax)) {
+            setStatus('관측점 좌표가 없어 도도부현 대표 위치에 최대진도를 표시합니다.');
+        } else if (currentError) {
+            setStatus('관측점 정보를 불러오지 못했습니다.', true);
+        } else {
+            setStatus('이 지진의 관측점 정보를 찾지 못했습니다. (최근 60건 밖이거나 아직 발표 전)');
+        }
+    }
+
+    async function drawPrefectures(eq, detail, token) {
+        const entries = collectEntries(detail, eq);
+        setStatus('도도부현 경계를 불러오는 중…');
+        let geo = null;
+        try { geo = await loadPrefectureGeo(); } catch (error) { console.warn('도도부현 경계 수신 실패:', error); }
+        if (token !== activeToken || mode !== 'prefecture') return;
+
+        const prefectureMax = computePrefectureMax(entries, detail, geo?.locate || null);
+        if (!geo) {
+            if (prefectureMax.size) drawPrefectureCircles(prefectureMax);
+            setStatus('도도부현 경계를 불러오지 못해 대표 위치에 최대진도를 표시합니다.', true);
+            return;
+        }
+        if (!prefectureMax.size) {
+            setStatus(currentError ? '진도 정보를 불러오지 못했습니다.' : '이 지진의 도도부현별 진도 정보를 찾지 못했습니다.', Boolean(currentError));
+            return;
+        }
+        L.geoJSON(geo.data, {
+            interactive: true,
+            style: feature => {
+                const level = prefectureMax.get(featurePrefectureIndex(feature));
+                return level
+                    ? { fillColor: level.color, fillOpacity: 0.66, color: '#0b1220', weight: 1.2 }
+                    : { fillOpacity: 0, color: '#3a4c5a', weight: 0.6 };
+            },
+            onEachFeature: (feature, shape) => {
+                const index = featurePrefectureIndex(feature);
+                const level = prefectureMax.get(index);
+                if (level) shape.bindTooltip(`${escapeText(PREFECTURES[index][1])} · 최대진도 ${escapeText(level.korean)}`, { sticky: true });
+            }
+        }).addTo(layer);
+        let top = null;
+        prefectureMax.forEach(level => { if (!top || level.rank > top.rank) top = level; });
+        setStatus(`도도부현 ${prefectureMax.size}곳 · 최대 진도 ${top.korean}`);
+    }
+
+    function redraw() {
+        if (!currentEq || !getMapInstance() || !window.L) return;
+        clearLayer();
+        layer = L.layerGroup().addTo(getMapInstance());
+        applyMarkerSize();
+        setVisible(true);
+        if (mode === 'prefecture') drawPrefectures(currentEq, currentDetail, activeToken);
+        else drawPoints(currentEq, currentDetail);
+    }
+
+    function setMode(next) {
+        if (next === mode) return;
+        mode = next;
+        try { localStorage.setItem(MODE_KEY, mode); } catch (error) { /* 저장소 사용 불가 */ }
+        redraw();
+    }
+
+    function ensureControl() {
+        if (control || !getMapInstance() || !window.L) return;
+        const Control = L.Control.extend({
+            options: { position: 'topleft' },
+            onAdd() {
+                const element = L.DomUtil.create('div', 'jma-ctrl');
+                element.hidden = true;
+                element.innerHTML = `
+                    <div class="jma-ctrl-title">일본 진도 표시</div>
+                    <div class="jma-ctrl-modes" role="group" aria-label="진도 표시 방식">
+                        <button type="button" data-mode="points">관측점</button>
+                        <button type="button" data-mode="prefecture">도도부현</button>
+                    </div>
+                    <div class="jma-ctrl-legend" aria-hidden="true">${LEVELS.map(level =>
+                        `<span style="background:${level.color};color:${level.text}">${escapeText(level.label)}</span>`).join('')}</div>
+                    <div class="jma-ctrl-status" role="status"></div>
+                    <div class="jma-ctrl-credit" hidden>경계: 地球地図日本(GSI) 기반 dataofjapan/land</div>`;
+                L.DomEvent.disableClickPropagation(element);
+                L.DomEvent.disableScrollPropagation(element);
+                element.querySelectorAll('[data-mode]').forEach(button =>
+                    button.addEventListener('click', () => setMode(button.dataset.mode)));
+                controlElement = element;
+                return element;
+            }
+        });
+        control = new Control().addTo(getMapInstance());
+        getMapInstance().on('zoomend', applyMarkerSize);
+    }
+
+    // map.js의 drawActiveData에서 지진을 선택할 때마다 호출한다.
+    window.showJmaIntensity = async function showJmaIntensity(eq) {
+        const token = ++activeToken;
+        clearLayer();
+        currentEq = null;
+        currentDetail = null;
+        currentError = null;
+        ensureControl();
+        const isJma = Array.isArray(eq?.sources) && eq.sources.includes('JMA');
+        setVisible(isJma);
+        if (!isJma || !getMapInstance() || !window.L) return;
+
+        currentEq = eq;
+        layer = L.layerGroup().addTo(getMapInstance());
+        setStatus('관측점 정보를 불러오는 중…');
+        try {
+            const items = await loadDetailItems();
+            if (token !== activeToken) return;
+            currentDetail = matchDetail(eq, items);
+        } catch (error) {
+            if (token !== activeToken) return;
+            currentError = error;
+            console.warn('KR_EQK 상세 수신 실패:', error);
+        }
+        if (token !== activeToken) return;
+        redraw();
+    };
+})();

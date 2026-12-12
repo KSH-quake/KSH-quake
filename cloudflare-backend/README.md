@@ -77,6 +77,10 @@
 
    이 설정이 비어 있으면 기존 브라우저 직접 수신 방식이 유지됩니다. 따라서 Worker 배포 전 기존 페이지가 깨지지 않습니다.
 
+### 일본 관측점 진도 중계 (`/api/jp/quake`)
+
+일본 지진을 선택했을 때 지도에 관측점별 진도를 그리려면 KR_EQK API(`https://api.earthquake.kr/jp/quake?code=551&limit=60`)의 관측점 좌표가 필요합니다. 이 Worker 경로가 그 응답을 그대로 전달하고 60초간 엣지 캐시에 둡니다. 저장소(Durable Object)를 쓰지 않아서 저장소 한도와 무관하게 동작합니다.
+
 ### 자동 배포 (GitHub Actions)
 
 `main`에 `cloudflare-backend/` 변경이 올라가면 `.github/workflows/deploy-worker.yml`이 타입 검사와 테스트를 거쳐 `wrangler deploy`를 실행합니다. 처음 한 번만 아래를 설정하세요.

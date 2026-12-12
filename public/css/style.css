@@ -400,3 +400,37 @@
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* 일본 진도 표시: 관측점 동그라미 + 모드 선택 패널 */
+.jma-intensity-icon { background: none; border: none; }
+.jma-circle {
+    position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
+    width: var(--jma-size, 24px); height: var(--jma-size, 24px); border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    border: 2px solid rgba(255, 255, 255, 0.92); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+    font-size: var(--jma-font, 11px); font-weight: 800; line-height: 1; letter-spacing: -0.03em;
+    box-sizing: border-box; font-variant-numeric: tabular-nums;
+}
+.jma-ctrl {
+    width: 188px; padding: 10px 11px; border-radius: 10px; background: rgba(16, 23, 29, 0.94);
+    border: 1px solid var(--border-strong); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    color: var(--text); font-size: 0.76rem; backdrop-filter: blur(8px);
+}
+.jma-ctrl[hidden] { display: none; }
+.jma-ctrl-title { font-weight: 700; margin-bottom: 7px; }
+.jma-ctrl-modes { display: flex; gap: 4px; }
+.jma-ctrl-modes button {
+    flex: 1; padding: 6px 4px; border-radius: 7px; border: 1px solid var(--border); background: var(--raised);
+    color: #a3b3be; font-size: 0.76rem; font-weight: 600; cursor: pointer;
+}
+.jma-ctrl-modes button:hover { background: var(--raised-hover); color: #fff; }
+.jma-ctrl-modes button[aria-pressed="true"] { background: rgba(168, 220, 240, 0.14); border-color: var(--accent); color: var(--accent); }
+.jma-ctrl-legend { display: flex; gap: 2px; margin-top: 8px; }
+.jma-ctrl-legend span {
+    flex: 1; text-align: center; padding: 3px 0; border-radius: 4px; font-size: 0.6rem; font-weight: 800; line-height: 1.1;
+}
+.jma-ctrl-status { margin-top: 8px; color: var(--muted); line-height: 1.45; }
+.jma-ctrl-status.error { color: #ff9baa; }
+.jma-ctrl-credit { margin-top: 6px; color: #5f7180; font-size: 0.62rem; line-height: 1.35; }
+.jma-ctrl-credit[hidden] { display: none; }
+

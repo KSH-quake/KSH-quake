@@ -138,36 +138,6 @@
             focusBadgeMarkers.push(L.marker([eq.lat, eq.lng + offset], { icon: badgeIcon, zIndexOffset: 2000 }).addTo(map));
         });
 
-        jmaIntensityMarkers.forEach(m => map.removeLayer(m));
-        jmaIntensityMarkers = [];
-
-        if (eq.sources.includes('JMA') && eq.points && eq.points.length > 0) {
-            const prefMax = {};
-            eq.points.forEach(pt => {
-                if (pt.scale < 10) return; 
-                for (let pref in prefCoords) {
-                    if (pt.addr.includes(pref)) {
-                        if (!prefMax[pref] || pt.scale > prefMax[pref].scale) prefMax[pref] = pt;
-                        break;
-                    }
-                }
-            });
-
-            for (let pref in prefMax) {
-                const pt = prefMax[pref];
-                const coords = prefCoords[pref];
-                const circleColor = getJmaMarkerColor(pt.scale);
-                const prefCircleIcon = L.divIcon({
-                    className: 'jma-pref-circle',
-                    html: `<div style="width:14px; height:14px; background-color:${circleColor}; border-radius:50%; border:1.5px solid #222;"></div>`,
-                    iconSize: [14, 14], iconAnchor: [7, 7]
-                });
-                
-                [-360, 0, 360].forEach(offset => {
-                    const marker = L.marker([coords[0], coords[1] + offset], { icon: prefCircleIcon, zIndexOffset: 1500 })
-                        .bindTooltip(`${pref} (진도 ${getJmaScaleText(pt.scale)})`).addTo(map);
-                    jmaIntensityMarkers.push(marker);
-                });
-            }
-        }
+        // 일본(JMA) 지진이면 관측점/도도부현 진도를 그리고, 아니면 이전 표시를 지운다.
+        if (typeof window.showJmaIntensity === 'function') window.showJmaIntensity(eq);
     }

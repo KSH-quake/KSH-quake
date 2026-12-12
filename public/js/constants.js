@@ -5,7 +5,6 @@
     let activeMarkers = []; 
     let epicenterMarkers = []; 
     let focusBadgeMarkers = []; 
-    let jmaIntensityMarkers = []; 
     let lastLatestEqId = null;
     let lastGlobalLatestEqId = null; 
     

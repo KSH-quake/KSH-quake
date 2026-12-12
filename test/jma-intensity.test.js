@@ -132,3 +132,27 @@ test('a point without a usable name is placed by its coordinates', () => {
   const result = jma.computePrefectureMax(entries, null, locate);
   assert.equal(result.get(43).key, '4');
 });
+
+test('세분구역: 관측점 이름으로 구역을 정하고 최대진도를 고른다', () => {
+    const api = require('../public/js/jma-intensity.js');
+    const L3 = api.levelFromText('3'), L5 = api.levelFromText('5-');
+    const entries = [
+        { name: '石狩市花川', lat: null, lng: null, level: L3 },
+        { name: '石狩市聚富', lat: null, lng: null, level: L5 },
+        { name: '모르는곳', lat: null, lng: null, level: L3 }
+    ];
+    const { result, unmatched } = api.computeAreaMax(entries, { 石狩市花川: '石狩地方北部', 石狩市聚富: '石狩地方北部' }, null);
+    assert.strictEqual(result.get('石狩地方北部'), L5);
+    assert.strictEqual(unmatched, 1);
+});
+
+test('세분구역: 실제 데이터 파일 — 192구역, 모든 관측점이 경계 안 구역과 일치', () => {
+    const api = require('../public/js/jma-intensity.js');
+    const data = JSON.parse(require('fs').readFileSync(__dirname + '/../public/data/jma-areas.json', 'utf8'));
+    assert.strictEqual(data.areas.features.length, 192);
+    const names = new Set(data.areas.features.map(f => f.properties.name));
+    Object.values(data.stations).forEach(area => assert.ok(names.has(area), area));
+    const locate = api.buildAreaLocator(data.areas);
+    assert.strictEqual(locate(43.17, 141.32), '石狩地方北部');
+    assert.strictEqual(locate(35.68, 139.69) && locate(35.68, 139.69).startsWith('東京都'), true);
+});

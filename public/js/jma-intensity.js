@@ -5,6 +5,7 @@
 (() => {
     'use strict';
 
+    const AREA_DATA_URL = 'public/data/jma-areas.json?v=1';
     const MODE_KEY = 'ksh-jma-intensity-mode';
     const KR_EQK_URL = 'https://api.earthquake.kr/jp/quake?code=551&limit=60';
     const DETAIL_TTL_MS = 60 * 1000;
@@ -222,10 +223,34 @@
         };
     }
 
+    // ---------------------------------------------------------------- 세분구역 최대진도
+    // 관측점 이름 → 세분구역 이름(기상청 震度観測点一覧表)으로 찾고, 없으면 좌표가 속한 구역으로 정한다.
+    function computeAreaMax(entries, stationAreas, locate) {
+        const result = new Map();
+        let unmatched = 0;
+        entries.forEach(entry => {
+            let area = stationAreas ? stationAreas[entry.name] : null;
+            if (!area && locate && entry.lat !== null) area = locate(entry.lat, entry.lng);
+            if (!area) { unmatched += 1; return; }
+            const current = result.get(area);
+            if (!current || entry.level.rank > current.rank) result.set(area, entry.level);
+        });
+        return { result, unmatched };
+    }
+
+    function buildAreaLocator(areas) {
+        const shapes = (areas?.features || []).filter(feature => feature.geometry)
+            .map(feature => ({ name: feature.properties?.name, geometry: feature.geometry }));
+        return (lat, lng) => {
+            const hit = shapes.find(shape => pointInGeometry(lng, lat, shape.geometry));
+            return hit ? hit.name : null;
+        };
+    }
+
     // ---------------------------------------------------------------- 테스트용 내보내기
     const api = {
         LEVELS, PREFECTURES, resolvePrefecture, levelFromText, levelFromScale, parseLevel,
-        collectEntries, matchDetail, computePrefectureMax, pointInGeometry, featurePrefectureIndex, buildLocator
+        collectEntries, matchDetail, computePrefectureMax, computeAreaMax, buildAreaLocator, pointInGeometry, featurePrefectureIndex, buildLocator
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (typeof window === 'undefined') return;
@@ -236,7 +261,7 @@
     const getMapInstance = () => (typeof map !== 'undefined' ? map : null);
 
     let mode = 'points';
-    try { if (localStorage.getItem(MODE_KEY) === 'prefecture') mode = 'prefecture'; } catch (error) { /* 저장소 사용 불가 */ }
+    try { const saved = localStorage.getItem(MODE_KEY); if (saved === 'prefecture' || saved === 'area') mode = saved; } catch (error) { /* 저장소 사용 불가 */ }
 
     let layer = null;
     let control = null;
@@ -248,6 +273,7 @@
     let detailCache = null;
     let detailPromise = null;
     let geoPromise = null;
+    let areaPromise = null;
 
     async function fetchJsonWithTimeout(url, timeoutMs) {
         const controller = new AbortController();
@@ -310,6 +336,18 @@
         return geoPromise;
     }
 
+    function loadAreaData() {
+        if (!areaPromise) {
+            areaPromise = (async () => {
+                const data = await fetchJsonWithTimeout(AREA_DATA_URL, 20000);
+                if (!Array.isArray(data?.areas?.features) || !data.stations) throw new Error('세분구역 데이터 형식 오류');
+                return { areas: data.areas, stations: data.stations, locate: buildAreaLocator(data.areas) };
+            })();
+            areaPromise.catch(() => { areaPromise = null; });
+        }
+        return areaPromise;
+    }
+
     // ---------------------------------------------------------------- 그리기
     const markerSize = zoom => (zoom <= 5 ? 16 : zoom === 6 ? 20 : zoom === 7 ? 24 : 28);
     function applyMarkerSize() {
@@ -343,7 +381,10 @@
         if (!controlElement) return;
         controlElement.hidden = !visible;
         const credit = controlElement.querySelector('.jma-ctrl-credit');
-        if (credit) credit.hidden = mode !== 'prefecture';
+        if (credit) credit.hidden = mode === 'points';
+        if (credit) credit.textContent = mode === 'area'
+            ? '경계: 기상청 예보구역 GIS(지진정보/세분구역) · Ichihai1415/JMA-GIS-GeoJSON(CC BY 4.0)'
+            : '경계: 地球地図日本(GSI) 기반 dataofjapan/land';
         controlElement.querySelectorAll('[data-mode]').forEach(button => {
             button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
         });
@@ -383,6 +424,42 @@
         } else {
             setStatus('이 지진의 관측점 정보를 찾지 못했습니다. (최근 60건 밖이거나 아직 발표 전)');
         }
+    }
+
+    async function drawAreas(eq, detail, token) {
+        const entries = collectEntries(detail, eq);
+        setStatus('세분구역 경계를 불러오는 중…');
+        let data = null;
+        try { data = await loadAreaData(); } catch (error) { console.warn('세분구역 데이터 수신 실패:', error); }
+        if (token !== activeToken || mode !== 'area') return;
+        if (!data) {
+            const prefectureMax = computePrefectureMax(entries, detail, null);
+            if (prefectureMax.size) drawPrefectureCircles(prefectureMax);
+            setStatus('세분구역 데이터를 불러오지 못해 대표 위치에 최대진도를 표시합니다.', true);
+            return;
+        }
+        const { result, unmatched } = computeAreaMax(entries, data.stations, data.locate);
+        if (!result.size) {
+            setStatus(currentError ? '진도 정보를 불러오지 못했습니다.' : '이 지진의 세분구역별 진도 정보를 찾지 못했습니다.', Boolean(currentError));
+            return;
+        }
+        L.geoJSON(data.areas, {
+            pane: ensureMaskPane(),
+            interactive: true,
+            style: feature => {
+                const level = result.get(feature.properties.name);
+                return level
+                    ? { fillColor: level.color, fillOpacity: 0.7, color: '#0b1220', weight: 1 }
+                    : { fillOpacity: 0, color: '#3a4c5a', weight: 0.5 };
+            },
+            onEachFeature: (feature, shape) => {
+                const level = result.get(feature.properties.name);
+                if (level) shape.bindTooltip(`${escapeText(feature.properties.name)} · 최대진도 ${escapeText(level.korean)}`, { sticky: true });
+            }
+        }).addTo(layer);
+        let top = null;
+        result.forEach(level => { if (!top || level.rank > top.rank) top = level; });
+        setStatus(`세분구역 ${result.size}곳 · 최대 진도 ${top.korean}` + (unmatched ? ` (관측점 ${unmatched}곳 제외)` : ''));
     }
 
     async function drawPrefectures(eq, detail, token) {
@@ -436,6 +513,7 @@
         applyMarkerSize();
         setVisible(true);
         if (mode === 'prefecture') drawPrefectures(currentEq, currentDetail, activeToken);
+        else if (mode === 'area') drawAreas(currentEq, currentDetail, activeToken);
         else drawPoints(currentEq, currentDetail);
     }
 
@@ -457,6 +535,7 @@
                     <div class="jma-ctrl-title">일본 진도 표시</div>
                     <div class="jma-ctrl-modes" role="group" aria-label="진도 표시 방식">
                         <button type="button" data-mode="points">관측점</button>
+                        <button type="button" data-mode="area">세분구역</button>
                         <button type="button" data-mode="prefecture">도도부현</button>
                     </div>
                     <div class="jma-ctrl-legend" aria-hidden="true">${LEVELS.map(level =>

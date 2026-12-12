@@ -938,4 +938,3 @@ document.getElementById('kyoshin-toggle').addEventListener('click', function() {
 // ============================================
 // 실시간 지진계 처리 파트 끝
 // ============================================
-

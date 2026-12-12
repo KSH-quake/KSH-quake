@@ -173,4 +173,3 @@ test('일본 kmoni 지진계 관측점 목록: vals와 같은 순서의 1568곳'
     assert.deepStrictEqual(data.stations[0], ['ABSH01', '雄武', '北海道', 44.528, 142.844]);
     assert.deepStrictEqual(data.stations.at(-1), ['TCGH19', '大田原2', '栃木県', 36.906, 140.112]);
 });
-

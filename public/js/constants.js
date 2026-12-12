@@ -40,10 +40,45 @@
             .filter(Boolean);
     }
 
+    // 출처 말고도 규모·발생 시각으로 목록을 거른다. 설정은 이 브라우저에 저장한다.
+    const LIST_FILTER_STORAGE_KEY = 'ksh-quake-list-filter-v1';
+    const quakeListFilter = { minMagnitude: 0, maxAgeHours: 0 };
+    try {
+        const saved = JSON.parse(localStorage.getItem(LIST_FILTER_STORAGE_KEY) || 'null');
+        if (saved && Number.isFinite(saved.minMagnitude)) quakeListFilter.minMagnitude = Math.max(0, saved.minMagnitude);
+        if (saved && Number.isFinite(saved.maxAgeHours)) quakeListFilter.maxAgeHours = Math.max(0, saved.maxAgeHours);
+    } catch (error) { /* 저장소 사용 불가 또는 손상: 기본값 사용 */ }
+
+    function saveQuakeListFilter() {
+        try { localStorage.setItem(LIST_FILTER_STORAGE_KEY, JSON.stringify(quakeListFilter)); } catch (error) { /* ignore */ }
+    }
+
+    function isQuakeListFilterActive() {
+        return quakeListFilter.minMagnitude > 0 || quakeListFilter.maxAgeHours > 0;
+    }
+
+    function quakeListFilterSignature() {
+        return `${quakeListFilter.minMagnitude}:${quakeListFilter.maxAgeHours}`;
+    }
+
+    function matchesListFilter(earthquake) {
+        if (quakeListFilter.minMagnitude > 0) {
+            const hasMagnitude = earthquake.mag !== null && earthquake.mag !== undefined && earthquake.mag !== '';
+            const magnitude = Number(earthquake.mag);
+            if (!hasMagnitude || !Number.isFinite(magnitude) || magnitude < quakeListFilter.minMagnitude) return false;
+        }
+        if (quakeListFilter.maxAgeHours > 0) {
+            const time = earthquake.time instanceof Date ? earthquake.time.getTime() : new Date(earthquake.time).getTime();
+            if (!Number.isFinite(time) || Date.now() - time > quakeListFilter.maxAgeHours * 3600 * 1000) return false;
+        }
+        return true;
+    }
+
     function matchesSelectedFilters(earthquake) {
         const selectedSources = getSelectedFilterSources();
-        return selectedSources.length === 0
+        const matchesSource = selectedSources.length === 0
             || selectedSources.some(source => earthquake.sources?.includes(source));
+        return matchesSource && matchesListFilter(earthquake);
     }
     const bounds = {
         all: { center: [25.0, 130.0], zoom: 3 },

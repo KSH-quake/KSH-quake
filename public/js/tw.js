@@ -2,6 +2,20 @@
     // 1. 대만 지진계용 전역 변수 설정
     let ttsMarkers = {};
     let ttsLayerGroup = L.layerGroup();
+    // 진도 1 이상(CWA 가속도 기준 0.8gal 이상)인 관측소는 숫자 마커로 보여준다.
+    const ttsBadgeSet = createStationBadgeSet(ttsLayerGroup, { interactive: false });
+    function taiwanPgaLabel(pga) {
+        if (!Number.isFinite(pga) || pga < 0.8) return null;
+        if (pga < 2.5) return '1';
+        if (pga < 8) return '2';
+        if (pga < 25) return '3';
+        if (pga < 80) return '4';
+        if (pga < 140) return '5-';
+        if (pga < 250) return '5+';
+        if (pga < 440) return '6-';
+        if (pga < 800) return '6+';
+        return '7';
+    }
     let isTtsLoaded = false;
     let ttsTimeoutId = null;
     let isTtsEnabled = false;
@@ -142,6 +156,8 @@
                       ttsMarkers[station_id].forEach(marker => {
                           marker.setStyle({ fillColor: pickedColor });
                       });
+                      const center = ttsMarkers[station_id][1].getLatLng();
+                      ttsBadgeSet.set(station_id, center.lat, center.lng, taiwanPgaLabel(pga));
                   }
               }
           }).catch(err => {

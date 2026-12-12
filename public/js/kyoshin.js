@@ -88,7 +88,21 @@ const KOREA_INTENSITY_ANCHORS = [
     [6.00, '#CD0000'], [6.25, '#CD0000'], [6.50, '#B20000'],
     [6.75, '#B20000'], [7.00, '#B20000']
 ];
+// 진도 1 이상 지진계의 숫자 마커는 확대했을 때(줌 6 이상)만 보이고, 크기도 줌에 맞춘다.
+const KSH_BADGE_MIN_ZOOM = 6;
+
+function updateKyoshinBadgeSize() {
+    if (typeof map === 'undefined' || !map) return;
+    const container = map.getContainer();
+    const zoom = map.getZoom();
+    const size = zoom <= 6 ? 16 : zoom === 7 ? 19 : zoom === 8 ? 22 : 26;
+    container.style.setProperty('--kyo-badge-size', `${size}px`);
+    container.style.setProperty('--kyo-badge-font', `${Math.max(8, Math.round(size * 0.48))}px`);
+    container.classList.toggle('kyo-badges-hidden', zoom < KSH_BADGE_MIN_ZOOM);
+}
+
 function updateKyoshinMarkerSize() {
+    updateKyoshinBadgeSize();
     if (!isKyoshinEnabled || !isKyoshinLoaded) return;
 
     const dynamicRadius = Math.max(1.0, (map.getZoom() * 0.8) - 1.5);
@@ -124,14 +138,112 @@ function colourForIntensity(intensity, anchors) {
     return `rgb(${channels.join(', ')})`;
 }
 
-function getKoreaSeismometerColor(rawMmi) {
+// 한국 지진계 값을 색상과 같은 보정 규칙으로 0~7 진도 눈금에 맞춘다.
+function getKoreaSeismometerIntensity(rawMmi) {
     const encodedValue = Number(rawMmi);
-    if (!Number.isFinite(encodedValue)) return 'transparent';
+    if (!Number.isFinite(encodedValue)) return NaN;
 
     // Fractional Korean MMI values arrive without a decimal point (12 = 1.2).
     const receivedMmi = encodedValue >= 10 ? encodedValue / 10 : encodedValue;
-    const adjustedMmi = Math.max(0, (receivedMmi - 1.0) * 0.72);
-    return colourForIntensity(adjustedMmi, KOREA_INTENSITY_ANCHORS);
+    return Math.max(0, (receivedMmi - 1.0) * 0.72);
+}
+
+function getKoreaSeismometerColor(rawMmi) {
+    return colourForIntensity(getKoreaSeismometerIntensity(rawMmi), KOREA_INTENSITY_ANCHORS);
+}
+
+// 기상청 진도 계급 경계(0.5, 1.5, 2.5, 3.5, 4.5, 5.0, 5.5, 6.0, 6.5)로 숫자 라벨을 정한다. 1 미만은 null.
+function seismometerIntensityLabel(intensity) {
+    if (!Number.isFinite(intensity) || intensity < 0.5) return null;
+    if (intensity < 4.5) return String(Math.floor(intensity + 0.5));
+    if (intensity < 5.0) return '5-';
+    if (intensity < 5.5) return '5+';
+    if (intensity < 6.0) return '6-';
+    if (intensity < 6.5) return '6+';
+    return '7';
+}
+
+// 지진 최대진도 마커(jma-intensity.js)와 같은 색을 쓴다.
+function seismometerBadgeLevel(label) {
+    const levels = (window.KSH_JMA_INTENSITY && window.KSH_JMA_INTENSITY.LEVELS) || [];
+    return levels.find(level => level.key === label) || null;
+}
+
+// 라벨이 있는 관측점마다 숫자 마커(좌우 세계 복사본 3개)를 두고, 라벨이 바뀔 때만 갱신한다.
+function createStationBadgeSet(layerGroup, { interactive = false, onClick = null } = {}) {
+    const badges = new Map();
+    const iconFor = label => {
+        const level = seismometerBadgeLevel(label);
+        const background = level ? level.color : '#cbd5df';
+        const color = level ? level.text : '#0b1220';
+        return L.divIcon({
+            className: 'kyo-badge-icon',
+            html: `<div class="kyo-badge" style="background:${background};color:${color}">${escapeHtml(label)}</div>`,
+            iconSize: [0, 0]
+        });
+    };
+    const zIndexFor = label => 600 + ((seismometerBadgeLevel(label) || { rank: 0 }).rank * 10);
+    const api = {
+        set(key, lat, lon, label) {
+            const current = badges.get(key);
+            if (!label) { api.remove(key); return; }
+            if (current && current.lat === lat && current.lon === lon) {
+                if (current.label === label) return;
+                const icon = iconFor(label);
+                current.markers.forEach(marker => { marker.setIcon(icon); marker.setZIndexOffset(zIndexFor(label)); });
+                current.label = label;
+                return;
+            }
+            if (current) api.remove(key);
+            const icon = iconFor(label);
+            const markers = [-360, 0, 360].map(offset => {
+                const marker = L.marker([lat, lon + offset], {
+                    icon, interactive, keyboard: false, zIndexOffset: zIndexFor(label)
+                });
+                if (onClick) marker.on('click', () => onClick(key));
+                layerGroup.addLayer(marker);
+                return marker;
+            });
+            badges.set(key, { label, lat, lon, markers });
+        },
+        remove(key) {
+            const current = badges.get(key);
+            if (!current) return;
+            current.markers.forEach(marker => layerGroup.removeLayer(marker));
+            badges.delete(key);
+        },
+        clear() {
+            [...badges.keys()].forEach(key => api.remove(key));
+        }
+    };
+    return api;
+}
+
+const kyoshinBadgeSets = {
+    KS: createStationBadgeSet(kyoshinLayerGroup, { interactive: true, onClick: key => showKyoshinStationDetails('KS', Number(key)) }),
+    OR: createStationBadgeSet(kyoshinLayerGroup, { interactive: true, onClick: key => showKyoshinStationDetails('OR', Number(key)) }),
+    BO: createStationBadgeSet(kyoshinLayerGroup, { interactive: true, onClick: key => showKyoshinStationDetails('BO', 0, key) })
+};
+
+function getStationIntensity(group, index) {
+    if (group === 'BO') {
+        const reading = kyoshinReadings.BO;
+        return reading.ignored[index] === true ? NaN : Number(reading.shindo[index]);
+    }
+    return getKoreaSeismometerIntensity(kyoshinReadings[group][index]);
+}
+
+function updateStationBadge(group, index, intensity, stationKey = String(index)) {
+    const label = seismometerIntensityLabel(intensity);
+    if (group === 'BO') {
+        const metadata = kyoshinStationMetadata.BO.get(stationKey);
+        if (!metadata) return;
+        kyoshinBadgeSets.BO.set(stationKey, metadata.lat, metadata.lon, label);
+        return;
+    }
+    const coordinates = kyoshinStationCoordinates[group][index];
+    if (!coordinates) return;
+    kyoshinBadgeSets[group].set(String(index), coordinates.lat, coordinates.lon, label);
 }
 
 function getJapanSeismometerColor(rawShindo) {
@@ -148,16 +260,18 @@ function getStationColor(group, index) {
     return getKoreaSeismometerColor(kyoshinReadings[group][index]);
 }
 
-function setJapanStationStyleByKey(stationKey, color) {
+function setJapanStationStyleByKey(stationKey, color, intensity = NaN) {
+    updateStationBadge('BO', kyoshinJapanSourceIndexByStationKey.get(stationKey), intensity, stationKey);
     const markersForPoint = kyoshinJapanMarkersByKey.get(stationKey);
     if (!markersForPoint || kyoshinJapanMarkerColorsByKey.get(stationKey) === color) return;
     kyoshinJapanMarkerColorsByKey.set(stationKey, color);
     markersForPoint.forEach(marker => marker.setStyle({ fillColor: color }));
 }
 
-function setStationStyle(group, index, color) {
-    if (group === 'BO') return setJapanStationStyleByKey(kyoshinJapanStationKeyBySourceIndex[index], color);
+function setStationStyle(group, index, color, intensity = NaN) {
+    if (group === 'BO') return setJapanStationStyleByKey(kyoshinJapanStationKeyBySourceIndex[index], color, intensity);
 
+    updateStationBadge(group, index, intensity);
     const markersForPoint = kyoshinMarkers[group][index];
     if (!markersForPoint) return;
     if (kyoshinMarkerColors[group][index] === color) return;
@@ -167,12 +281,12 @@ function setStationStyle(group, index, color) {
 
 function refreshKoreanStation(group, index) {
     if (isKyoshinReplaying) return;
-    setStationStyle(group, index, getStationColor(group, index));
+    setStationStyle(group, index, getStationColor(group, index), getStationIntensity(group, index));
 }
 
 function refreshJapanStation(index) {
     if (isKyoshinReplaying) return;
-    setStationStyle('BO', index, getStationColor('BO', index));
+    setStationStyle('BO', index, getStationColor('BO', index), getStationIntensity('BO', index));
 }
 
 function stationMetadataFor(group, stationIndex, stationKey = String(stationIndex)) {
@@ -273,6 +387,7 @@ function addKyoshinStationMarkers(group, stationIndex, lat, lon, stationKey = St
         kyoshinMarkerColors[group][stationIndex] = color;
         kyoshinStationCoordinates[group][stationIndex] = { lat, lon };
     }
+    updateStationBadge(group, stationIndex, getStationIntensity(group, stationIndex), stationKey);
     return markersForPoint;
 }
 
@@ -360,6 +475,7 @@ function buildKyoshinStations(stationsByGroup) {
             const previousMarkers = kyoshinMarkers[group][stationIndex];
             kyoshinStationCoordinates[group][stationIndex] = undefined;
             kyoshinMarkers[group][stationIndex] = undefined;
+            kyoshinBadgeSets[group].remove(String(stationIndex));
             if (previousMarkers) {
                 removedCount += 1;
                 retireKyoshinStationMarkers(previousMarkers);
@@ -685,8 +801,8 @@ function scheduleKyoshinReplaySnapshot() {
 }
 
 function applyReplaySnapshot(snapshot) {
-    snapshot.ks.forEach((value, index) => setStationStyle('KS', index, getKoreaSeismometerColor(value)));
-    snapshot.or.forEach((value, index) => setStationStyle('OR', index, getKoreaSeismometerColor(value)));
+    snapshot.ks.forEach((value, index) => setStationStyle('KS', index, getKoreaSeismometerColor(value), getKoreaSeismometerIntensity(value)));
+    snapshot.or.forEach((value, index) => setStationStyle('OR', index, getKoreaSeismometerColor(value), getKoreaSeismometerIntensity(value)));
 
     const japanKeys = kyoshinReplayCatalogs.get(snapshot.japanCatalogId) || [];
     snapshot.japanShindo.forEach((value, index) => {
@@ -695,7 +811,7 @@ function applyReplaySnapshot(snapshot) {
         const color = snapshot.japanIgnored[index] === 1
             ? 'transparent'
             : getJapanSeismometerColor(value);
-        setJapanStationStyleByKey(stationKey, color);
+        setJapanStationStyleByKey(stationKey, color, snapshot.japanIgnored[index] === 1 ? NaN : value);
     });
 }
 

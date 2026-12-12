@@ -113,7 +113,12 @@
         const magnitude = eq.mag !== null && eq.mag !== undefined && Number.isFinite(Number(eq.mag))
             ? Number(eq.mag).toFixed(1)
             : 'N/A';
-        const badgeIcon = L.divIcon({ className: 'badge', html: `<div class="intensity-badge" style="background:${eq.scaleInfo.color}; margin-top:35px;">M ${magnitude}</div>`, iconSize: [60, 30], iconAnchor: [30, 15] });
+        // 한국·대만·일본은 규모 옆에 최대진도(발표값 또는 추정)를 함께 붙인다.
+        const headline = window.KSH_INTENSITY_ESTIMATE ? window.KSH_INTENSITY_ESTIMATE.getHeadlineIntensity(eq) : null;
+        const headlineHtml = headline
+            ? `<span class="badge-intensity" style="background:${headline.color};color:${headline.textColor}">${headline.estimated ? '추정 ' : ''}진도 ${escapeHtml(headline.text)}</span>`
+            : '';
+        const badgeIcon = L.divIcon({ className: 'badge', html: `<div class="intensity-badge" style="background:${eq.scaleInfo.color}; margin:35px auto 0; width:max-content;">M ${magnitude}${headlineHtml}</div>`, iconSize: [180, 30], iconAnchor: [90, 15] });
 
         epicenterMarkers.forEach(m => map.removeLayer(m));
         focusBadgeMarkers.forEach(m => map.removeLayer(m));

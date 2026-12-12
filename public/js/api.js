@@ -743,16 +743,13 @@
             lastGlobalLatestEqId = globalLatestId;
         }
 
-        const selectedSources = getSelectedFilterSources();
-        let displayData = selectedSources.length > 0
-            ? mergedData.filter(matchesSelectedFilters)
-            : mergedData;
+        let displayData = mergedData.filter(matchesSelectedFilters);
         displayData = displayData.slice(0, UNIFIED_EARTHQUAKE_LIMIT);
 
         const renderFingerprint = displayData
             .slice(0, 20)
             .map(eq => `${eq.id}:${(eq.sources || []).join(',')}`)
-            .join('|');
+            .join('|') + `#${quakeListFilterSignature()}#${displayData.length}`;
 
         if (displayData.length > 0) {
             const latestDisplayId = displayData[0].id + (displayData[0].sources ? displayData[0].sources.join('-') : '');

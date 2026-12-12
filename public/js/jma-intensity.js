@@ -274,6 +274,7 @@
     let detailPromise = null;
     let geoPromise = null;
     let areaPromise = null;
+    let fittedToken = 0;
 
     async function fetchJsonWithTimeout(url, timeoutMs) {
         const controller = new AbortController();
@@ -390,6 +391,49 @@
         });
     }
 
+    // ---------------------------------------------------------------- 자동 줌
+    // 표시한 최대진도(관측점·지역)와 진앙이 한 화면에 들어오도록 지도를 맞춘다.
+    // 지진을 고를 때 한 번만 맞추고, 같은 지진에서 표시 방식만 바꿀 때는 사용자의 줌을 건드리지 않는다.
+    const FIT_MAX_ZOOM = 10;
+    const FIT_MIN_ZOOM = 4;
+
+    function fitToPoints(points) {
+        const instance = getMapInstance();
+        if (!instance || !window.L || fittedToken === activeToken) return;
+        const valid = [];
+        points.forEach(point => {
+            if (!point) return;
+            const lat = Number(point[0]);
+            const lng = Number(point[1]);
+            if (Number.isFinite(lat) && Number.isFinite(lng)) valid.push([lat, lng]);
+        });
+        if (!valid.length) return;
+        if (currentEq && Number.isFinite(Number(currentEq.lat)) && Number.isFinite(Number(currentEq.lng))) {
+            valid.push([Number(currentEq.lat), Number(currentEq.lng)]);
+        }
+        fittedToken = activeToken;
+        const size = instance.getSize();
+        const left = Math.min(220, Math.round(size.x * 0.28));
+        const edge = Math.min(70, Math.round(Math.min(size.x, size.y) * 0.12));
+        instance.flyToBounds(L.latLngBounds(valid), {
+            paddingTopLeft: [left, edge],
+            paddingBottomRight: [edge, edge],
+            maxZoom: FIT_MAX_ZOOM,
+            duration: 0.9
+        });
+        // 너무 좁게 잡혀 일본 전체가 안 보이는 일을 막는다.
+        instance.once('moveend', () => { if (instance.getZoom() < FIT_MIN_ZOOM) instance.setZoom(FIT_MIN_ZOOM); });
+    }
+
+    function representativeCoords(prefectureMax) {
+        const points = [];
+        prefectureMax.forEach((level, index) => {
+            const coords = typeof prefCoords !== 'undefined' ? prefCoords[PREFECTURES[index][0]] : null;
+            if (coords) points.push(coords);
+        });
+        return points;
+    }
+
     function drawPrefectureCircles(prefectureMax) {
         // 좌표가 없을 때의 대체 표시: 도도부현 대표 위치(도청 소재지 부근)에 최대진도를 찍는다.
         let count = 0;
@@ -414,11 +458,13 @@
             });
             const top = placed[placed.length - 1].level;
             setStatus(`관측점 ${placed.length}곳 · 최대 진도 ${top.korean}`);
+            fitToPoints(placed.map(entry => [entry.lat, entry.lng]));
             return;
         }
         const prefectureMax = computePrefectureMax(entries, detail, null);
         if (prefectureMax.size && drawPrefectureCircles(prefectureMax)) {
             setStatus('관측점 좌표가 없어 도도부현 대표 위치에 최대진도를 표시합니다.');
+            fitToPoints(representativeCoords(prefectureMax));
         } else if (currentError) {
             setStatus('관측점 정보를 불러오지 못했습니다.', true);
         } else {
@@ -434,7 +480,7 @@
         if (token !== activeToken || mode !== 'area') return;
         if (!data) {
             const prefectureMax = computePrefectureMax(entries, detail, null);
-            if (prefectureMax.size) drawPrefectureCircles(prefectureMax);
+            if (prefectureMax.size) { drawPrefectureCircles(prefectureMax); fitToPoints(representativeCoords(prefectureMax)); }
             setStatus('세분구역 데이터를 불러오지 못해 대표 위치에 최대진도를 표시합니다.', true);
             return;
         }
@@ -443,6 +489,16 @@
             setStatus(currentError ? '진도 정보를 불러오지 못했습니다.' : '이 지진의 세분구역별 진도 정보를 찾지 못했습니다.', Boolean(currentError));
             return;
         }
+        // 관측점 좌표가 있으면 그 위치로, 없으면 색칠된 구역의 경계 상자로 화면을 맞춘다.
+        const fitPoints = entries.filter(entry => entry.lat !== null && entry.level).map(entry => [entry.lat, entry.lng]);
+        if (!fitPoints.length) {
+            data.areas.features.forEach(feature => {
+                if (!result.has(feature.properties.name)) return;
+                const box = L.geoJSON(feature).getBounds();
+                fitPoints.push([box.getSouth(), box.getWest()], [box.getNorth(), box.getEast()]);
+            });
+        }
+        fitToPoints(fitPoints);
         L.geoJSON(data.areas, {
             pane: ensureMaskPane(),
             interactive: true,
@@ -471,7 +527,7 @@
 
         const prefectureMax = computePrefectureMax(entries, detail, geo?.locate || null);
         if (!geo) {
-            if (prefectureMax.size) drawPrefectureCircles(prefectureMax);
+            if (prefectureMax.size) { drawPrefectureCircles(prefectureMax); fitToPoints(representativeCoords(prefectureMax)); }
             setStatus('도도부현 경계를 불러오지 못해 대표 위치에 최대진도를 표시합니다.', true);
             return;
         }
@@ -479,6 +535,8 @@
             setStatus(currentError ? '진도 정보를 불러오지 못했습니다.' : '이 지진의 도도부현별 진도 정보를 찾지 못했습니다.', Boolean(currentError));
             return;
         }
+        const prefectureFitPoints = entries.filter(entry => entry.lat !== null && entry.level).map(entry => [entry.lat, entry.lng]);
+        fitToPoints(prefectureFitPoints.length ? prefectureFitPoints : representativeCoords(prefectureMax));
         L.geoJSON(geo.data, {
             pane: ensureMaskPane(),
             interactive: true,

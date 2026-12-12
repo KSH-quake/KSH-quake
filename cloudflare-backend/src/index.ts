@@ -1,21 +1,15 @@
 import { QuakeHub } from './quake-hub';
 import { earthquakeSources, limitEventsAcrossSources, limitReportsPerSource, mergeReportsLikeBrowser } from './sources';
+import { buildCorsHeaders, RateLimiter } from './http';
 import type { Env } from './types';
 
 export { QuakeHub };
 
-const corsHeaders = (request: Request, env: Env) => {
-  const origin = request.headers.get('Origin');
-  const allowed = (env.ALLOWED_ORIGINS || '*').split(',').map(value => value.trim()).filter(Boolean);
-  const headers = new Headers({
-    'Access-Control-Allow-Methods': 'GET, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Last-Event-ID',
-    'Vary': 'Origin'
-  });
-  if (!origin || allowed.includes('*')) headers.set('Access-Control-Allow-Origin', '*');
-  else if (allowed.includes(origin)) headers.set('Access-Control-Allow-Origin', origin);
-  return headers;
-};
+const corsHeaders = (request: Request, env: Env) => buildCorsHeaders(request.headers.get('Origin'), env.ALLOWED_ORIGINS);
+
+// 한 클라이언트(IP)가 1분에 보낼 수 있는 요청 수. 화면은 1분에 몇 번만 요청하므로 넉넉하게 잡았다.
+const RATE_LIMIT_PER_MINUTE = 240;
+const rateLimiter = new RateLimiter(RATE_LIMIT_PER_MINUTE, 60_000);
 
 const json = (payload: unknown, status: number, headers: Headers) => {
   const responseHeaders = new Headers(headers);
@@ -155,6 +149,12 @@ export default {
     const cors = corsHeaders(request, env);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (!url.pathname.startsWith('/api/') && url.pathname !== '/health') return json({ error: 'Not found' }, 404, cors);
+    const limited = rateLimiter.hit(request.headers.get('CF-Connecting-IP') || 'unknown');
+    if (!limited.allowed) {
+      const headers = new Headers(cors);
+      headers.set('Retry-After', String(limited.retryAfterSeconds));
+      return json({ error: 'Too many requests', retryAfterSeconds: limited.retryAfterSeconds }, 429, headers);
+    }
     // Stateless route: no Durable Object involved, so it also works while storage is unavailable.
     if (url.pathname === '/api/jp/quake' && request.method === 'GET') return jpQuakeResponse(request, env, ctx);
     const id = env.QUAKE_HUB.idFromName('global-ksh-quake-hub');

@@ -1,3 +1,4 @@
+import { buildCorsHeaders } from './http';
 import { earthquakeSources, limitEventsAcrossSources, limitReportsPerSource, mergeReportsLikeBrowser } from './sources';
 import type { EarthquakeEvent, EarthquakeReport, Env, SourceStatus, StationDelta, StationFrame, StationState } from './types';
 
@@ -284,18 +285,9 @@ export class QuakeHub {
   }
 
   private corsHeaders(request: Request): Headers {
-    const origin = request.headers.get('Origin');
     // This public, credential-free API must remain usable even when a
     // dashboard deployment has not populated an optional environment value.
-    const allowed = (this.env.ALLOWED_ORIGINS || '*').split(',').map(value => value.trim()).filter(Boolean);
-    const response = new Headers({
-      'Access-Control-Allow-Methods': 'GET, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Last-Event-ID',
-      'Vary': 'Origin'
-    });
-    if (!origin || allowed.includes('*')) response.set('Access-Control-Allow-Origin', '*');
-    else if (allowed.includes(origin)) response.set('Access-Control-Allow-Origin', origin);
-    return response;
+    return buildCorsHeaders(request.headers.get('Origin'), this.env.ALLOWED_ORIGINS);
   }
 
   private json(payload: unknown, status: number, cors: Headers) {

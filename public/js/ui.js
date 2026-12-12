@@ -109,6 +109,17 @@
         setTimeout(() => { if(container.contains(toast)) toast.remove(); }, 5000);
     }
 
+    function getHeadlineIntensityFor(eq) {
+        const estimator = window.KSH_INTENSITY_ESTIMATE;
+        if (!estimator) return null;
+        try {
+            return estimator.getHeadlineIntensity(eq);
+        } catch (error) {
+            console.warn('최대진도 계산 실패:', error);
+            return null;
+        }
+    }
+
     function getDetailIntensity(eq) {
         if (eq.source === 'JMA' && Number.isFinite(Number(eq.rawIntensity))) {
             return `🇯🇵 일본 최대진도 <strong>${getJmaScaleText(Number(eq.rawIntensity))}</strong>`;
@@ -175,8 +186,13 @@
             `;
         }).join('');
 
+        const headline = getHeadlineIntensityFor(eq);
+        const estimateNote = headline && headline.estimated
+            ? `<p class="record-estimate-note">${headline.country} 규모 옆 진도는 기관이 발표한 값이 아니라 규모와 깊이로 계산한 추정치입니다. 진앙 바로 위 지표를 가정한 근사값이라 실제 발표와 다를 수 있습니다.</p>`
+            : '';
         return `
             <div class="record-detail-title">기관별 발표 내역 <span>${reports.length}개 기관</span></div>
+            ${estimateNote}
             <div class="agency-report-list">${reportHtml}</div>
         `;
     }
@@ -298,6 +314,47 @@
     });
     selectedFilterKeys.clear();
     updateFilterControls();
+
+    // 규모·기간 필터: 바뀌면 이미 받은 목록만 다시 그린다.
+    function updateQuakeListFilterControls() {
+        const magnitudeSelect = document.getElementById('filter-min-magnitude');
+        const ageSelect = document.getElementById('filter-max-age');
+        const resetButton = document.getElementById('filter-list-reset');
+        if (!magnitudeSelect || !ageSelect || !resetButton) return;
+        magnitudeSelect.value = String(quakeListFilter.minMagnitude);
+        ageSelect.value = String(quakeListFilter.maxAgeHours);
+        // 저장된 값이 선택지에 없으면 전체로 되돌린다.
+        if (magnitudeSelect.value !== String(quakeListFilter.minMagnitude)) { quakeListFilter.minMagnitude = 0; magnitudeSelect.value = '0'; }
+        if (ageSelect.value !== String(quakeListFilter.maxAgeHours)) { quakeListFilter.maxAgeHours = 0; ageSelect.value = '0'; }
+        resetButton.hidden = !isQuakeListFilterActive();
+    }
+
+    function applyQuakeListFilter() {
+        saveQuakeListFilter();
+        updateQuakeListFilterControls();
+        visibleEarthquakeCount = earthquakePageSize;
+        lastLatestEqId = null;
+        fetchUnifiedData({ force: true });
+    }
+
+    const magnitudeFilterSelect = document.getElementById('filter-min-magnitude');
+    const ageFilterSelect = document.getElementById('filter-max-age');
+    if (magnitudeFilterSelect && ageFilterSelect) {
+        magnitudeFilterSelect.addEventListener('change', () => {
+            quakeListFilter.minMagnitude = Number(magnitudeFilterSelect.value) || 0;
+            applyQuakeListFilter();
+        });
+        ageFilterSelect.addEventListener('change', () => {
+            quakeListFilter.maxAgeHours = Number(ageFilterSelect.value) || 0;
+            applyQuakeListFilter();
+        });
+        document.getElementById('filter-list-reset').addEventListener('click', () => {
+            quakeListFilter.minMagnitude = 0;
+            quakeListFilter.maxAgeHours = 0;
+            applyQuakeListFilter();
+        });
+        updateQuakeListFilterControls();
+    }
     let lastAutoSelectedEarthquakeId = null;
 
     function renderListAndMap(data) {
@@ -312,36 +369,29 @@
         if (data.length === 0) {
             const selectedSources = getSelectedFilterSources();
             const sourceText = selectedSources.length ? `선택 기관(${selectedSources.join(', ')})` : '선택한 기관';
-            listEl.innerHTML = `<div id="no-data"><strong style="color:#fff;">최근 지진 데이터 없음</strong><br><small>${sourceText}의 최근 7일 발표를 수신 중이거나 발표가 없습니다.</small></div>`;
+            const filterText = isQuakeListFilterActive() ? '<br><small>규모·기간 필터에 맞는 지진이 없을 수 있습니다. 필터를 초기화해 보세요.</small>' : '';
+            listEl.innerHTML = `<div id="no-data"><strong style="color:#fff;">최근 지진 데이터 없음</strong><br><small>${sourceText}의 최근 7일 발표를 수신 중이거나 발표가 없습니다.</small>${filterText}</div>`;
             return;
         }
 
         const twoDigits = value => String(value).padStart(2, '0');
         const formatRecordTime = time => `${time.getFullYear()}/${twoDigits(time.getMonth() + 1)}/${twoDigits(time.getDate())} ${twoDigits(time.getHours())}:${twoDigits(time.getMinutes())}`;
-        const getRecordIntensity = eq => {
-            if (eq.source === 'JMA' && Number.isFinite(Number(eq.rawIntensity))) {
-                return { country: '🇯🇵', label: '일본 진도', value: getJmaScaleText(Number(eq.rawIntensity)), className: 'japan' };
-            }
-            if (eq.source === 'KMA' && Number.isFinite(Number(eq.rawIntensity))) {
-                const koreanNumerals = ['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', 'Ⅸ'];
-                const level = Math.max(1, Math.min(koreanNumerals.length, Math.round(Number(eq.rawIntensity))));
-                return { country: '🇰🇷', label: '한국 진도', value: koreanNumerals[level - 1], className: 'korea' };
-            }
-            return null;
-        };
 
         visibleData.forEach(eq => {
             const timeStr = formatRecordTime(eq.time);
             const sourceBadges = eq.sources.map(src => `<div class="eq-source src-${src.toLowerCase()}">${src}</div>`).join('');
             const magDisplay = formatMagnitude(eq.mag, 'N/A');
             const depthDisplay = (eq.depth === "-") ? "-" : `${eq.depth}`;
-            const intensity = getRecordIntensity(eq);
-            const intensityHtml = intensity
-                ? `<span class="record-intensity record-intensity-${intensity.className}" aria-label="${intensity.label} ${intensity.value}"><span>${intensity.country}</span> ${intensity.label} <strong>${intensity.value}</strong></span>`
+            // 한국·대만·일본은 규모 옆에 최대진도를 크게 보여준다(한국·대만은 발표값이 없으면 추정).
+            const headline = getHeadlineIntensityFor(eq);
+            const intensityBoxHtml = headline
+                ? `<div class="record-intensity-box${headline.estimated ? ' estimated' : ''}" style="--int-bg:${headline.color};--int-fg:${headline.textColor}" aria-label="${headline.estimated ? '추정 ' : ''}${headline.agency} 최대진도 ${escapeHtml(headline.text)}" title="${headline.estimated ? '규모·깊이로 계산한 추정 진도입니다' : headline.agency + ' 발표 최대진도'}">
+                    <span>${headline.country} ${headline.estimated ? '추정' : '진도'}</span><strong>${escapeHtml(headline.text)}</strong>
+                </div>`
                 : '';
 
             const item = document.createElement('div');
-            item.className = `eq-item sc-${eq.scaleInfo.class}`;
+            item.className = `eq-item sc-${eq.scaleInfo.class}${headline ? ' has-intensity' : ''}`;
             item.style.setProperty('--record-scale', eq.scaleInfo.color);
             item.dataset.eventKey = eq.eventKey || eq.id;
             item.setAttribute('role', 'button');
@@ -351,12 +401,12 @@
                 <div class="record-magnitude" aria-label="규모 ${magDisplay}">
                     <span>M</span><strong>${magDisplay}</strong>
                 </div>
+                ${intensityBoxHtml}
                 <div class="record-main">
                     <div class="eq-place">${escapeHtml(eq.place)}</div>
                     <div class="record-subline">
                         <time class="eq-time">${timeStr}</time>
                         <span class="eq-sources-wrap">${sourceBadges}</span>
-                        ${intensityHtml}
                     </div>
                 </div>
                 <div class="record-depth" aria-label="깊이 ${depthDisplay} 킬로미터">

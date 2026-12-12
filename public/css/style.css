@@ -260,13 +260,32 @@
         .eq-sources-wrap { display: flex; gap: 3px; flex: 0 0 auto; flex-wrap: wrap; align-items: center; }
         .eq-source { font-size: 0.6rem; line-height: 1; padding: 3px 5px; border-radius: 4px; background: #2a3640; font-weight: 700; }
 
-        .record-intensity {
-            min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 2px 5px; border-radius: 3px;
-            font-size: 0.61rem; line-height: 1.25; font-weight: 700; background: rgba(255,255,255,0.07);
+        /* 규모 칸 옆의 최대진도 칸: 배경은 진도색, 한국·대만은 발표값이 없으면 점선 테두리로 추정임을 표시 */
+        .eq-item.has-intensity { grid-template-columns: 60px 58px minmax(0, 1fr) 58px; }
+        .record-intensity-box {
+            min-height: 66px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: var(--int-bg, #cbd5df); color: var(--int-fg, #0b1220); font-weight: 800; line-height: 1;
+            border-left: 1px solid rgba(5, 9, 12, 0.35); box-sizing: border-box;
         }
-        .record-intensity strong { margin-left: 2px; font-size: 0.75rem; }
-        .record-intensity-japan { color: #ffdd72; }
-        .record-intensity-korea { color: #76e8d1; }
+        .record-intensity-box span { font-size: 0.56rem; margin-bottom: 4px; letter-spacing: 0.02em; opacity: 0.8; white-space: nowrap; }
+        .record-intensity-box strong { font-size: 1.5rem; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+        .record-intensity-box.estimated { box-shadow: inset 0 0 0 2px rgba(5, 9, 12, 0.28); background-image: repeating-linear-gradient(135deg, rgba(255,255,255,0.16) 0 4px, transparent 4px 8px); }
+        .record-estimate-note { margin: 0 0 8px; padding: 7px 9px; border-radius: 5px; background: rgba(255, 221, 114, 0.08); border: 1px solid rgba(255, 221, 114, 0.28); color: #d9c47a; font-size: 0.66rem; line-height: 1.5; }
+
+        /* 규모·시간 필터 */
+        .list-filter { display: flex; align-items: flex-end; gap: 8px; margin: 8px 14px 0; flex-shrink: 0; }
+        .list-filter label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 0.68rem; font-weight: 600; }
+        .list-filter select {
+            width: 100%; padding: 7px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--raised);
+            color: var(--text); font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer;
+        }
+        .list-filter select:hover { border-color: var(--border-strong); }
+        .list-filter button {
+            flex: none; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--accent); background: rgba(168, 220, 240, 0.12);
+            color: var(--accent); font-size: 0.74rem; font-weight: 700; cursor: pointer;
+        }
+        .list-filter button[hidden] { display: none; }
+        .list-filter button:hover { background: rgba(168, 220, 240, 0.2); }
 
         .record-detail { grid-column: 1 / -1; padding: 9px; border-top: 1px solid var(--border); background: rgba(5, 9, 12, 0.4); cursor: default; animation: revealRecordDetail 0.18s ease-out; }
         .record-detail[hidden] { display: none; }
@@ -327,6 +346,8 @@
             text-shadow: 1px 1px 2px rgba(0,0,0,0.9); box-shadow: 0 2px 8px rgba(0,0,0,0.8);
         }
         
+        .badge-intensity { margin-left: 7px; padding: 1px 6px; border-radius: 4px; font-size: 12px; text-shadow: none; border: 1px solid rgba(0,0,0,0.35); }
+
         .intensity-icon { cursor: pointer; transition: transform 0.2s; }
         .intensity-icon:hover { transform: scale(1.5); }
 
@@ -422,3 +443,15 @@
 .jma-ctrl-credit { margin-top: 6px; color: #5f7180; font-size: 0.62rem; line-height: 1.35; }
 .jma-ctrl-credit[hidden] { display: none; }
 
+
+/* 진도 1 이상을 관측 중인 지진계: 숫자가 든 진도색 동그라미(지진 최대진도 마커와 같은 색) */
+.kyo-badge-icon { background: none; border: none; }
+.kyo-badge {
+    position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
+    width: var(--kyo-badge-size, 16px); height: var(--kyo-badge-size, 16px); border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    border: 1.5px solid rgba(255, 255, 255, 0.9); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+    font-size: var(--kyo-badge-font, 8px); font-weight: 800; line-height: 1; letter-spacing: -0.04em;
+    box-sizing: border-box; font-variant-numeric: tabular-nums;
+}
+.kyo-badges-hidden .kyo-badge-icon { display: none; }

@@ -4,10 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>KSH QUAKE</title>
-    <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="icon" type="image/svg+xml" href="public/favicon.svg">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-    <link rel="stylesheet" href="public/css/style.css?v=design-2026-12" />
+    <link rel="stylesheet" href="public/css/style.css?v=headline-intensity-1" />
 </head>
 <body>
 
@@ -64,6 +64,29 @@
                     <button class="filter-btn" data-filter="bmkg">🇮🇩 인도네시아(BMKG)</button>
                     <button class="filter-btn" data-filter="knmi">🇳🇱 네덜란드(KNMI)</button>
                 </div>
+            </div>
+
+            <div class="list-filter" role="group" aria-label="지진 목록 필터">
+                <label>규모
+                    <select id="filter-min-magnitude">
+                        <option value="0">전체</option>
+                        <option value="2">2.0 이상</option>
+                        <option value="3">3.0 이상</option>
+                        <option value="4">4.0 이상</option>
+                        <option value="5">5.0 이상</option>
+                        <option value="6">6.0 이상</option>
+                    </select>
+                </label>
+                <label>발생 시각
+                    <select id="filter-max-age">
+                        <option value="0">전체(최근 7일)</option>
+                        <option value="1">최근 1시간</option>
+                        <option value="6">최근 6시간</option>
+                        <option value="24">최근 24시간</option>
+                        <option value="72">최근 3일</option>
+                    </select>
+                </label>
+                <button type="button" id="filter-list-reset" hidden>초기화</button>
             </div>
 
             <div id="history-list"></div>
@@ -196,25 +219,26 @@
 
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <script>
     // Some networks block one CDN but not the other.  This executes before
     // map.js and loads a second copy only if the primary Leaflet CDN failed.
-    if (!window.L) document.write('<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"><\\/script>');
+    if (!window.L) document.write('<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>');
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
-<script src="public/js/constants.js?v=phivolcs-source-1"></script>
+<script src="public/js/constants.js?v=list-filter-1"></script>
 <script src="public/js/cloudflare-config.js?v=cloudflare-2"></script>
 <script src="public/js/utils.js?v=agency-reports-1"></script>
 <script src="public/js/settings.js?v=alerts-simplified-1"></script>
-<script src="public/js/map.js?v=jma-intensity-1"></script>
-<script src="public/js/jma-intensity.js?v=jma-intensity-2"></script>
-<script src="public/js/ui.js?v=unknown-magnitude-display-1"></script>
-<script src="public/js/api.js?v=phivolcs-source-3"></script>
-<script src="public/js/cloudflare-earthquakes.js?v=phivolcs-source-1"></script>
+<script src="public/js/map.js?v=headline-intensity-1"></script>
+<script src="public/js/jma-intensity.js?v=jma-intensity-3"></script>
+<script src="public/js/intensity-estimate.js?v=intensity-estimate-1"></script>
+<script src="public/js/ui.js?v=list-filter-1"></script>
+<script src="public/js/api.js?v=list-filter-1"></script>
+<script src="public/js/cloudflare-earthquakes.js?v=list-filter-1"></script>
 <script src="public/js/eew.js?v=monitor-tools-2"></script>
-<script src="public/js/kyoshin.js?v=jp-kmoni-active-3"></script>
+<script src="public/js/kyoshin.js?v=station-badge-1"></script>
 <script src="public/js/main.js?v=eew-3s-1"></script>
-<script src="public/js/tw.js?v=quiet-1"></script>
+<script src="public/js/tw.js?v=station-badge-1"></script>
 </body>
 </html>

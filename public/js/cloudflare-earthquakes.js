@@ -128,7 +128,7 @@
         events.sort((left, right) => right.time - left.time);
         events = events.slice(0, 600);
         const selected = getSelectedFilterSources();
-        const filtered = selected.length ? events.filter(matchesSelectedFilters) : events;
+        const filtered = events.filter(matchesSelectedFilters);
         const visible = filtered
             .map(event => {
                 if (!selected.length) return event;
@@ -166,8 +166,7 @@
             ? `<span style="color:#ffbb33;">● Cloudflare 임시 직접 수신 · ${events.length}건</span>`
             : `<span style="color:#00C851;">● Cloudflare 실시간 수신 · ${events.length}건</span>`;
 
-        const shouldShowNewEvent = newEvent
-            && (selected.length === 0 || matchesSelectedFilters(newEvent));
+        const shouldShowNewEvent = newEvent && matchesSelectedFilters(newEvent);
         if (shouldShowNewEvent && shouldNotifyEarthquake(newEvent)) {
             showToast(newEvent);
             if (isSoundEnabled) {

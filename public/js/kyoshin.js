@@ -481,7 +481,10 @@ function handleJapanMessage(event) {
         let message;
         try { message = JSON.parse(text); } catch (error) { return; }
         japanLastMessageAt = Date.now();
-        if (message && message.event === 'kmoni' && message.data && message.data.active !== false) {
+        // `active` means that kmoni has detected notable shaking.  It is false
+        // during ordinary background motion, but `vals` is still a complete
+        // current observation snapshot and must update the markers.
+        if (message && message.event === 'kmoni' && message.data) {
             applyJapanKmoni(message.data);
         }
     };

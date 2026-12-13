@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCencReports, parseCwaReports } from '../src/sources.ts';
+import { normalizeRegionalIntensity, parseCencReports, parseCwaReports } from '../src/sources.ts';
 
 test('CWA reports retain the official maximum intensity and epoch timestamp', () => {
   const reports = parseCwaReports([{
@@ -38,4 +38,14 @@ test('CENC report times are interpreted as China Standard Time', () => {
   assert.equal(reports[0].time, '2026-12-12T21:14:11.000Z');
   assert.equal(reports[0].timeMs, Date.parse('2026-12-12T21:14:11Z'));
   assert.deepEqual([reports[0].lat, reports[0].lng, reports[0].mag, reports[0].depth, reports[0].rawIntensity], [37.17, 117.9, 3, 10, '5']);
+});
+
+test('JMA, CWA and CENC preserve only published regional intensity arrays', () => {
+  assert.deepEqual(normalizeRegionalIntensity({
+    points: [{ addr: '熊本県熊本市', pref: '熊本県', scale: 40 }]
+  }), [{ addr: '熊本県熊本市', pref: '熊本県', scale: 40 }]);
+  assert.equal(normalizeRegionalIntensity({ regions: 'no regional array' }), undefined);
+  assert.deepEqual(normalizeRegionalIntensity({
+    areas: [{ name: '花蓮縣', intensity: 4 }]
+  }), [{ name: '花蓮縣', intensity: 4 }]);
 });

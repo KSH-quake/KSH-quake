@@ -287,7 +287,7 @@
         .eq-source { font-size: 0.6rem; line-height: 1; padding: 3px 5px; border-radius: 4px; background: #2e2e2e; font-weight: 700; }
 
         /* 규모 칸 옆의 최대진도 칸: 배경은 진도색, 한국·대만은 발표값이 없으면 점선 테두리로 추정임을 표시 */
-        .eq-item.has-intensity { grid-template-columns: 60px 58px minmax(0, 1fr) 58px; }
+        .eq-item.has-intensity, .eq-item.has-no-intensity { grid-template-columns: 60px 58px minmax(0, 1fr) 58px; }
         .record-intensity-box {
             min-height: 66px; display: flex; flex-direction: column; align-items: center; justify-content: center;
             background: var(--int-bg, #cbd5df); color: var(--int-fg, #0b1220); font-weight: 800; line-height: 1;
@@ -296,6 +296,8 @@
         .record-intensity-box span { font-size: 0.56rem; margin-bottom: 4px; letter-spacing: 0.02em; opacity: 0.8; white-space: nowrap; }
         .record-intensity-box strong { font-size: 1.5rem; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
         .record-intensity-box.estimated { box-shadow: inset 0 0 0 2px rgba(5, 9, 12, 0.28); background-image: repeating-linear-gradient(135deg, rgba(255,255,255,0.16) 0 4px, transparent 4px 8px); }
+        .record-intensity-box.no-intensity { background: #252b31; color: #aab3bd; border-left: 1px solid rgba(255,255,255,0.08); }
+        .record-intensity-box.no-intensity strong { font-size: 0.66rem; line-height: 1.25; letter-spacing: 0; text-align: center; }
         .record-estimate-note { margin: 0 0 8px; padding: 7px 9px; border-radius: 5px; background: rgba(255, 221, 114, 0.08); border: 1px solid rgba(255, 221, 114, 0.28); color: #d9c47a; font-size: 0.66rem; line-height: 1.5; }
 
         /* 규모·시간 필터 */

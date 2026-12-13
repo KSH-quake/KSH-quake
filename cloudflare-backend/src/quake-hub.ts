@@ -523,6 +523,7 @@ export class QuakeHub {
       && left.mag === right.mag
       && left.depth === right.depth
       && left.rawIntensity === right.rawIntensity
+      && JSON.stringify(left.regionalIntensity ?? null) === JSON.stringify(right.regionalIntensity ?? null)
       && left.place === right.place;
   }
 

@@ -13,6 +13,15 @@
     const sourceState = {};
     let lastRenderedFingerprint = null;
 
+    function normalizeRegionalIntensity(value) {
+        if (Array.isArray(value)) return value.filter(item => item && typeof item === 'object');
+        if (!value || typeof value !== 'object') return null;
+        for (const key of ['regions', 'areas', 'points', 'stations', 'intensityByRegion', 'regionalIntensity']) {
+            if (Array.isArray(value[key])) return value[key].filter(item => item && typeof item === 'object');
+        }
+        return null;
+    }
+
     const SOURCE_REFRESH_INTERVAL_MS = {
         default: 7000
     };
@@ -275,7 +284,8 @@
                     mag: hypo.magnitude === -1 ? null : numberOrZero(hypo.magnitude),
                     depth: Math.abs(numberOrZero(hypo.depth)),
                     rawIntensity: eq.earthquake?.maxScale,
-                    points: eq.points
+                    points: eq.points,
+                    regionalIntensity: Array.isArray(eq.points) ? eq.points : null
                 };
             });
         } catch (e) {
@@ -589,7 +599,8 @@
                 lng: eq.lon,
                 mag: eq.mag,
                 depth: eq.depth,
-                rawIntensity: eq.int
+                rawIntensity: eq.int,
+                regionalIntensity: normalizeRegionalIntensity(eq)
             }));
         } catch (e) {
             console.warn('CWA 수신 실패:', e);
@@ -609,7 +620,8 @@
                 lng: eq.longitude,
                 mag: eq.magnitude,
                 depth: eq.depth,
-                rawIntensity: eq.intensity
+                rawIntensity: eq.intensity,
+                regionalIntensity: normalizeRegionalIntensity(eq)
             }));
         } catch (e) {
             console.warn('CENC 수신 실패:', e);
@@ -790,7 +802,7 @@
 
         const renderFingerprint = displayData
             .slice(0, 20)
-            .map(eq => `${eq.id}:${(eq.sources || []).join(',')}`)
+            .map(eq => `${eq.id}:${(eq.sources || []).join(',')}:${JSON.stringify(eq.reports || []).replace(/</g, '\\u003c')}`)
             .join('|') + `#${quakeListFilterSignature()}#${displayData.length}`;
 
         if (displayData.length > 0) {

@@ -7,7 +7,7 @@
     <link rel="icon" type="image/svg+xml" href="public/favicon.svg">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-    <link rel="stylesheet" href="public/css/style.css?v=headline-intensity-1" />
+    <link rel="stylesheet" href="public/css/style.css?v=sidebar-neutral-cwa-cenc-2" />
 </head>
 <body>
 
@@ -46,6 +46,8 @@
                     <button class="filter-btn active" data-filter="all">최근 지진(전체 기관)</button>
                     <button class="filter-btn" data-filter="korea">🇰🇷 한국(KMA)</button>
                     <button class="filter-btn" data-filter="japan">🇯🇵 일본(JMA)</button>
+                    <button class="filter-btn" data-filter="taiwan">🇹🇼 대만(CWA)</button>
+                    <button class="filter-btn" data-filter="china">🇨🇳 중국(CENC)</button>
                     <button class="filter-btn" data-filter="emsc">🇪🇺 유럽(EMSC)</button>
                     <button class="filter-btn" data-filter="usgs">🇺🇸 미국(USGS)</button>
                     <button class="filter-btn" data-filter="ingv">🇮🇹 이탈리아(INGV)</button>
@@ -110,6 +112,16 @@
                 <h3><span class="eq-source src-kma">KMA</span> 대한민국 기상청</h3>
                 <p>공개 기상청 지진 검색 결과를 브라우저에서 수신합니다. 조회 기간은 한국 시간 기준 최근 14일입니다.</p>
                 <a href="https://www.weather.go.kr/w/earthquake-volcano/search/korea.do" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-cwa">CWA</span> 대만 중앙기상서</h3>
+                <p>CWA가 발표한 유감지진 보고를 ExpTech 공개 API로 수신합니다. 발표된 최대진도도 함께 표시합니다.</p>
+                <a href="https://www.cwa.gov.tw/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-cenc">CENC</span> 중국지진대망센터</h3>
+                <p>CENC의 최신 지진 정보를 Wolfx 공개 API를 통해 수신합니다.</p>
+                <a href="https://www.cea.gov.cn/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
             </div>
             <div class="source-card">
                 <h3><span class="eq-source src-jma">JMA</span> 일본 기상청</h3>
@@ -226,15 +238,15 @@
     if (!window.L) document.write('<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>');
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
-<script src="public/js/constants.js?v=list-filter-1"></script>
+<script src="public/js/constants.js?v=taiwan-china-1"></script>
 <script src="public/js/cloudflare-config.js?v=cloudflare-2"></script>
 <script src="public/js/utils.js?v=agency-reports-1"></script>
 <script src="public/js/settings.js?v=alerts-simplified-1"></script>
 <script src="public/js/map.js?v=headline-intensity-1"></script>
 <script src="public/js/jma-intensity.js?v=jma-intensity-3"></script>
-<script src="public/js/intensity-estimate.js?v=intensity-estimate-1"></script>
-<script src="public/js/ui.js?v=list-filter-1"></script>
-<script src="public/js/api.js?v=list-filter-1"></script>
+<script src="public/js/intensity-estimate.js?v=cwa-official-2"></script>
+<script src="public/js/ui.js?v=taiwan-china-1"></script>
+<script src="public/js/api.js?v=taiwan-china-1"></script>
 <script src="public/js/cloudflare-earthquakes.js?v=list-filter-1"></script>
 <script src="public/js/eew.js?v=monitor-tools-2"></script>
 <script src="public/js/kyoshin.js?v=station-badge-1"></script>

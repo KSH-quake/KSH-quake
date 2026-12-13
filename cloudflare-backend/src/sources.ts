@@ -193,6 +193,53 @@ const fetchJma = async (): Promise<EarthquakeReport[]> => {
   }).filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null);
 };
 
+// CWA's reports are published without a token through ExpTech's public Core
+// API.  The records retain the CWA report ID and its 0–9 maximum-intensity
+// scale, so the UI can distinguish an official Taiwan value from an estimate.
+export const parseCwaReports = (data: unknown): EarthquakeReport[] =>
+  (Array.isArray(data) ? data : []).map((record: any) => makeReport({
+    id: record?.id || record?.identifier ? `CWA_${record.id || record.identifier}` : null,
+    source: 'CWA',
+    time: record?.time,
+    lat: record?.lat ?? record?.epicenterLat,
+    lng: record?.lon ?? record?.epicenterLon,
+    mag: record?.mag ?? record?.magnitudeValue,
+    depth: record?.depth,
+    rawIntensity: record?.int,
+    place: record?.loc || record?.location || 'Taiwan region'
+  })).filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null);
+
+const fetchCwa = async (): Promise<EarthquakeReport[]> =>
+  parseCwaReports(await fetchJson('https://api.core.exptech.dev/api/v2/eq/report?limit=100'));
+
+const chinaStandardTime = (value: unknown) => {
+  const text = String(value ?? '').trim().replace(' ', 'T');
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text) && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(text)
+    ? `${text}+08:00`
+    : text;
+};
+
+// CENC's recent-report feed is exposed by Wolfx in CENC's native fields.
+// It is not an EEW-only endpoint: it retains the 50 latest reviewed/automatic
+// earthquake reports, ordered by publication time.
+export const parseCencReports = (data: unknown): EarthquakeReport[] =>
+  Object.values((data && typeof data === 'object') ? data as Record<string, unknown> : {})
+    .map((record: any) => makeReport({
+      id: record?.EventID ? `CENC_${record.EventID}` : null,
+      source: 'CENC',
+      time: chinaStandardTime(record?.time),
+      lat: record?.latitude,
+      lng: record?.longitude,
+      mag: record?.magnitude,
+      depth: record?.depth,
+      rawIntensity: record?.intensity,
+      place: record?.location || record?.placeName || 'China region'
+    }))
+    .filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null);
+
+const fetchCenc = async (): Promise<EarthquakeReport[]> =>
+  parseCencReports(await fetchJson('https://api.wolfx.jp/cenc_eqlist.json'));
+
 const fetchFdsnText = async (url: string, source: string, placeDefault: string, earthquakeOnly = false): Promise<EarthquakeReport[]> => {
   const body = await fetchText(url, { accept: 'text/plain,*/*', allowEmpty: true });
   return body.split(/\r?\n/).filter(line => line && !line.startsWith('#')).map(line => {
@@ -449,6 +496,8 @@ export const limitEventsAcrossSources = (events: EarthquakeEvent[], limit: numbe
 export const earthquakeSources: EarthquakeSource[] = [
   { code: 'KMA', cadence: 'fast', fetcher: fetchKma },
   { code: 'JMA', cadence: 'fast', fetcher: fetchJma },
+  { code: 'CWA', cadence: 'fast', fetcher: fetchCwa },
+  { code: 'CENC', cadence: 'fast', fetcher: fetchCenc },
   { code: 'EMSC', cadence: 'fast', fetcher: async () => fromGeoJson('EMSC', await fetchJson(`https://www.seismicportal.eu/fdsnws/event/1/query?format=json&start=${fdsnStartDate()}&limit=100&orderby=time`), 'EMSC region', true) },
   { code: 'USGS', cadence: 'fast', fetcher: async () => fromGeoJson('USGS', await fetchJson('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_week.geojson'), 'USGS region') },
   { code: 'INGV', cadence: 'regional', fetcher: async () => fromGeoJson('INGV', await fetchJson(`https://webservices.ingv.it/fdsnws/event/1/query?format=geojson&starttime=${fdsnStartDate()}&limit=100&orderby=time`), '이탈리아 인근') },

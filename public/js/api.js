@@ -577,6 +577,46 @@
         }
     }
 
+    async function fetchCWA() {
+        try {
+            const rows = await fetchJSONAny('https://api.core.exptech.dev/api/v2/eq/report?limit=100');
+            return (Array.isArray(rows) ? rows : []).map(eq => ({
+                id: `CWA_${eq.id || ''}`,
+                source: 'CWA',
+                place: eq.loc || 'Taiwan region',
+                time: parseDateValue(eq.time),
+                lat: eq.lat,
+                lng: eq.lon,
+                mag: eq.mag,
+                depth: eq.depth,
+                rawIntensity: eq.int
+            }));
+        } catch (e) {
+            console.warn('CWA 수신 실패:', e);
+            return [];
+        }
+    }
+
+    async function fetchCENC() {
+        try {
+            const data = await fetchJSONAny('https://api.wolfx.jp/cenc_eqlist.json');
+            return Object.values(data && typeof data === 'object' ? data : {}).map(eq => ({
+                id: `CENC_${eq.EventID || ''}`,
+                source: 'CENC',
+                place: eq.location || eq.placeName || 'China region',
+                time: parseDateValue(`${String(eq.time || '').replace(' ', 'T')}+08:00`),
+                lat: eq.latitude,
+                lng: eq.longitude,
+                mag: eq.magnitude,
+                depth: eq.depth,
+                rawIntensity: eq.intensity
+            }));
+        } catch (e) {
+            console.warn('CENC 수신 실패:', e);
+            return [];
+        }
+    }
+
     async function fetchKNMI() {
         const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
         return fetchFDSNText(`https://rdsa.knmi.nl/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time&nodata=404`, 'KNMI', 'KNMI region', { earthquakeOnly: true });
@@ -601,6 +641,8 @@
         { code: 'BGS', fetcher: fetchBGS },
         { code: 'PHIVOLCS', fetcher: fetchPHIVOLCS },
         { code: 'BMKG', fetcher: fetchBMKG },
+        { code: 'CWA', fetcher: fetchCWA },
+        { code: 'CENC', fetcher: fetchCENC },
         { code: 'KNMI', fetcher: fetchKNMI }
     ];
 

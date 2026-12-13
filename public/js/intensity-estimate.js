@@ -118,6 +118,14 @@
             return Number.isFinite(scale) && scale >= 10 ? japanIntensity(scale) : null;
         }
 
+        const cwaReport = reports.find(report => sourceOf(report) === 'CWA');
+        if (cwaReport) {
+            const scale = Math.round(Number(cwaReport.rawIntensity));
+            if (Number.isFinite(scale) && scale >= 1 && scale < CWA_KEYS.length) {
+                return taiwanIntensity(CWA_KEYS[scale], false);
+            }
+        }
+
         const kmaReport = reports.find(report => sourceOf(report) === 'KMA');
         if (kmaReport) {
             const official = Number(kmaReport.rawIntensity);

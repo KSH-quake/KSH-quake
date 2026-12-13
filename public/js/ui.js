@@ -129,6 +129,14 @@
             const level = Math.max(1, Math.min(numerals.length, Math.round(Number(eq.rawIntensity))));
             return `🇰🇷 한국 최대진도 <strong>${numerals[level - 1]}</strong>`;
         }
+        if (eq.source === 'CWA' && Number.isFinite(Number(eq.rawIntensity))) {
+            const levels = ['0', '1', '2', '3', '4', '5약', '5강', '6약', '6강', '7'];
+            const level = Math.max(0, Math.min(levels.length - 1, Math.round(Number(eq.rawIntensity))));
+            return `🇹🇼 대만 최대진도 <strong>${levels[level]}</strong>`;
+        }
+        if (eq.source === 'CENC' && Number.isFinite(Number(eq.rawIntensity))) {
+            return `🇨🇳 중국 최대진도 <strong>${Math.round(Number(eq.rawIntensity))}</strong>`;
+        }
         return '최대진도 정보 없음';
     }
 

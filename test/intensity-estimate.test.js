@@ -55,3 +55,11 @@ test('최대진도: 대만은 사각형 안의 지진을 추정, 규모 없으�
     assert.strictEqual(est.getHeadlineIntensity({ lat: 24.0, lng: 121.6, mag: null, depth: '-', source: 'USGS', reports: [{ source: 'USGS' }] }), null);
     assert.strictEqual(est.getHeadlineIntensity({ lat: -20, lng: -70, mag: 5, depth: '30', source: 'USGS', reports: [{ source: 'USGS' }] }), null);
 });
+
+test('최대진도: 대만은 CWA 발표값을 추정값보다 우선한다', () => {
+    const official = est.getHeadlineIntensity({
+        lat: 23.47, lng: 121.30, mag: 3.8, depth: '11.8', source: 'CWA',
+        reports: [{ source: 'CWA', rawIntensity: 6 }]
+    });
+    assert.deepEqual([official.country, official.text, official.estimated], ['🇹🇼', '5강', false]);
+});

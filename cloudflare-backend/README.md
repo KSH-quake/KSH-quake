@@ -22,7 +22,7 @@
 | `GET /api/sources` | 이번 Durable Object 실행 중의 소스 상태 |
 | `GET /health` | 동작 점검 |
 
-수집 기관은 기존 화면 코드와 같은 KMA, JMA, EMSC, USGS, INGV, IPGP, USP, GEONET, GFZ, NCEDC, SCEDC, ETHZ, NIEP, NOA, GA, BGS, PHIVOLCS, BMKG, KNMI입니다.
+수집 기관은 KMA, JMA, CWA(ExpTech 공개 API), CENC(Wolfx 공개 API), EMSC, USGS, INGV, IPGP, USP, GEONET, GFZ, NCEDC, SCEDC, ETHZ, NIEP, NOA, GA, BGS, PHIVOLCS, BMKG, KNMI입니다.
 
 ## 배포 순서
 

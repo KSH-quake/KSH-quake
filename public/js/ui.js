@@ -435,7 +435,7 @@
                 </div>`;
 
             const item = document.createElement('div');
-            item.className = `eq-item sc-${eq.scaleInfo.class}${headline ? ' has-intensity' : ''}`;
+            item.className = `eq-item sc-${eq.scaleInfo.class}${headline ? ' has-intensity' : ' has-no-intensity'}`;
             item.style.setProperty('--record-scale', eq.scaleInfo.color);
             item.dataset.eventKey = eq.eventKey || eq.id;
             item.setAttribute('role', 'button');

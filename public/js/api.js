@@ -802,7 +802,7 @@
 
         const renderFingerprint = displayData
             .slice(0, 20)
-            .map(eq => `${eq.id}:${(eq.sources || []).join(',')}`)
+            .map(eq => `${eq.id}:${(eq.sources || []).join(',')}:${JSON.stringify(eq.reports || []).replace(/</g, '\\u003c')}`)
             .join('|') + `#${quakeListFilterSignature()}#${displayData.length}`;
 
         if (displayData.length > 0) {

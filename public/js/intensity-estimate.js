@@ -107,6 +107,8 @@
     }
 
     function chinaIntensity(raw) {
+        const cencText = parseCencIntensity(raw);
+        if (cencText) return cencText;
         const level = Number(raw);
         if (!Number.isFinite(level) || level < 1) return null;
         const rank = Math.max(1, Math.min(12, Math.round(level)));
@@ -117,15 +119,64 @@
         };
     }
 
+    function cwaIntensity(raw) {
+        if (raw === null || raw === undefined || raw === '') return null;
+        const text = String(raw).trim();
+        const key = text === '5-' || text === '5弱' ? '5-' :
+            text === '5+' || text === '5強' ? '5+' :
+            text === '6-' || text === '6弱' ? '6-' :
+            text === '6+' || text === '6強' ? '6+' :
+            (/^[0-9]$/.test(text) && CWA_KEYS[Number(text)] ? CWA_KEYS[Number(text)] : null);
+        if (!key) return null;
+        const level = levelByKey(key);
+        if (!level) return taiwanIntensity(key, false);
+        return {
+            system: 'cwa', country: '🇹🇼', agency: 'CWA', estimated: false,
+            text: CWA_TEXT[key], rank: level.rank, color: level.color, textColor: level.text
+        };
+    }
+
+    function parseCencIntensity(raw) {
+        if (raw === null || raw === undefined || raw === '') return null;
+        const text = String(raw).trim();
+        const normalized = text.toUpperCase().replace(/\s/g, '');
+        let key = null;
+        if (/^(?:Ⅵ|VI|6)[+]$/.test(normalized) || text.includes('6強') || text.includes('6强')) key = '6+';
+        else if (/^(?:Ⅵ|VI|6)[-]$/.test(normalized) || text.includes('6弱') || text.includes('6약')) key = '6-';
+        else if (/^(?:[1-9]|1[0-2])$/.test(normalized)) key = normalized;
+        if (!key) return null;
+        const rank = key === '6+' ? 11 : key === '6-' ? 10 : Number(key);
+        if (!Number.isFinite(rank)) return null;
+        const label = key === '6+' ? '6+' : key === '6-' ? '6-' : String(rank);
+        return {
+            system: 'cenc', country: '🇨🇳', agency: 'CENC', estimated: false,
+            text: label, rank, color: rank >= 10 ? '#ff9100' : rank >= 8 ? '#ffc800' : rank >= 6 ? '#ffff00' : '#7aff93',
+            textColor: rank >= 10 ? '#0b1220' : '#0b1220'
+        };
+    }
+
     function regionalLevels(report) {
         if (!report) return [];
         const values = Array.isArray(report.regionalIntensity)
             ? report.regionalIntensity
             : (Array.isArray(report.points) ? report.points : []);
+        const source = report.source || '';
         return values.map(value => {
             const name = value.name || value.addr || value.area || value.region || value.pref || value.location || '';
             let level = null;
-            if (jma) {
+            if (source === 'CWA') {
+                level = cwaIntensity(value.intensity ?? value.int ?? value.scale ?? value.value);
+            } else if (source === 'CENC') {
+                level = parseCencIntensity(value.intensity ?? value.int ?? value.scale ?? value.value);
+            } else if (source === 'KMA') {
+                const raw = value.intensity ?? value.int ?? value.scale ?? value.value;
+                const rawText = String(raw).trim();
+                const latinToRoman = { I: 'Ⅰ', II: 'Ⅱ', III: 'Ⅲ', IV: 'Ⅳ', V: 'Ⅴ', VI: 'Ⅵ', VII: 'Ⅶ', VIII: 'Ⅷ', IX: 'Ⅸ' };
+                const romanText = latinToRoman[rawText.toUpperCase()] || rawText;
+                const roman = MMI_NUMERALS.indexOf(romanText);
+                const numeric = Number(raw);
+                level = roman >= 0 ? koreaIntensity(roman + 1, false) : (Number.isFinite(numeric) && numeric >= 1 && numeric <= 9 ? koreaIntensity(numeric, false) : null);
+            } else if (jma) {
                 level = jma.parseLevel ? jma.parseLevel(value) : jma.levelFromScale(value.scale ?? value.maxScale);
             }
             if (!level && value.intensity !== undefined) level = jma ? jma.levelFromText(String(value.intensity)) : null;
@@ -167,6 +218,8 @@
             if (Number.isFinite(scale)) {
                 return scale >= 1 && scale < CWA_KEYS.length ? taiwanIntensity(CWA_KEYS[scale], false) : null;
             }
+            const regional = regionalLevels(cwaReport).sort((left, right) => right.level.rank - left.level.rank);
+            if (regional.length) return regional[0].level;
         }
 
         const kmaReport = reports.find(report => sourceOf(report) === 'KMA');

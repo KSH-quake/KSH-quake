@@ -103,3 +103,53 @@ test('진도 없음: CENC 보고에 강도 필드가 없으면 추정값으로 �
         reports: [{ source: 'CENC', rawIntensity: null, regionalIntensity: null }]
     }), null);
 });
+
+test('지역 진도: CWA 8/9와 CENC 6+는 원국가 스케일로 판정한다', () => {
+    const cwa = est.getRegionalIntensity({
+        reports: [{ source: 'CWA', regionalIntensity: [
+            { name: '花蓮縣', intensity: 8 },
+            { name: '台東縣', intensity: 9 }
+        ] }]
+    });
+    assert.deepEqual(cwa.map(item => item.level.text), ['6강', '7']);
+
+    const cenc = est.getRegionalIntensity({
+        reports: [{ source: 'CENC', regionalIntensity: [
+            { name: '山东省', intensity: '6+' }
+        ] }]
+    });
+    assert.equal(cenc.length, 1);
+    assert.equal(cenc[0].level.text, '6+');
+    assert.equal(cenc[0].level.rank, 11);
+});
+
+test('지역 진도: 기존 JMA/KMA 스케일은 그대로 해석한다', () => {
+    const kma = est.getRegionalIntensity({
+        reports: [{ source: 'KMA', regionalIntensity: [
+            { name: '경북', intensity: 'Ⅴ' },
+            { name: '경남', intensity: 6 }
+        ] }]
+    });
+    assert.deepEqual(kma.map(item => item.level.text), ['Ⅴ', 'Ⅵ']);
+});
+
+test('no-intensity 카드 레이아웃은 보고·무보고 두 상태 모두 4칸 행을 사용한다', () => {
+    const fs = require('node:fs');
+    const css = fs.readFileSync(__dirname + '/../public/css/style.css', 'utf8');
+    const ui = fs.readFileSync(__dirname + '/../public/js/ui.js', 'utf8');
+    assert.match(css, /\.eq-item\.has-intensity, \.eq-item\.has-no-intensity \{[^}]*60px 58px minmax\(0, 1fr\) 58px/);
+    assert.match(ui, /headline \? ' has-intensity' : ' has-no-intensity'/);
+});
+
+test('브라우저 병합: 같은 기관 보고가 갱신되면 regionalIntensity를 교체한다', () => {
+    const { mergeEarthquakes } = require('../public/js/utils.js');
+    const time = new Date('2026-12-13T12:00:00+09:00');
+    const merged = mergeEarthquakes([
+        { id: 'JMA_1', source: 'JMA', time, lat: 35, lng: 139, mag: 5, depth: '10', rawIntensity: null,
+          regionalIntensity: [{ addr: '東京', scale: 30 }], place: 'Tokyo' },
+        { id: 'JMA_1', source: 'JMA', time, lat: 35, lng: 139, mag: 5, depth: '10', rawIntensity: null,
+          regionalIntensity: [{ addr: '東京', scale: 50 }], place: 'Tokyo' }
+    ]);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].reports[0].regionalIntensity[0].scale, 50);
+});

@@ -46,6 +46,18 @@ test('the same agency is only added once to a merged event', () => {
   assert.equal(events[0].reports.length, 1);
 });
 
+test('the same report id keeps later regional intensity updates', () => {
+  const initial = report({
+    id: 'jma-1', source: 'JMA', regionalIntensity: [{ addr: '東京', scale: 30 }]
+  });
+  const updated = report({
+    id: 'jma-1', source: 'JMA', regionalIntensity: [{ addr: '東京', scale: 50 }]
+  });
+  const events = mergeReportsLikeBrowser([initial, updated]);
+  assert.equal(events.length, 1);
+  assert.deepEqual(events[0].reports[0].regionalIntensity, [{ addr: '東京', scale: 50 }]);
+});
+
 test('reports without a place or with a bad time are dropped', () => {
   const events = mergeReportsLikeBrowser([
     report({ id: 'a', source: 'USGS', place: '  ' }),

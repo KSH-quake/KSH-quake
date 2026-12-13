@@ -436,19 +436,19 @@ const fetchPhivolcs = async (): Promise<EarthquakeReport[]> => {
 
 export const limitReportsPerSource = (reports: EarthquakeReport[]): EarthquakeReport[] => {
   const counts = new Map<string, number>();
-  const seenIds = new Set<string>();
-  return [...reports]
-    .sort((left, right) => right.timeMs - left.timeMs)
-    .filter(report => {
-      const source = report.source.toUpperCase();
-      const key = `${source}:${report.id}`;
-      if (seenIds.has(key)) return false;
-      const count = counts.get(source) || 0;
-      if (count >= 100) return false;
-      seenIds.add(key);
-      counts.set(source, count + 1);
-      return true;
-    });
+  const latestById = new Map<string, EarthquakeReport>();
+  [...reports].sort((left, right) => right.timeMs - left.timeMs).forEach(report => {
+    const source = report.source.toUpperCase();
+    const key = `${source}:${report.id}`;
+    latestById.set(key, report);
+  });
+  return [...latestById.values()].filter(report => {
+    const source = report.source.toUpperCase();
+    const count = counts.get(source) || 0;
+    if (count >= 100) return false;
+    counts.set(source, count + 1);
+    return true;
+  }).sort((left, right) => right.timeMs - left.timeMs);
 };
 
 // This is intentionally the server-side equivalent of api.js's
@@ -477,7 +477,16 @@ export const mergeReportsLikeBrowser = (reports: EarthquakeReport[]): Earthquake
       if (!existing.sources.includes(report.source)) {
         existing.reports.push(report);
         existing.sources.push(report.source);
+      } else {
+        const reportIndex = existing.reports.findIndex(item => item.id === report.id);
+        if (reportIndex >= 0) existing.reports[reportIndex] = report;
       }
+      existing.reports.sort((left, right) => right.timeMs - left.timeMs);
+      Object.assign(existing, existing.reports[0], {
+        eventKey: existing.eventKey,
+        sources: existing.sources,
+        reports: existing.reports
+      });
       return;
     }
     merged.push({

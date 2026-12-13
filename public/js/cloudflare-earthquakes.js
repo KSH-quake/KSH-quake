@@ -125,7 +125,9 @@
             event.mag,
             event.depth,
             event.place,
-            event.reports.map(report => `${report.id}:${report.time.getTime()}:${report.mag}:${report.depth}`).join(',')
+            event.reports.map(report =>
+                `${report.id}:${report.time.getTime()}:${report.mag}:${report.depth}:${JSON.stringify(report.rawIntensity)}:${JSON.stringify(report.regionalIntensity)}`
+            ).join(',')
         ].join(':'))
         .join('|');
 

@@ -165,6 +165,13 @@
                     if (reportIndex === -1) {
                         mEq.reports.push(toAgencyReport(eq));
                         mEq.sources.push(eq.source);
+                    } else {
+                        const existingTime = mEq.reports[reportIndex].time instanceof Date
+                            ? mEq.reports[reportIndex].time
+                            : parseDateValue(mEq.reports[reportIndex].time);
+                        if (!existingTime || eq.time >= existingTime) {
+                            mEq.reports[reportIndex] = toAgencyReport(eq);
+                        }
                     }
                     if (eq.points && !mEq.points) mEq.points = eq.points;
                     isMerged = true;
@@ -178,4 +185,8 @@
             }
         });
         return merged;
+    }
+
+    if (typeof module !== 'undefined' && module.exports) {
+        module.exports = { mergeEarthquakes, escapeHtml, getUnifiedScale };
     }

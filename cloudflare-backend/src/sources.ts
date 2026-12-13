@@ -36,7 +36,7 @@ const normalizeTime = (value: unknown, assumeUtc = false, assumeJst = false): { 
 
 const makeReport = (value: {
   id: unknown; source: string; time: unknown; assumeUtc?: boolean; assumeJst?: boolean; lat: unknown; lng: unknown;
-  mag?: unknown; depth?: unknown; rawIntensity?: unknown; place?: unknown;
+  mag?: unknown; depth?: unknown; rawIntensity?: unknown; regionalIntensity?: unknown[]; place?: unknown;
 }): EarthquakeReport | null => {
   const when = normalizeTime(value.time, value.assumeUtc, value.assumeJst);
   const lat = numberOrNull(value.lat);
@@ -49,6 +49,7 @@ const makeReport = (value: {
     id: String(value.id), source: value.source, time: when.iso, timeMs: when.ms, lat, lng,
     mag: numberOrNull(value.mag), depth: depth === null ? null : Math.abs(depth),
     rawIntensity: value.rawIntensity ?? null,
+    ...(Array.isArray(value.regionalIntensity) ? { regionalIntensity: value.regionalIntensity } : {}),
     place: String(value.place || '위치 정보 없음').trim(),
     collectedAt: new Date().toISOString()
   };
@@ -151,6 +152,18 @@ const parseKmaIntensity = (value: unknown): number | null => {
   return null;
 };
 
+export const normalizeRegionalIntensity = (value: unknown): unknown[] | undefined => {
+  if (Array.isArray(value)) {
+    return value.filter(item => item && typeof item === 'object');
+  }
+  if (!value || typeof value !== 'object') return undefined;
+  const record = value as Record<string, unknown>;
+  for (const key of ['regions', 'areas', 'points', 'stations', 'intensityByRegion', 'regionalIntensity']) {
+    if (Array.isArray(record[key])) return (record[key] as unknown[]).filter(item => item && typeof item === 'object');
+  }
+  return undefined;
+};
+
 const fetchKma = async (): Promise<EarthquakeReport[]> => {
   const params = new URLSearchParams({
     schOption: '', xls: '0', startTm: koreaDateDaysAgo(14), endTm: koreaDateDaysAgo(0),
@@ -189,7 +202,9 @@ const fetchJma = async (): Promise<EarthquakeReport[]> => {
     const hypocenter = record.earthquake?.hypocenter || {};
     return makeReport({ id: `JMA_${record.id}`, source: 'JMA', time: record.earthquake?.time, assumeJst: true, lat: hypocenter.latitude,
       lng: hypocenter.longitude, mag: hypocenter.magnitude === -1 ? null : hypocenter.magnitude,
-      depth: hypocenter.depth, rawIntensity: record.earthquake?.maxScale, place: hypocenter.name || '일본 인근' });
+      depth: hypocenter.depth, rawIntensity: record.earthquake?.maxScale,
+      regionalIntensity: normalizeRegionalIntensity(record.points),
+      place: hypocenter.name || '일본 인근' });
   }).filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null);
 };
 
@@ -206,6 +221,7 @@ export const parseCwaReports = (data: unknown): EarthquakeReport[] =>
     mag: record?.mag ?? record?.magnitudeValue,
     depth: record?.depth,
     rawIntensity: record?.int,
+    regionalIntensity: normalizeRegionalIntensity(record),
     place: record?.loc || record?.location || 'Taiwan region'
   })).filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null);
 
@@ -233,6 +249,7 @@ export const parseCencReports = (data: unknown): EarthquakeReport[] =>
       mag: record?.magnitude,
       depth: record?.depth,
       rawIntensity: record?.intensity,
+      regionalIntensity: normalizeRegionalIntensity(record),
       place: record?.location || record?.placeName || 'China region'
     }))
     .filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null);

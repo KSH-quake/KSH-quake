@@ -137,7 +137,15 @@
         if (eq.source === 'CENC' && Number.isFinite(Number(eq.rawIntensity))) {
             return `🇨🇳 중국 최대진도 <strong>${Math.round(Number(eq.rawIntensity))}</strong>`;
         }
-        return '최대진도 정보 없음';
+        const regional = window.KSH_INTENSITY_ESTIMATE?.getRegionalIntensity
+            ? window.KSH_INTENSITY_ESTIMATE.getRegionalIntensity({ reports: [eq] })
+            : [];
+        if (regional.length) {
+            const highest = regional.sort((left, right) => right.level.rank - left.level.rank)[0];
+            const country = eq.source === 'JMA' ? '🇯🇵 일본' : eq.source === 'CWA' ? '🇹🇼 대만' : eq.source === 'CENC' ? '🇨🇳 중국' : eq.source === 'KMA' ? '🇰🇷 한국' : '지역';
+            return `${country} 최대진도 <strong>${escapeHtml(highest.level.korean || highest.level.label)}</strong>`;
+        }
+        return '진도 정보 없음';
     }
 
     function openDetailPanel(title, html) {
@@ -422,7 +430,9 @@
                 ? `<div class="record-intensity-box${headline.estimated ? ' estimated' : ''}" style="--int-bg:${headline.color};--int-fg:${headline.textColor}" aria-label="${headline.estimated ? '추정 ' : ''}${headline.agency} 최대진도 ${escapeHtml(headline.text)}" title="${headline.estimated ? '규모·깊이로 계산한 추정 진도입니다' : headline.agency + ' 발표 최대진도'}">
                     <span>${headline.country} ${headline.estimated ? '추정' : '진도'}</span><strong>${escapeHtml(headline.text)}</strong>
                 </div>`
-                : '';
+                : `<div class="record-intensity-box no-intensity" aria-label="진도 정보 없음" title="기관 보고에 진도 정보가 없습니다">
+                    <strong>진도 정보 없음</strong>
+                </div>`;
 
             const item = document.createElement('div');
             item.className = `eq-item sc-${eq.scaleInfo.class}${headline ? ' has-intensity' : ''}`;

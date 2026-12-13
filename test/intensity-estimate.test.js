@@ -77,3 +77,29 @@ test('최대진도: CWA 발표 진도가 0이면 추정값으로 대신하지 �
     });
     assert.strictEqual(guessed.estimated, true);
 });
+
+test('지역 진도: JMA 관측점의 최고 발표 진도를 지역 진도로 보고한다', () => {
+    const regional = est.getRegionalIntensity({
+        reports: [{ source: 'JMA', rawIntensity: null, points: [
+            { addr: '熊本市', pref: '熊本県', scale: 45 },
+            { addr: '大分市', pref: '大分県', scale: 30 }
+        ] }]
+    });
+    assert.equal(regional.length, 2);
+    assert.equal(regional.sort((a, b) => b.level.rank - a.level.rank)[0].level.key, '5-');
+
+    const headline = est.getHeadlineIntensity({
+        lat: 32.8, lng: 130.7, mag: 5.4, depth: '10',
+        reports: [{ source: 'JMA', rawIntensity: null, points: [
+            { addr: '熊本市', pref: '熊本県', scale: 45 }
+        ] }]
+    });
+    assert.deepEqual([headline.text, headline.estimated, headline.country], ['5약', false, '🇯🇵']);
+});
+
+test('진도 없음: CENC 보고에 강도 필드가 없으면 추정값으로 속이지 않는다', () => {
+    assert.strictEqual(est.getHeadlineIntensity({
+        lat: 37.17, lng: 117.90, mag: 3, depth: '10',
+        reports: [{ source: 'CENC', rawIntensity: null, regionalIntensity: null }]
+    }), null);
+});

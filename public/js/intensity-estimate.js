@@ -106,6 +106,40 @@
         };
     }
 
+    function chinaIntensity(raw) {
+        const level = Number(raw);
+        if (!Number.isFinite(level) || level < 1) return null;
+        const rank = Math.max(1, Math.min(12, Math.round(level)));
+        return {
+            system: 'cenc', country: '🇨🇳', agency: 'CENC', estimated: false,
+            text: String(rank), rank, color: rank >= 8 ? '#c80000' : rank >= 6 ? '#ff9100' : '#ffff00',
+            textColor: rank >= 8 ? '#ffffff' : '#0b1220'
+        };
+    }
+
+    function regionalLevels(report) {
+        if (!report) return [];
+        const values = Array.isArray(report.regionalIntensity)
+            ? report.regionalIntensity
+            : (Array.isArray(report.points) ? report.points : []);
+        return values.map(value => {
+            const name = value.name || value.addr || value.area || value.region || value.pref || value.location || '';
+            let level = null;
+            if (jma) {
+                level = jma.parseLevel ? jma.parseLevel(value) : jma.levelFromScale(value.scale ?? value.maxScale);
+            }
+            if (!level && value.intensity !== undefined) level = jma ? jma.levelFromText(String(value.intensity)) : null;
+            return name && level ? { name: String(name), level } : null;
+        }).filter(Boolean);
+    }
+
+    function getRegionalIntensity(eq) {
+        const reports = Array.isArray(eq?.reports) && eq.reports.length ? eq.reports : [eq];
+        const regions = [];
+        reports.forEach(report => regionalLevels(report).forEach(region => regions.push(region)));
+        return regions;
+    }
+
     // 지진 한 건(병합된 항목)의 규모 옆에 보여줄 최대진도. 표시할 수 없으면 null.
     function getHeadlineIntensity(eq) {
         if (!eq) return null;
@@ -115,7 +149,14 @@
         const jmaReport = reports.find(report => sourceOf(report) === 'JMA');
         if (jmaReport) {
             const scale = Number(jmaReport.rawIntensity);
-            return Number.isFinite(scale) && scale >= 10 ? japanIntensity(scale) : null;
+            if (Number.isFinite(scale) && scale >= 10) return japanIntensity(scale);
+            const regional = regionalLevels(jmaReport).sort((left, right) => right.level.rank - left.level.rank);
+            if (regional.length) {
+                const level = regional[0].level;
+                return { system: 'jma', country: '🇯🇵', agency: 'JMA', estimated: false,
+                    text: level.korean, rank: level.rank, color: level.color, textColor: level.text };
+            }
+            return null;
         }
 
         const cwaReport = reports.find(report => sourceOf(report) === 'CWA');
@@ -134,6 +175,17 @@
             if (Number.isFinite(official) && official >= 1) return koreaIntensity(official, false);
         }
 
+        const cencReport = reports.find(report => sourceOf(report) === 'CENC');
+        if (cencReport) {
+            const regional = regionalLevels(cencReport).sort((left, right) => right.level.rank - left.level.rank);
+            const official = chinaIntensity(cencReport.rawIntensity);
+            if (official) return official;
+            if (regional.length) {
+                const level = regional[0].level;
+                return chinaIntensity(level.rank);
+            }
+        }
+
         const region = kmaReport ? 'korea' : regionOf(eq.lat, eq.lng);
         if (!region) return null;
         const pgv = estimatePgv(eq.mag, eq.depth === '-' ? DEFAULT_DEPTH_KM : eq.depth);
@@ -144,7 +196,7 @@
     }
 
     const api = {
-        regionOf, estimatePgv, pgvToMmi, pgvToCwaKey, getHeadlineIntensity,
+        regionOf, estimatePgv, pgvToMmi, pgvToCwaKey, getHeadlineIntensity, getRegionalIntensity,
         SITE_AMPLIFICATION, KOREA_BOX, TAIWAN_BOX
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

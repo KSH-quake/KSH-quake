@@ -146,6 +146,8 @@
             mag: eq.mag,
             depth: eq.depth,
             rawIntensity: eq.rawIntensity,
+            regionalIntensity: Array.isArray(eq.regionalIntensity) ? eq.regionalIntensity : null,
+            points: Array.isArray(eq.points) ? eq.points : null,
             lat: eq.lat,
             lng: eq.lng
         });

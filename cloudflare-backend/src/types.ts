@@ -8,6 +8,7 @@ export type EarthquakeReport = {
   mag: number | null;
   depth: number | null;
   rawIntensity: unknown;
+  regionalIntensity?: unknown[];
   place: string;
   collectedAt: string;
 };

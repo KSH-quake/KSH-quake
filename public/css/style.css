@@ -232,6 +232,23 @@
         .filter-btn.active::after { content: ' ✓'; }
 
         #history-list { flex-grow: 1; overflow-y: auto; padding: 8px 12px 12px; scroll-behavior: smooth; }
+        .latest-earthquake-summary {
+            display: grid; grid-template-columns: 58px minmax(0, 1fr) 62px; align-items: stretch;
+            margin: 8px 12px 0; min-height: 68px; overflow: hidden; border: 1px solid #4f89ff;
+            border-radius: 9px; background: #1b2a42; box-shadow: 0 5px 16px rgba(0, 0, 0, 0.24);
+        }
+        .latest-earthquake-summary[hidden] { display: none; }
+        .latest-summary-magnitude, .latest-summary-depth {
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: rgba(255, 255, 255, 0.07); color: #dcecff; font-variant-numeric: tabular-nums;
+        }
+        .latest-summary-magnitude span, .latest-summary-depth span { color: #9db3cc; font-size: 0.58rem; }
+        .latest-summary-magnitude strong { color: #fff; font-size: 1.55rem; }
+        .latest-summary-depth strong { color: #fff; font-size: 1.05rem; }
+        .latest-summary-depth small { color: #9db3cc; font-size: 0.58rem; }
+        .latest-summary-main { min-width: 0; padding: 8px 10px; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+        .latest-summary-main strong { color: #fff; font-size: 0.86rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .latest-summary-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; color: #b8c8da; font-size: 0.67rem; }
         .load-more-earthquakes {
             width: 100%; margin: 8px 0 4px; padding: 10px 12px;
             border: 1px solid var(--border); border-radius: 8px;

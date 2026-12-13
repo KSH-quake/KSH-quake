@@ -365,7 +365,33 @@
     }
     let lastAutoSelectedEarthquakeId = null;
 
+    function updateLatestEarthquakeSummary(data) {
+        const summary = document.getElementById('latest-earthquake-summary');
+        if (!summary) return;
+        const latest = data[0];
+        if (!latest) {
+            summary.hidden = true;
+            summary.innerHTML = '';
+            return;
+        }
+        const depth = latest.depth === '-' ? '-' : `${latest.depth} km`;
+        const time = `${latest.time.getFullYear()}/${String(latest.time.getMonth() + 1).padStart(2, '0')}/${String(latest.time.getDate()).padStart(2, '0')} ${String(latest.time.getHours()).padStart(2, '0')}:${String(latest.time.getMinutes()).padStart(2, '0')}`;
+        const sources = (latest.sources || [latest.source]).map(source =>
+            `<span class="eq-source src-${String(source).toLowerCase()}">${escapeHtml(source)}</span>`
+        ).join('');
+        summary.hidden = false;
+        summary.innerHTML = `
+            <div class="latest-summary-magnitude"><span>규모</span><strong>M${formatMagnitude(latest.mag, 'N/A')}</strong></div>
+            <div class="latest-summary-main">
+                <strong title="${escapeHtml(latest.place)}">${escapeHtml(latest.place)}</strong>
+                <div class="latest-summary-meta"><time>${time}</time><span>${sources}</span></div>
+            </div>
+            <div class="latest-summary-depth"><span>깊이</span><strong>${depth}</strong></div>
+        `;
+    }
+
     function renderListAndMap(data) {
+        updateLatestEarthquakeSummary(data);
         const listEl = document.getElementById('history-list');
         const listFragment = document.createDocumentFragment();
         const visibleData = data.slice(0, visibleEarthquakeCount);

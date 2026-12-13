@@ -23,7 +23,6 @@
     let hasAutoSelectedInitialEvent = false;
     let directFallbackTimer = null;
     let compatibilityFallbackTimer = null;
-    let recoveryTimer = null;
 
     // Older Worker deployments do not yet know the CWA/CENC sources.  These
     // two public feeds allow CORS, so keep them visible in the browser until
@@ -262,54 +261,15 @@
         }
         window.KSH_DIRECT_EARTHQUAKE_FALLBACK = true;
         browserFetchUnifiedData({ force: true });
-        const status = document.getElementById('conn-status');
-        if (status) status.innerHTML = '<span style="color:#ffbb33;">● Cloudflare 제한/격리 · 기관 직접 수신 중 (20초 갱신)</span>';
         directFallbackTimer = window.setInterval(() => {
             browserFetchUnifiedData({ force: true });
         }, 20_000);
-        startCloudflareRecoveryProbe();
     };
 
     const stopDirectFallback = () => {
         if (directFallbackTimer) window.clearInterval(directFallbackTimer);
         directFallbackTimer = null;
         window.KSH_DIRECT_EARTHQUAKE_FALLBACK = false;
-        if (recoveryTimer) window.clearInterval(recoveryTimer);
-        recoveryTimer = null;
-    };
-
-    const recoverCloudflare = async () => {
-        if (!degraded) return false;
-        try {
-            const response = await fetch(`${base}/api/earthquakes?limit=600`, { cache: 'no-store' });
-            if (!response.ok) return false;
-            const payload = await response.json();
-            if (payload.degraded) return false;
-
-            degraded = false;
-            stopCompatibilityFallback();
-            stopDirectFallback();
-            sourceStatus = payload.sourceStatus || {};
-            mergeEventSnapshots((Array.isArray(payload.events) ? payload.events : []).map(toUiEvent).filter(Boolean));
-            initialized = true;
-            lastSourceRefreshAt = Date.now();
-            const nextFingerprint = fingerprint(events);
-            if (nextFingerprint !== renderedFingerprint) {
-                renderedFingerprint = nextFingerprint;
-                render();
-            }
-            startCompatibilityFallback();
-            openStream(payload.cursor || 0);
-            return true;
-        } catch {
-            return false;
-        }
-    };
-
-    const startCloudflareRecoveryProbe = () => {
-        if (recoveryTimer) return;
-        recoveryTimer = window.setInterval(recoverCloudflare, 60_000);
-        window.setTimeout(recoverCloudflare, 20_000);
     };
 
     const openSseFallback = () => {

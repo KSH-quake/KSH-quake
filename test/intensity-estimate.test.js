@@ -77,3 +77,34 @@ test('최대진도: CWA 발표 진도가 0이면 추정값으로 대신하지 �
     });
     assert.strictEqual(guessed.estimated, true);
 });
+
+test('최대진도: 중국은 CENC 발표 진도(로마 숫자)를 표시한다', () => {
+    const cenc = est.getHeadlineIntensity({
+        lat: 30.0, lng: 103.0, mag: 5.0, depth: '10', source: 'CENC',
+        reports: [{ source: 'CENC', rawIntensity: 5 }]
+    });
+    assert.deepEqual([cenc.country, cenc.agency, cenc.text, cenc.estimated], ['🇨🇳', 'CENC', 'Ⅴ', false]);
+    // 중국 지진센터는 Ⅻ(12)까지 쓴다.
+    const big = est.describeLevel('cenc', 12);
+    assert.strictEqual(big.text, 'Ⅻ');
+    assert.strictEqual(est.describeLevel('cenc', 0), null);
+});
+
+test('최대진도: 여러 기관이 있으면 JMA, CWA, KMA, CENC 순으로 우선한다', () => {
+    const base = { lat: 35, lng: 139, mag: 5, depth: '10', source: 'USGS' };
+    const withJma = est.getHeadlineIntensity({ ...base, reports: [{ source: 'CENC', rawIntensity: 6 }, { source: 'JMA', rawIntensity: 40 }] });
+    assert.strictEqual(withJma.agency, 'JMA');
+    const taiwan = { lat: 23.5, lng: 121.3, mag: 5, depth: '10', source: 'USGS' };
+    const withCwa = est.getHeadlineIntensity({ ...taiwan, reports: [{ source: 'CENC', rawIntensity: 6 }, { source: 'CWA', rawIntensity: 5 }] });
+    assert.strictEqual(withCwa.agency, 'CWA');
+    const korea = { lat: 36, lng: 128, mag: 4, depth: '10', source: 'USGS' };
+    const withKma = est.getHeadlineIntensity({ ...korea, reports: [{ source: 'CENC', rawIntensity: 6 }, { source: 'KMA', rawIntensity: 3 }] });
+    assert.strictEqual(withKma.agency, 'KMA');
+});
+
+test('describeLevel: 기관별 단계 이름', () => {
+    assert.strictEqual(est.describeLevel('kma', 4).text, 'Ⅳ');
+    assert.strictEqual(est.describeLevel('cwa', 6).text, '5강');
+    assert.strictEqual(est.describeLevel('cwa', 0), null);
+    assert.strictEqual(est.describeLevel('nope', 3), null);
+});

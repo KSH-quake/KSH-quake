@@ -1,7 +1,8 @@
 // 지진 목록의 "규모 옆 최대진도"를 정한다.
 //  - 일본(JMA): 기관이 발표한 최대진도를 그대로 쓴다.
 //  - 한국(KMA): 기상청 표에 진도(Ⅰ~Ⅸ)가 있으면 그 값, 없으면 규모·깊이로 추정한다.
-//  - 대만: 진도를 발표하는 출처가 목록에 없으므로 규모·깊이로 추정한다(CWA 0~7 눈금, 5약/5강/6약/6강 포함).
+//  - 대만: CWA가 발표한 최대진도(0~7 눈금, 5약/5강/6약/6강 포함)가 있으면 그 값, 없으면 규모·깊이로 추정한다.
+//  - 중국(CENC): 발표한 최대진도(烈度 Ⅰ~Ⅻ). 발표값이 없으면 표시하지 않는다.
 //
 // 추정 방법(진앙 바로 위, 가장 센 곳을 가정한 근사치이며 실제 발표값과 다를 수 있다)
 //  1) 최대지반속도(PGV): Si & Midorikawa(1999/2000) 거리감쇠식(기반암, 지진 유형 보정 없음)
@@ -25,9 +26,12 @@
     const CWA_KEYS = ['0', '1', '2', '3', '4', '5-', '5+', '6-', '6+', '7'];
     const CWA_TEXT = { '0': '0', '1': '1', '2': '2', '3': '3', '4': '4', '5-': '5약', '5+': '5강', '6-': '6약', '6+': '6강', '7': '7' };
 
-    const MMI_NUMERALS = ['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', 'Ⅸ'];
-    const MMI_COLORS = ['#e6edf3', '#bfccff', '#a0e6ff', '#7aff93', '#ffff00', '#ffc800', '#ff9100', '#ff3b30', '#c80000'];
-    const MMI_TEXT_COLORS = ['#0b1220', '#0b1220', '#0b1220', '#0b1220', '#0b1220', '#0b1220', '#0b1220', '#ffffff', '#ffffff'];
+    // 로마 숫자 진도(한국 기상청 Ⅰ~Ⅸ, 중국 지진대망센터 烈度 Ⅰ~Ⅻ)
+    const MMI_NUMERALS = ['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', 'Ⅸ', 'Ⅹ', 'Ⅺ', 'Ⅻ'];
+    const MMI_COLORS = ['#e6edf3', '#bfccff', '#a0e6ff', '#7aff93', '#ffff00', '#ffc800', '#ff9100', '#ff3b30', '#c80000', '#8b0000', '#5c0a3a', '#3a0a5c'];
+    const MMI_TEXT_COLORS = ['#0b1220', '#0b1220', '#0b1220', '#0b1220', '#0b1220', '#0b1220', '#0b1220', '#ffffff', '#ffffff', '#ffffff', '#ffffff', '#ffffff'];
+    const KOREA_MAX_LEVEL = 9;
+    const CHINA_MAX_LEVEL = 12;
 
     // 지역 판정용 사각형(남위·북위, 서경·동경). 일본은 JMA 발표값이 있으므로 따로 판정하지 않는다.
     const KOREA_BOX = { south: 33.0, north: 38.7, west: 124.5, east: 130.5 };
@@ -88,13 +92,31 @@
         };
     }
 
+    function romanLevel(level, maxLevel) {
+        const index = Math.max(1, Math.min(maxLevel, Math.round(level))) - 1;
+        return { text: MMI_NUMERALS[index], rank: index + 1, color: MMI_COLORS[index], textColor: MMI_TEXT_COLORS[index] };
+    }
+
     function koreaIntensity(mmiLevel, estimated) {
-        const index = Math.max(1, Math.min(MMI_NUMERALS.length, Math.round(mmiLevel))) - 1;
-        return {
-            system: 'kma', country: '🇰🇷', agency: 'KMA', estimated,
-            text: MMI_NUMERALS[index], rank: index + 1,
-            color: MMI_COLORS[index], textColor: MMI_TEXT_COLORS[index]
-        };
+        return { system: 'kma', country: '🇰🇷', agency: 'KMA', estimated, ...romanLevel(mmiLevel, KOREA_MAX_LEVEL) };
+    }
+
+    function chinaIntensity(level) {
+        return { system: 'cenc', country: '🇨🇳', agency: 'CENC', estimated: false, ...romanLevel(level, CHINA_MAX_LEVEL) };
+    }
+
+    // 지역별 진도 목록 등에서 같은 색·표기를 쓰도록 단계 하나를 설명한다. 없으면 null.
+    function describeLevel(system, value) {
+        const level = Number(value);
+        if (!Number.isFinite(level)) return null;
+        if (system === 'kma') return level >= 1 ? koreaIntensity(level, false) : null;
+        if (system === 'cenc') return level >= 1 ? chinaIntensity(level) : null;
+        if (system === 'cwa') {
+            const key = CWA_KEYS[Math.round(level)];
+            return key && Math.round(level) >= 1 ? taiwanIntensity(key, false) : null;
+        }
+        if (system === 'jma') return japanIntensity(level);
+        return null;
     }
 
     function japanIntensity(scale) {
@@ -134,6 +156,14 @@
             if (Number.isFinite(official) && official >= 1) return koreaIntensity(official, false);
         }
 
+        // 중국 지진대망센터(CENC)가 발표한 최대진도(烈度). 발표값이 있으면 추정하지 않는다.
+        const cencReport = reports.find(report => sourceOf(report) === 'CENC');
+        if (cencReport) {
+            const raw = cencReport.rawIntensity;
+            const official = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
+            if (Number.isFinite(official) && official >= 1) return chinaIntensity(official);
+        }
+
         const region = kmaReport ? 'korea' : regionOf(eq.lat, eq.lng);
         if (!region) return null;
         const pgv = estimatePgv(eq.mag, eq.depth === '-' ? DEFAULT_DEPTH_KM : eq.depth);
@@ -144,7 +174,7 @@
     }
 
     const api = {
-        regionOf, estimatePgv, pgvToMmi, pgvToCwaKey, getHeadlineIntensity,
+        regionOf, estimatePgv, pgvToMmi, pgvToCwaKey, getHeadlineIntensity, describeLevel,
         SITE_AMPLIFICATION, KOREA_BOX, TAIWAN_BOX
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

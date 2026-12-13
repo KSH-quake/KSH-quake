@@ -1,0 +1,37 @@
+// How long each source's earthquakes are kept. The browser's direct-receive
+// mode (api.js getSourceHistoryDays) and mergeReportsLikeBrowser use the same
+// windows, so Cloudflare mode and direct mode show the same list.
+const DAY_MS = 24 * 60 * 60 * 1_000;
+
+export const HISTORY_DAYS_DEFAULT = 7;
+export const HISTORY_DAYS_BY_SOURCE: Record<string, number> = { KMA: 14, BGS: 30, NIEP: 30 };
+
+export const historyDaysFor = (source: string): number =>
+  HISTORY_DAYS_BY_SOURCE[source.toUpperCase()] ?? HISTORY_DAYS_DEFAULT;
+
+// A merged event is kept for as long as the most generous window among the
+// agencies that reported it, so a KMA report merged with a USGS one is not
+// dropped at seven days while the KMA window is still open.
+export const eventHistoryDays = (sources: string[]): number =>
+  sources.reduce((days, source) => Math.max(days, historyDaysFor(source)), 0) || HISTORY_DAYS_DEFAULT;
+
+const sourcesWithDays = (days: number) =>
+  Object.entries(HISTORY_DAYS_BY_SOURCE).filter(([, value]) => value >= days).map(([source]) => source);
+
+// SQL (and its bindings) that deletes events older than their window. Windows
+// are applied from the longest to the shortest; each statement spares events
+// reported by an agency whose window is still open.
+export const buildPruneStatements = (now: number): Array<{ sql: string; bindings: Array<string | number> }> => {
+  const windows = [...new Set([HISTORY_DAYS_DEFAULT, ...Object.values(HISTORY_DAYS_BY_SOURCE)])].sort((a, b) => b - a);
+  return windows.map((days, index) => {
+    const longer = windows.slice(0, index);
+    const protectedSources = longer.length ? sourcesWithDays(Math.min(...longer)) : [];
+    const guard = protectedSources.length
+      ? ` AND NOT EXISTS (SELECT 1 FROM json_each(event_groups.event_json, '$.sources') WHERE value IN (${protectedSources.map(() => '?').join(',')}))`
+      : '';
+    return {
+      sql: `DELETE FROM event_groups WHERE time_ms < ?${guard}`,
+      bindings: [now - days * DAY_MS, ...protectedSources]
+    };
+  });
+};

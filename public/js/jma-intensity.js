@@ -130,7 +130,8 @@
 
     // 상세(KR_EQK)나 P2P points 목록에서 진도가 있는 관측 항목만 골라낸다.
     function collectEntries(detail, eq) {
-        const raw = (Array.isArray(detail?.points) && detail.points.length ? detail.points : eq?.points) || [];
+        // Cloudflare 모드와 직접수신 모드가 같은 결과를 내도록 P2P 이벤트의 points(직접수신에만 있음)는 쓰지 않는다.
+        const raw = (Array.isArray(detail?.points) ? detail.points : []) || [];
         return raw.filter(point => point && point.isArea !== true).map(point => {
             const lat = point.lat ?? point.latitude;
             const lng = point.lon ?? point.lng ?? point.longitude;
@@ -611,6 +612,30 @@
         control = new Control().addTo(getMapInstance());
         getMapInstance().on('zoomend', applyMarkerSize);
     }
+
+    // 카드 상세의 "지역별 관측진도"용: 세분구역별 최대진도 목록(세분구역 자료가 없으면 도도부현별).
+    // 반환: { items: [{ name, level }], error }
+    api.loadAreaSummary = async function loadAreaSummary(eq) {
+        let detail = null;
+        let error = null;
+        try {
+            detail = matchDetail(eq, await loadDetailItems());
+        } catch (caught) {
+            error = caught;
+        }
+        const entries = collectEntries(detail, eq);
+        if (!entries.length) return { items: [], error };
+        let areaData = null;
+        try { areaData = await loadAreaData(); } catch (caught) { /* 도도부현으로 대체 */ }
+        if (areaData) {
+            const { result } = computeAreaMax(entries, areaData.stations, areaData.locate);
+            if (result.size) return { items: [...result].map(([name, level]) => ({ name, level })), error };
+        }
+        let geo = null;
+        try { geo = await loadPrefectureGeo(); } catch (caught) { /* 이름으로만 판정 */ }
+        const prefectureMax = computePrefectureMax(entries, detail, geo ? geo.locate : null);
+        return { items: [...prefectureMax].map(([index, level]) => ({ name: PREFECTURES[index][1], level })), error };
+    };
 
     // map.js의 drawActiveData에서 지진을 선택할 때마다 호출한다.
     window.showJmaIntensity = async function showJmaIntensity(eq) {

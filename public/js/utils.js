@@ -131,6 +131,27 @@
         return "0";
     }
 
+    // 목록이 한도를 넘으면 기관마다 같은 몫을 먼저 채우고 남는 자리를 최신순으로 채운다.
+    // Worker의 limitEventsAcrossSources와 같은 규칙이라 두 수신 모드의 목록이 같다.
+    function limitEventsFairly(sourceEvents, limit = 600) {
+        const keyOf = event => event.eventKey || event.id;
+        const ordered = [...sourceEvents].sort((left, right) => right.time - left.time);
+        const sources = [...new Set(ordered.flatMap(event => event.sources.map(source => source.toUpperCase())))];
+        if (sources.length === 0) return ordered.slice(0, limit);
+
+        const quota = Math.max(1, Math.floor(limit / sources.length));
+        const selected = new Map();
+        sources.forEach(source => {
+            ordered.filter(event => event.sources.some(value => value.toUpperCase() === source))
+                .slice(0, quota)
+                .forEach(event => selected.set(keyOf(event), event));
+        });
+        ordered.forEach(event => {
+            if (selected.size < limit) selected.set(keyOf(event), event);
+        });
+        return [...selected.values()].sort((left, right) => right.time - left.time).slice(0, limit);
+    }
+
     function mergeEarthquakes(data) {
         const merged = [];
         const TIME_THRESHOLD = 3 * 60 * 1000;
@@ -164,7 +185,6 @@
                         mEq.reports.push(toAgencyReport(eq));
                         mEq.sources.push(eq.source);
                     }
-                    if (eq.points && !mEq.points) mEq.points = eq.points;
                     isMerged = true;
                     break;
                 }

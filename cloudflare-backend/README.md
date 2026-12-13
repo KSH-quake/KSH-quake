@@ -81,6 +81,19 @@
 
 일본 지진을 선택했을 때 지도에 관측점별 진도를 그리려면 KR_EQK API(`https://api.earthquake.kr/jp/quake?code=551&limit=60`)의 관측점 좌표가 필요합니다. 이 Worker 경로가 그 응답을 그대로 전달하고 60초간 엣지 캐시에 둡니다. 저장소(Durable Object)를 쓰지 않아서 저장소 한도와 무관하게 동작합니다.
 
+### 지역별 진도 중계 (`/api/kma/intensity`, `/api/cwa/report`)
+
+지진 카드를 펼치면 보이는 "지역별 최대진도"에 쓰입니다. 두 경로 모두 저장소(Durable Object)를 거치지 않는 무상태 중계이고 결과를 5분간 캐시합니다.
+
+- `GET /api/kma/intensity?t=<발생시각 KST 14자리>`: 기상청 진도 상세 페이지를 대신 받아 줍니다. 기상청이 클라우드 IP를 막기 때문에 브라우저 직접 수신과 같은 프록시 경로로 가져옵니다.
+- `GET /api/cwa/report?id=<보고서 ID>`: ExpTech 지진 보고서 상세(`list`: 현·시별 진도)를 중계합니다.
+
+두 경로가 응답하지 않으면 브라우저가 같은 주소로 직접 받습니다. 일본(JMA)은 기존 `/api/jp/quake`, 중국(CENC)은 최대진도만 발표하므로 지역 목록이 없습니다.
+
+### 이력 보관 기간
+
+지진 이력은 기관별로 보관 기간이 다릅니다: KMA 14일, BGS·NIEP 30일, 그 외 7일. 브라우저 직접 수신과 같은 값이며 `test/parity.test.ts`가 두 방식의 갱신 주기·기관별 상한(100건)·병합·정렬 결과가 같은지 확인합니다.
+
 ### 자동 배포 (GitHub Actions)
 
 `main`에 `cloudflare-backend/` 변경이 올라가면 `.github/workflows/deploy-worker.yml`이 타입 검사와 테스트를 거쳐 `wrangler deploy`를 실행합니다. 처음 한 번만 아래를 설정하세요.

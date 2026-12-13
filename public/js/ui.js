@@ -134,8 +134,9 @@
             const level = Math.max(0, Math.min(levels.length - 1, Math.round(Number(eq.rawIntensity))));
             return `🇹🇼 대만 최대진도 <strong>${levels[level]}</strong>`;
         }
-        if (eq.source === 'CENC' && Number.isFinite(Number(eq.rawIntensity))) {
-            return `🇨🇳 중국 최대진도 <strong>${Math.round(Number(eq.rawIntensity))}</strong>`;
+        if (eq.source === 'CENC' && eq.rawIntensity !== null && eq.rawIntensity !== undefined && eq.rawIntensity !== '' && Number(eq.rawIntensity) >= 1) {
+            const described = window.KSH_INTENSITY_ESTIMATE ? window.KSH_INTENSITY_ESTIMATE.describeLevel('cenc', Number(eq.rawIntensity)) : null;
+            return `🇨🇳 중국 최대진도 <strong>${escapeHtml(described ? described.text : Math.round(Number(eq.rawIntensity)))}</strong>`;
         }
         return '최대진도 정보 없음';
     }
@@ -199,10 +200,80 @@
             ? `<p class="record-estimate-note">${headline.country} 규모 옆 진도는 기관이 발표한 값이 아니라 규모와 깊이로 계산한 추정치입니다. 진앙 바로 위 지표를 가정한 근사값이라 실제 발표와 다를 수 있습니다.</p>`
             : '';
         return `
+            ${buildIntensitySummaryHtml(eq, headline)}
+            ${buildRegionalPlaceholderHtml(eq)}
             <div class="record-detail-title">기관별 발표 내역 <span>${reports.length}개 기관</span></div>
             ${estimateNote}
             <div class="agency-report-list">${reportHtml}</div>
         `;
+    }
+
+    // 상세 맨 위: 큰 최대진도 상자 + 위치·규모·깊이. 진도를 알 수 없으면 "진도정보 없음".
+    function buildIntensitySummaryHtml(eq, headline) {
+        const magnitude = formatMagnitude(eq.mag, 'N/A');
+        const depth = Number.isFinite(Number(eq.depth)) && eq.depth !== '-' ? `${eq.depth}km` : '-';
+        const box = headline
+            ? `<div class="int-box${headline.estimated ? ' estimated' : ''}" style="--int-bg:${headline.color};--int-fg:${headline.textColor}">
+                    <span>${headline.estimated ? '추정진도' : '최대진도'}</span><strong>${escapeHtml(headline.text)}</strong>
+               </div>`
+            : `<div class="int-box none"><span>최대진도</span><strong>진도정보<br>없음</strong></div>`;
+        const caption = headline
+            ? `${headline.country} ${escapeHtml(headline.agency)} ${headline.estimated ? '규모·깊이로 계산한 추정값' : '발표'}`
+            : '이 지진은 진도를 발표한 기관이 없습니다';
+        return `
+            <div class="intensity-summary">
+                ${box}
+                <div class="int-meta">
+                    <div class="int-place">${escapeHtml(eq.place)}</div>
+                    <div class="int-sub">규모 M${escapeHtml(magnitude)} · 깊이 ${escapeHtml(depth)}</div>
+                    <div class="int-caption">${caption}</div>
+                </div>
+            </div>
+        `;
+    }
+
+    // 지역별 최대진도는 지진을 펼칠 때 받아서 채운다(fillRegionalIntensity). 진도를 발표하는 기관이 없으면 칸을 만들지 않는다.
+    function buildRegionalPlaceholderHtml(eq) {
+        const sources = Array.isArray(eq.sources) ? eq.sources : [eq.source];
+        if (!sources.some(source => ['JMA', 'KMA', 'CWA', 'CENC'].includes(source))) return '';
+        return `<section class="regional" data-state="idle">
+                <div class="regional-title">지역별 최대진도</div>
+                <div class="regional-body"><p class="regional-note">불러오는 중…</p></div>
+            </section>`;
+    }
+
+    function renderRegionalResult(section, result) {
+        const title = section.querySelector('.regional-title');
+        const body = section.querySelector('.regional-body');
+        if (!result) { section.remove(); return; }
+        if (title) title.textContent = result.title;
+        if (result.empty) {
+            section.dataset.state = 'empty';
+            body.innerHTML = `<p class="regional-note">${escapeHtml(result.empty)}</p>`;
+            return;
+        }
+        section.dataset.state = 'ready';
+        body.innerHTML = result.groups.map(group => `
+            <div class="regional-group">
+                <div class="regional-group-head">
+                    <i class="regional-swatch" style="background:${escapeHtml(group.color)};color:${escapeHtml(group.textColor)}">${escapeHtml(group.text)}</i>
+                    <span>진도 ${escapeHtml(group.text)} 지역</span><small>${group.areas.length}곳</small>
+                </div>
+                <ul class="regional-areas">${group.areas.map(area => `<li>${escapeHtml(area)}</li>`).join('')}</ul>
+            </div>`).join('');
+    }
+
+    function fillRegionalIntensity(eq, itemElement) {
+        const section = itemElement && itemElement.querySelector('.regional');
+        const loader = window.KSH_REGIONAL_INTENSITY && window.KSH_REGIONAL_INTENSITY.load;
+        if (!section || !loader || section.dataset.state === 'ready') return;
+        section.dataset.state = 'loading';
+        loader(eq).then(result => {
+            if (section.isConnected) renderRegionalResult(section, result);
+        }).catch(error => {
+            console.warn('지역별 진도 표시 실패:', error);
+            if (section.isConnected) renderRegionalResult(section, { title: '지역별 최대진도', empty: '지역별 진도를 불러오지 못했습니다.' });
+        });
     }
 
     function setEarthquakeCardExpanded(itemElement, expanded) {

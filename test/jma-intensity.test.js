@@ -72,10 +72,13 @@ test('collectEntries skips area rows and rows without intensity, and keeps coord
   assert.equal(entries[1].lat, null);
 });
 
-test('falls back to the P2P points of the event when there is no detail', () => {
+test('the P2P points on an event are ignored so Cloudflare and direct mode agree', () => {
+  // 직접수신에서만 붙던 points를 쓰면 같은 지진이 모드에 따라 다르게 보인다.
   const entries = jma.collectEntries(null, { points: [{ addr: 'X', pref: '東京都', scale: 30 }] });
-  assert.equal(entries.length, 1);
-  assert.equal(entries[0].level.key, '3');
+  assert.equal(entries.length, 0);
+  const fromDetail = jma.collectEntries({ points: [{ addr: 'X', pref: '東京都', scale: 30 }] }, { points: [] });
+  assert.equal(fromDetail.length, 1);
+  assert.equal(fromDetail[0].level.key, '3');
 });
 
 const T = Date.parse('2026-12-11T10:00:00Z');

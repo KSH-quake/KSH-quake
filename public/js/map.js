@@ -98,6 +98,7 @@
                     itemElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 }
                 if (!shouldExpand) return;
+                if (typeof fillRegionalIntensity === 'function') fillRegionalIntensity(eq, itemElement);
             }
             closeInfoPanel();
         

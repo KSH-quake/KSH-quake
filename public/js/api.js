@@ -13,9 +13,22 @@
     const sourceState = {};
     let lastRenderedFingerprint = null;
 
+    // 갱신 주기는 Cloudflare Worker(quake-hub.ts)와 같게 맞춘다: 빠른 기관 30초(JMA 15초), 나머지 5분.
+    // 직접수신이라고 더 자주/드물게 갱신하면 같은 지진이 모드에 따라 다른 시각에 나타난다.
+    // 기관 목록·주기는 test/parity.test.js가 sources.ts와 비교한다.
+    const FAST_REFRESH_INTERVAL_MS = 30 * 1000;
+    const REGIONAL_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
     const SOURCE_REFRESH_INTERVAL_MS = {
-        default: 7000
+        default: REGIONAL_REFRESH_INTERVAL_MS,
+        KMA: FAST_REFRESH_INTERVAL_MS,
+        JMA: 15 * 1000,
+        CWA: FAST_REFRESH_INTERVAL_MS,
+        CENC: FAST_REFRESH_INTERVAL_MS,
+        EMSC: FAST_REFRESH_INTERVAL_MS,
+        USGS: FAST_REFRESH_INTERVAL_MS
     };
+    // 기관별로 보관하는 최대 건수(Worker의 limitReportsPerSource와 같다).
+    const SOURCE_REPORT_LIMIT = 100;
 
     function getSourceHistoryDays(sourceCode) {
         if (sourceCode === 'KMA') return KMA_HISTORY_DAYS;
@@ -81,6 +94,9 @@
 
         throw lastError || new Error('7초 안에 응답하지 않았습니다.');
     }
+
+    // 지역별 진도(regional-intensity.js)처럼 다른 스크립트도 같은 프록시 경로를 쓰도록 내보낸다.
+    window.KSH_fetchTextAny = fetchTextAny;
 
     async function fetchJSONAny(url, options = {}) {
         const text = await fetchTextAny(url, {
@@ -274,8 +290,7 @@
                     lng: parseFloat(hypo.longitude),
                     mag: hypo.magnitude === -1 ? null : numberOrZero(hypo.magnitude),
                     depth: Math.abs(numberOrZero(hypo.depth)),
-                    rawIntensity: eq.earthquake?.maxScale,
-                    points: eq.points
+                    rawIntensity: eq.earthquake?.maxScale
                 };
             });
         } catch (e) {
@@ -675,7 +690,7 @@
                         const rightTime = right.time instanceof Date ? right.time.getTime() : parseDateValue(right.time).getTime();
                         return rightTime - leftTime;
                     })
-                    .slice(0, 200);
+                    .slice(0, SOURCE_REPORT_LIMIT);
             }
             return {
                 code: sourceConfig.code,
@@ -785,8 +800,8 @@
             lastGlobalLatestEqId = globalLatestId;
         }
 
-        let displayData = mergedData.filter(matchesSelectedFilters);
-        displayData = displayData.slice(0, UNIFIED_EARTHQUAKE_LIMIT);
+        // Worker가 보내는 목록과 같은 규칙(기관별 균등 배분 후 최대 600건)으로 줄인 다음 선택한 기관으로 거른다.
+        const displayData = limitEventsFairly(mergedData, UNIFIED_EARTHQUAKE_LIMIT).filter(matchesSelectedFilters);
 
         const renderFingerprint = displayData
             .slice(0, 20)

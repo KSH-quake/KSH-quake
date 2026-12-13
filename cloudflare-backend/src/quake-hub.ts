@@ -1,4 +1,5 @@
 import { buildCorsHeaders } from './http';
+import { buildPruneStatements } from './retention.ts';
 import { earthquakeSources, limitEventsAcrossSources, limitReportsPerSource, mergeReportsLikeBrowser } from './sources';
 import type { EarthquakeEvent, EarthquakeReport, Env, SourceStatus, StationDelta, StationFrame, StationState } from './types';
 
@@ -640,11 +641,16 @@ export class QuakeHub {
   }
 
   private prune(now: number) {
-    const cutoff = now - EARTHQUAKE_RETENTION_MS;
-    this.exec('DELETE FROM report_map WHERE event_key IN (SELECT event_key FROM event_groups WHERE time_ms < ?)', cutoff);
-    const deletion = this.ctx.storage.sql.exec('DELETE FROM event_groups WHERE time_ms < ?', cutoff);
-    deletion.toArray(); // finish the statement so rowsWritten is final
-    if (deletion.rowsWritten > 0) this.dataVersion += 1;
-    this.exec('DELETE FROM announcements WHERE created_at < ?', cutoff);
+    // Each agency keeps its own history window (see retention.ts), matching the
+    // browser's direct-receive mode.
+    let removed = 0;
+    buildPruneStatements(now).forEach(statement => {
+      const deletion = this.ctx.storage.sql.exec(statement.sql, ...statement.bindings);
+      deletion.toArray(); // finish the statement so rowsWritten is final
+      removed += deletion.rowsWritten;
+    });
+    if (removed > 0) this.dataVersion += 1;
+    this.exec('DELETE FROM report_map WHERE event_key NOT IN (SELECT event_key FROM event_groups)');
+    this.exec('DELETE FROM announcements WHERE created_at < ?', now - EARTHQUAKE_RETENTION_MS);
   }
 }

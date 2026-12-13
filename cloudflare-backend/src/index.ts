@@ -1,6 +1,7 @@
 import { QuakeHub } from './quake-hub';
 import { earthquakeSources, limitEventsAcrossSources, limitReportsPerSource, mergeReportsLikeBrowser } from './sources';
 import { buildCorsHeaders, RateLimiter } from './http';
+import { cwaReportResponse, kmaIntensityResponse } from './relay';
 import type { Env } from './types';
 
 export { QuakeHub };
@@ -157,6 +158,8 @@ export default {
     }
     // Stateless route: no Durable Object involved, so it also works while storage is unavailable.
     if (url.pathname === '/api/jp/quake' && request.method === 'GET') return jpQuakeResponse(request, env, ctx);
+    if (url.pathname === '/api/kma/intensity' && request.method === 'GET') return kmaIntensityResponse(request, ctx, cors);
+    if (url.pathname === '/api/cwa/report' && request.method === 'GET') return cwaReportResponse(request, ctx, cors);
     const id = env.QUAKE_HUB.idFromName('global-ksh-quake-hub');
     try {
       const response = await env.QUAKE_HUB.get(id).fetch(request);

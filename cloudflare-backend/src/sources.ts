@@ -1,3 +1,4 @@
+import { historyDaysFor } from './retention.ts';
 import type { EarthquakeEvent, EarthquakeReport } from './types';
 
 // Match the original browser collector: a source that cannot answer inside
@@ -80,7 +81,7 @@ const proxyUrlsFor = (url: string, skipDirect = false) => {
 
 // This is api.js's direct-then-proxy, seven-second collection policy. It is
 // important for providers that reject one network origin but accept another.
-const fetchText = async (url: string, options: FetchOptions = {}): Promise<string> => {
+export const fetchText = async (url: string, options: FetchOptions = {}): Promise<string> => {
   const target = options.cacheBust ? withCacheBust(url) : url;
   const deadline = Date.now() + (options.deadlineMs || 7_000);
   let lastError: unknown = null;
@@ -113,7 +114,7 @@ const fetchText = async (url: string, options: FetchOptions = {}): Promise<strin
   throw lastError || new Error('7초 안에 응답하지 않았습니다.');
 };
 
-const fetchJson = async (url: string, options: FetchOptions = {}): Promise<any> => JSON.parse(await fetchText(url, {
+export const fetchJson = async (url: string, options: FetchOptions = {}): Promise<any> => JSON.parse(await fetchText(url, {
   ...options,
   accept: options.accept || 'application/json,text/plain,*/*'
 }));
@@ -442,7 +443,7 @@ export const mergeReportsLikeBrowser = (reports: EarthquakeReport[]): Earthquake
   const now = new Date();
   const limitFor = (source: string) => {
     const date = new Date(now);
-    const days = source === 'KMA' ? 14 : source === 'BGS' || source === 'NIEP' ? 30 : 7;
+    const days = historyDaysFor(source);
     date.setDate(date.getDate() - days);
     return Date.parse(date.toISOString().slice(0, 10));
   };

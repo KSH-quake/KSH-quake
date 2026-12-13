@@ -29,23 +29,6 @@
     // the Worker reports that it is receiving them itself.
     const COMPATIBILITY_FALLBACK_SOURCES = ['CWA', 'CENC'];
 
-    const limitEventsFairly = sourceEvents => {
-        const ordered = [...sourceEvents].sort((left, right) => right.time - left.time);
-        const sources = [...new Set(ordered.flatMap(event => event.sources.map(source => source.toUpperCase())))];
-        if (sources.length === 0) return ordered.slice(0, 600);
-
-        const quota = Math.max(1, Math.floor(600 / sources.length));
-        const selected = new Map();
-        sources.forEach(source => {
-            ordered.filter(event => event.sources.some(value => value.toUpperCase() === source))
-                .slice(0, quota)
-                .forEach(event => selected.set(event.eventKey, event));
-        });
-        ordered.forEach(event => {
-            if (selected.size < 600) selected.set(event.eventKey, event);
-        });
-        return [...selected.values()].sort((left, right) => right.time - left.time).slice(0, 600);
-    };
 
     const addBrowserSourceFallback = async sourceCode => {
         let reports;

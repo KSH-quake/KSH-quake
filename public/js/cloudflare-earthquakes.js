@@ -22,6 +22,12 @@
     let emptyResultAttempts = 0;
     let hasAutoSelectedInitialEvent = false;
     let directFallbackTimer = null;
+    let compatibilityFallbackTimer = null;
+
+    // Older Worker deployments do not yet know the CWA/CENC sources.  These
+    // two public feeds allow CORS, so keep them visible in the browser until
+    // the Worker reports that it is receiving them itself.
+    const COMPATIBILITY_FALLBACK_SOURCES = ['CWA', 'CENC'];
 
     const limitEventsFairly = sourceEvents => {
         const ordered = [...sourceEvents].sort((left, right) => right.time - left.time);
@@ -42,8 +48,19 @@
     };
 
     const addBrowserSourceFallback = async sourceCode => {
-        const reports = await window.fetchEarthquakeSourceDirect(sourceCode);
-        if (!reports.length) return false;
+        let reports;
+        try {
+            reports = await window.fetchEarthquakeSourceDirect(sourceCode);
+        } catch (error) {
+            sourceStatus[sourceCode] = { ok: false, count: 0, via: 'browser fallback', error: String(error) };
+            return false;
+        }
+        if (!Array.isArray(reports) || reports.length === 0) {
+            sourceStatus[sourceCode] = { ok: false, count: 0, via: 'browser fallback', error: '최근 보고 없음' };
+            return false;
+        }
+
+        sourceStatus[sourceCode] = { ok: true, count: reports.length, via: 'browser fallback' };
 
         const keyByReportId = new Map();
         const existingReports = events.flatMap(event => event.reports);
@@ -62,8 +79,39 @@
                 || `eq_${String(event.reports[0].id).replace(/[^a-zA-Z0-9_.-]/g, '_')}`;
             return toUiEvent({ ...event, eventKey });
         }).filter(Boolean));
-        sourceStatus[sourceCode] = { ok: true, count: reports.length, via: 'browser fallback' };
         return true;
+    };
+
+    const needsCompatibilityFallback = sourceCode => {
+        const status = sourceStatus[sourceCode];
+        return !status?.ok || status.via === 'browser fallback';
+    };
+
+    const refreshCompatibilityFallbacks = async () => {
+        if (typeof window.fetchEarthquakeSourceDirect !== 'function') return false;
+        const missing = COMPATIBILITY_FALLBACK_SOURCES.filter(needsCompatibilityFallback);
+        if (!missing.length) return false;
+        const results = await Promise.all(missing.map(addBrowserSourceFallback));
+        return results.some(Boolean);
+    };
+
+    const startCompatibilityFallback = () => {
+        if (compatibilityFallbackTimer) return;
+        compatibilityFallbackTimer = window.setInterval(async () => {
+            if (degraded || document.visibilityState === 'hidden') return;
+            const changed = await refreshCompatibilityFallbacks();
+            if (!changed) return;
+            const nextFingerprint = fingerprint(events);
+            if (nextFingerprint !== renderedFingerprint) {
+                renderedFingerprint = nextFingerprint;
+                render();
+            }
+        }, 30_000);
+    };
+
+    const stopCompatibilityFallback = () => {
+        if (compatibilityFallbackTimer) window.clearInterval(compatibilityFallbackTimer);
+        compatibilityFallbackTimer = null;
     };
 
     const fingerprint = sourceEvents => sourceEvents
@@ -355,6 +403,7 @@
             degraded = Boolean(first.degraded);
             sourceStatus = first.sourceStatus || {};
             mergeEventSnapshots(receivedEvents);
+            await refreshCompatibilityFallbacks();
             initialized = true;
             lastSourceRefreshAt = Date.now();
             const nextFingerprint = fingerprint(events);
@@ -377,16 +426,19 @@
                 }, 8_000);
             }
             if (degraded) {
+                stopCompatibilityFallback();
                 closeLiveConnections();
                 startDirectFallback();
             } else {
                 stopDirectFallback();
+                startCompatibilityFallback();
                 if (!stream) openStream(first.cursor || 0);
             }
         } catch (error) {
             console.error('Cloudflare 지진 초기 수신 실패:', error);
             degraded = true;
             lastSourceRefreshAt = Date.now();
+            stopCompatibilityFallback();
             closeLiveConnections();
             startDirectFallback();
         } finally {

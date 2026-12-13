@@ -120,9 +120,11 @@
 
         const cwaReport = reports.find(report => sourceOf(report) === 'CWA');
         if (cwaReport) {
-            const scale = Math.round(Number(cwaReport.rawIntensity));
-            if (Number.isFinite(scale) && scale >= 1 && scale < CWA_KEYS.length) {
-                return taiwanIntensity(CWA_KEYS[scale], false);
+            const raw = cwaReport.rawIntensity;
+            const scale = raw === null || raw === undefined || raw === '' ? NaN : Math.round(Number(raw));
+            // 발표값이 있으면(0 포함) 추정값으로 덮어쓰지 않는다. 0은 표시할 진도가 없다는 뜻이다.
+            if (Number.isFinite(scale)) {
+                return scale >= 1 && scale < CWA_KEYS.length ? taiwanIntensity(CWA_KEYS[scale], false) : null;
             }
         }
 

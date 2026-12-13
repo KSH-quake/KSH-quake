@@ -580,8 +580,8 @@
     async function fetchCWA() {
         try {
             const rows = await fetchJSONAny('https://api.core.exptech.dev/api/v2/eq/report?limit=100');
-            return (Array.isArray(rows) ? rows : []).map(eq => ({
-                id: `CWA_${eq.id || ''}`,
+            return (Array.isArray(rows) ? rows : []).filter(eq => eq && eq.id).map(eq => ({
+                id: `CWA_${eq.id}`,
                 source: 'CWA',
                 place: eq.loc || 'Taiwan region',
                 time: parseDateValue(eq.time),
@@ -600,8 +600,8 @@
     async function fetchCENC() {
         try {
             const data = await fetchJSONAny('https://api.wolfx.jp/cenc_eqlist.json');
-            return Object.values(data && typeof data === 'object' ? data : {}).map(eq => ({
-                id: `CENC_${eq.EventID || ''}`,
+            return Object.values(data && typeof data === 'object' ? data : {}).filter(eq => eq && eq.EventID).map(eq => ({
+                id: `CENC_${eq.EventID}`,
                 source: 'CENC',
                 place: eq.location || eq.placeName || 'China region',
                 time: parseDateValue(`${String(eq.time || '').replace(' ', 'T')}+08:00`),

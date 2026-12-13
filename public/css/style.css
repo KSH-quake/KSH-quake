@@ -267,7 +267,7 @@
         .record-subline { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; gap: 3px 4px; white-space: normal; overflow: visible; }
         .eq-time { flex: 0 0 auto; color: var(--muted); font-size: 0.69rem; font-variant-numeric: tabular-nums; }
         .eq-sources-wrap { display: flex; gap: 3px; flex: 0 0 auto; flex-wrap: wrap; align-items: center; }
-        .eq-source { font-size: 0.6rem; line-height: 1; padding: 3px 5px; border-radius: 4px; background: #2a3640; font-weight: 700; }
+        .eq-source { font-size: 0.6rem; line-height: 1; padding: 3px 5px; border-radius: 4px; background: #2e2e2e; font-weight: 700; }
 
         /* 규모 칸 옆의 최대진도 칸: 배경은 진도색, 한국·대만은 발표값이 없으면 점선 테두리로 추정임을 표시 */
         .eq-item.has-intensity { grid-template-columns: 60px 58px minmax(0, 1fr) 58px; }

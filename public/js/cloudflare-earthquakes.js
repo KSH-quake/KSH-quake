@@ -403,7 +403,15 @@
             degraded = Boolean(first.degraded);
             sourceStatus = first.sourceStatus || {};
             mergeEventSnapshots(receivedEvents);
-            await refreshCompatibilityFallbacks();
+            // CWA/CENC 직접 수신은 느릴 수 있으므로 첫 화면을 막지 않고 뒤에서 채운다.
+            refreshCompatibilityFallbacks().then(changed => {
+                if (!changed || degraded) return;
+                const nextFingerprint = fingerprint(events);
+                if (nextFingerprint !== renderedFingerprint) {
+                    renderedFingerprint = nextFingerprint;
+                    render();
+                }
+            }).catch(error => console.warn('CWA/CENC 직접 수신 실패:', error));
             initialized = true;
             lastSourceRefreshAt = Date.now();
             const nextFingerprint = fingerprint(events);

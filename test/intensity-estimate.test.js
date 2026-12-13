@@ -63,3 +63,17 @@ test('최대진도: 대만은 CWA 발표값을 추정값보다 우선한다', ()
     });
     assert.deepEqual([official.country, official.text, official.estimated], ['🇹🇼', '5강', false]);
 });
+
+test('최대진도: CWA 발표 진도가 0이면 추정값으로 대신하지 않고 표시하지 않는다', () => {
+    const none = est.getHeadlineIntensity({
+        lat: 23.47, lng: 121.30, mag: 5.5, depth: '11.8', source: 'CWA',
+        reports: [{ source: 'CWA', rawIntensity: 0 }]
+    });
+    assert.strictEqual(none, null);
+    // 발표값 자체가 없으면 기존처럼 추정한다.
+    const guessed = est.getHeadlineIntensity({
+        lat: 23.47, lng: 121.30, mag: 5.5, depth: '11.8', source: 'CWA',
+        reports: [{ source: 'CWA', rawIntensity: null }]
+    });
+    assert.strictEqual(guessed.estimated, true);
+});

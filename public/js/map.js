@@ -134,4 +134,6 @@
 
         // 일본(JMA) 지진이면 관측점/도도부현 진도를 그리고, 아니면 이전 표시를 지운다.
         if (typeof window.showJmaIntensity === 'function') window.showJmaIntensity(eq);
+        // 대만(CWA) 지진이면 관측소/시·현 진도를 그린다.
+        if (typeof window.showTaiwanIntensity === 'function') window.showTaiwanIntensity(eq);
     }

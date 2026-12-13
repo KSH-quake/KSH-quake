@@ -253,14 +253,20 @@
             return;
         }
         section.dataset.state = 'ready';
-        body.innerHTML = result.groups.map(group => `
+        body.innerHTML = result.groups.map(group => {
+            const names = group.areas.map(escapeHtml).join(', ');
+            const list = group.collapsed
+                ? `<details class="regional-fold"><summary>지역 이름 보기</summary><p class="regional-areas">${names}</p></details>`
+                : `<p class="regional-areas">${names}</p>`;
+            return `
             <div class="regional-group">
                 <div class="regional-group-head">
                     <i class="regional-swatch" style="background:${escapeHtml(group.color)};color:${escapeHtml(group.textColor)}">${escapeHtml(group.text)}</i>
                     <span>진도 ${escapeHtml(group.text)} 지역</span><small>${group.areas.length}곳</small>
                 </div>
-                <ul class="regional-areas">${group.areas.map(area => `<li>${escapeHtml(area)}</li>`).join('')}</ul>
-            </div>`).join('');
+                ${list}
+            </div>`;
+        }).join('');
     }
 
     function fillRegionalIntensity(eq, itemElement) {

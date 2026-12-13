@@ -1,6 +1,6 @@
 // 지진 카드 상세의 "지역별 최대진도"를 만든다. 선택한 지진에 대해서만 받는다.
 //  - 일본(JMA): 관측점 진도를 기상청 세분구역으로 묶은 최대진도(jma-intensity.js의 loadAreaSummary)
-//  - 한국(KMA): 기상청 진도 상세 페이지(/w/XML/INTENSITY/i_3_발생시각.html)의 시·도별 최대진도
+//  - 한국(KMA): 기상청 진도 상세 페이지(/w/XML/INTENSITY/i_3_발생시각.html)의 시·군·구별 진도
 //  - 대만(CWA): ExpTech 보고서 상세(/api/v2/eq/report/{id})의 현·시별 최대진도
 //  - 중국(CENC): 최대진도만 발표하므로 지역별 정보 없음
 // Cloudflare 모드와 직접수신 모드가 같은 경로를 쓴다: 먼저 Worker 중계(/api/...)를 쓰고,
@@ -21,27 +21,46 @@
     const stripTags = value => String(value ?? '')
         .replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim();
 
-    // 기상청 진도 상세 페이지에서 시·도별 최대진도를 읽는다. 진도는 roma_N.png 이미지 이름에 들어 있다.
-    // 시·도 행이 하나도 없으면(페이지 구조가 바뀐 경우) 모든 행을 그대로 쓴다.
+    // ExpTech 보고서의 현·시 이름(한자) → 한국어
+    const TW_COUNTIES_KO = {
+        '臺北市': '타이베이시', '新北市': '신베이시', '桃園市': '타오위안시', '臺中市': '타이중시', '臺南市': '타이난시',
+        '高雄市': '가오슝시', '基隆市': '지룽시', '新竹市': '신주시', '嘉義市': '자이시', '新竹縣': '신주현',
+        '苗栗縣': '먀오리현', '彰化縣': '장화현', '南投縣': '난터우현', '雲林縣': '윈린현', '嘉義縣': '자이현',
+        '屏東縣': '핑둥현', '宜蘭縣': '이란현', '花蓮縣': '화롄현', '臺東縣': '타이둥현', '澎湖縣': '펑후현',
+        '金門縣': '진먼현', '連江縣': '롄장현'
+    };
+    const normalizeTwCounty = name => String(name ?? '').trim().replace(/台/g, '臺').replace('桃園縣', '桃園市');
+    const twCountyKorean = name => TW_COUNTIES_KO[normalizeTwCounty(name)] || String(name ?? '');
+
+    // 기상청 진도 상세 페이지(행정구역 | 진도 이미지 roma_N.png | PGA)에서 시·군·구별 진도를 읽는다.
+    // "경북 +" 같은 시·도 행 다음에 그 시·도의 시·군·구 행이 이어진다. 시·도 행은 요약일 뿐이라 쓰지 않고,
+    // 지진계에 잡히지 않은 행(진도 Ⅰ, PGA 0.0)도 뺀다. 시·군·구 행이 하나도 없으면 시·도 행을 쓴다.
     function parseKmaIntensityPage(html) {
         const rows = String(html ?? '').match(/<tr\b[\s\S]*?<\/tr>/gi) || [];
-        const all = new Map();
-        const provinces = new Map();
+        const cities = [];
+        const provinces = [];
+        let province = '';
         rows.forEach(row => {
             const image = row.match(/roma_(\d+)\.png/i);
             if (!image) return;
             const level = Number(image[1]);
             if (!(level >= 1)) return;
-            const firstCell = (row.match(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/i) || [])[1] || '';
-            const name = stripTags(firstCell).replace(/\s*\+\s*$/, '').trim();
+            const cells = (row.match(/<t[dh]\b[^>]*>[\s\S]*?<\/t[dh]>/gi) || []).map(stripTags);
+            const rawName = (cells[0] || '').trim();
+            const name = rawName.replace(/\s*\+\s*$/, '').trim();
             if (!name) return;
-            const target = KMA_PROVINCES.has(name) ? provinces : null;
-            [all, target].forEach(map => {
-                if (map && (!map.has(name) || level > map.get(name))) map.set(name, level);
-            });
+            const pga = cells.length >= 3 && cells[cells.length - 1] !== '' ? Number(cells[cells.length - 1]) : null;
+            const measured = !(pga === 0 && level <= 1);
+            if (/\+\s*$/.test(rawName) || KMA_PROVINCES.has(name)) {
+                province = name;
+                if (measured) provinces.push({ name, level, pga });
+                return;
+            }
+            if (!measured) return;
+            cities.push({ name: province ? `${province} ${name}` : name, level, pga });
         });
-        const chosen = provinces.size ? provinces : all;
-        return [...chosen].map(([name, level]) => ({ name, level }));
+        const chosen = cities.length ? cities : provinces;
+        return chosen.map(({ name, level }) => ({ name, level }));
     }
 
     // 기상청 발생시각(한국 표준시)을 상세 페이지 주소에 쓰는 14자리 숫자로 바꾼다.
@@ -75,7 +94,7 @@
             .map(group => ({ ...group, areas: [...new Set(group.areas)].sort((a, b) => a.localeCompare(b, 'ko')) }));
     }
 
-    const api = { parseKmaIntensityPage, kmaDetailStamp, parseCwaReportDetail, groupAreas, KMA_PROVINCES };
+    const api = { parseKmaIntensityPage, kmaDetailStamp, parseCwaReportDetail, groupAreas, KMA_PROVINCES, normalizeTwCounty, twCountyKorean, TW_COUNTIES_KO };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (typeof window === 'undefined') return;
     window.KSH_REGIONAL_INTENSITY = api;
@@ -120,15 +139,27 @@
         });
     }
 
-    function loadCwaItems(reportId) {
+    // ExpTech 보고서 상세(JSON)를 받는다. 지역별 진도(list)와 관측소 위치·진도를 모두 담고 있다.
+    const cwaReportCache = new Map();
+    function loadCwaReport(reportId) {
+        const hit = cwaReportCache.get(reportId);
+        if (hit && hit.expires > Date.now()) return hit.promise;
         const attempts = [];
         if (apiBase()) {
-            attempts.push(async () => parseCwaReportDetail(
-                await fetchWithTimeout(`${apiBase()}/api/cwa/report?id=${encodeURIComponent(reportId)}`, 12000, response => response.json())));
+            attempts.push(() => fetchWithTimeout(`${apiBase()}/api/cwa/report?id=${encodeURIComponent(reportId)}`, 12000, response => response.json()));
         }
-        attempts.push(async () => parseCwaReportDetail(
-            await fetchWithTimeout(`${CWA_REPORT_BASE}${encodeURIComponent(reportId)}`, 12000, response => response.json())));
-        return firstSuccess(attempts).then(items => {
+        attempts.push(() => fetchWithTimeout(`${CWA_REPORT_BASE}${encodeURIComponent(reportId)}`, 12000, response => response.json()));
+        const promise = firstSuccess(attempts);
+        const entry = { promise, expires: Date.now() + CACHE_TTL_MS };
+        cwaReportCache.set(reportId, entry);
+        promise.catch(() => { entry.expires = 0; });
+        if (cwaReportCache.size > 30) cwaReportCache.delete(cwaReportCache.keys().next().value);
+        return promise;
+    }
+
+    function loadCwaItems(reportId) {
+        return loadCwaReport(reportId).then(data => {
+            const items = parseCwaReportDetail(data);
             if (!items.length) throw new Error('지역별 진도가 비어 있습니다.');
             return items;
         });
@@ -160,7 +191,7 @@
             const title = '지역별 관측진도 (CWA)';
             try {
                 const items = await loadCwaItems(String(cwa.id).slice(4));
-                const groups = groupAreas(items, level => estimator.describeLevel('cwa', level));
+                const groups = groupAreas(items.map(item => ({ ...item, name: twCountyKorean(item.name) })), level => estimator.describeLevel('cwa', level));
                 if (groups.length) return { agency: 'CWA', title, groups, count: items.length };
             } catch (error) {
                 console.warn('CWA 지역별 진도 수신 실패:', error);
@@ -171,18 +202,19 @@
 
         const kma = sources.includes('KMA') ? reportOf(eq, 'KMA') : null;
         if (kma) {
-            const title = '시·도별 관측진도 (KMA)';
+            const title = '시·군·구별 관측진도 (KMA)';
             const stamp = kmaDetailStamp(kma.time);
             if (!stamp) return { agency: 'KMA', title, empty: '발생 시각을 알 수 없어 지역별 진도를 찾지 못했습니다.' };
             try {
                 const items = await loadKmaItems(stamp);
-                const groups = groupAreas(items, level => estimator.describeLevel('kma', level));
+                // 진도 Ⅰ은 사람이 느끼지 못하는 수준이라 이름 목록을 접어 둔다.
+                const groups = groupAreas(items, level => estimator.describeLevel('kma', level)).map(group => ({ ...group, collapsed: group.rank <= 1 }));
                 if (groups.length) return { agency: 'KMA', title, groups, count: items.length };
             } catch (error) {
-                console.warn('KMA 시·도별 진도 수신 실패:', error);
-                return { agency: 'KMA', title, empty: '시·도별 진도 상세정보가 없습니다. (규모 2.0 미만이거나 아직 발표 전)' };
+                console.warn('KMA 지역별 진도 수신 실패:', error);
+                return { agency: 'KMA', title, empty: '지역별 진도 상세정보가 없습니다. (규모 2.0 미만이거나 아직 발표 전)' };
             }
-            return { agency: 'KMA', title, empty: '시·도별 진도 상세정보가 없습니다.' };
+            return { agency: 'KMA', title, empty: '지역별 진도 상세정보가 없습니다.' };
         }
 
         if (sources.includes('CENC')) {
@@ -212,4 +244,5 @@
     }
 
     window.KSH_REGIONAL_INTENSITY.load = load;
+    window.KSH_REGIONAL_INTENSITY.loadCwaReport = loadCwaReport;
 })();

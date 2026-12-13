@@ -490,5 +490,8 @@
         .regional-group-head { display: flex; align-items: center; gap: 7px; padding: 5px 2px; font-size: 0.74rem; font-weight: 800; color: #ececec; }
         .regional-group-head small { margin-left: auto; font-size: 0.62rem; font-weight: 600; color: #8e8e8e; }
         .regional-swatch { flex: none; width: 18px; height: 18px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-style: normal; font-size: 0.62rem; font-weight: 800; }
-        .regional-areas { margin: 0; padding: 0; list-style: none; border-top: 1px solid #333333; }
-        .regional-areas li { padding: 6px 4px; border-bottom: 1px solid #333333; font-size: 0.72rem; line-height: 1.35; color: #e2e2e2; overflow-wrap: anywhere; }
+        .regional-areas { margin: 0; padding: 6px 4px 7px; border-top: 1px solid #333333; border-bottom: 1px solid #333333; font-size: 0.72rem; line-height: 1.55; color: #e2e2e2; overflow-wrap: anywhere; }
+        .regional-fold { border-top: 1px solid #333333; }
+        .regional-fold > summary { padding: 6px 4px; font-size: 0.68rem; color: #9a9a9a; cursor: pointer; }
+        .regional-fold > summary:hover { color: #e2e2e2; }
+        .regional-fold .regional-areas { border-top: 0; }

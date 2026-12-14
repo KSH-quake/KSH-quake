@@ -90,6 +90,7 @@
     }
 
     function activateEarthquake(eq, itemElement, options = {}) {
+            if (typeof ensureRecordDetail === 'function') ensureRecordDetail(eq, itemElement);
             const wasExpanded = Boolean(itemElement?.classList.contains('expanded'));
             if (itemElement) {
                 const shouldExpand = options.forceExpand || !wasExpanded;

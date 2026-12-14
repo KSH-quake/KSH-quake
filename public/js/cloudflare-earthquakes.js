@@ -188,11 +188,20 @@
             ? `<span style="color:#ffbb33;">● Cloudflare 임시 직접 수신 · ${events.length}건</span>`
             : `<span style="color:#00C851;">● Cloudflare 실시간 수신 · ${events.length}건</span>`;
 
-        if (newEvent && shouldNotifyEarthquake(newEvent)) {
-            showToast(newEvent);
-            alertSound.currentTime = 0;
-            alertSound.play().catch(() => {});
-        }
+    };
+
+    // 지진이 연달아 오면(재연결, 일본 속보 등) 하나마다 목록과 지도를 다시 그리지 않고 모아서 한 번에 그린다.
+    let renderTimer = null;
+    let pendingNewEvent = null;
+    const queueRender = newEvent => {
+        if (newEvent) pendingNewEvent = newEvent;
+        if (renderTimer) return;
+        renderTimer = window.setTimeout(() => {
+            renderTimer = null;
+            const selectEvent = pendingNewEvent;
+            pendingNewEvent = null;
+            render({ newEvent: selectEvent });
+        }, 150);
     };
 
     const addEvent = (raw, notify) => {
@@ -205,7 +214,13 @@
             events.sort((left, right) => right.time - left.time);
             events = events.slice(0, 600);
         }
-        render({ newEvent: notify && index < 0 ? event : null });
+        const isNew = notify && index < 0;
+        if (isNew && shouldNotifyEarthquake(event)) {
+            showToast(event);
+            alertSound.currentTime = 0;
+            alertSound.play().catch(() => {});
+        }
+        queueRender(isNew ? event : null);
     };
 
     const closeLiveConnections = () => {

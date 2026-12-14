@@ -444,16 +444,74 @@
     }
     let lastAutoSelectedEarthquakeId = null;
 
+    // 새 지진이 올 때마다 지도 점 수백 개를 지웠다 다시 만들면 버벅이므로, 바뀐 것만 더하고 뺀다.
+    let latestRenderedData = [];
+    const markerCache = new Map();
+
+    function clearEarthquakeMarkers() {
+        markerCache.forEach(entry => entry.markers.forEach(marker => map.removeLayer(marker)));
+        markerCache.clear();
+        activeMarkers = [];
+    }
+
+    function syncEarthquakeMarkers(data, listEl) {
+        const wanted = new Map();
+        data.forEach(eq => {
+            if (!Number.isFinite(Number(eq.lat)) || !Number.isFinite(Number(eq.lng))) return;
+            wanted.set(eq.eventKey || eq.id, eq);
+        });
+        markerCache.forEach((entry, key) => {
+            const eq = wanted.get(key);
+            if (eq && entry.signature === `${eq.lat},${eq.lng},${eq.scaleInfo.color}`) return;
+            entry.markers.forEach(marker => map.removeLayer(marker));
+            markerCache.delete(key);
+        });
+        wanted.forEach((eq, key) => {
+            if (markerCache.has(key)) return;
+            const dotIcon = L.divIcon({
+                className: 'intensity-icon',
+                html: `<div style="width:10px; height:10px; background-color:${eq.scaleInfo.color}; border-radius:50%; border:1px solid #fff; opacity:0.8;"></div>`,
+                iconSize: [10, 10], iconAnchor: [5, 5]
+            });
+            const markers = [-360, 0, 360].map(offset => {
+                const marker = L.marker([eq.lat, eq.lng + offset], { icon: dotIcon });
+                marker.on('click', () => {
+                    // 클릭한 시점의 목록에서 다시 찾는다(그 사이 목록이 바뀌었을 수 있다).
+                    const index = latestRenderedData.findIndex(item => (item.eventKey || item.id) === key);
+                    if (index < 0) return;
+                    if (index >= visibleEarthquakeCount) {
+                        visibleEarthquakeCount = Math.ceil((index + 1) / earthquakePageSize) * earthquakePageSize;
+                        renderListAndMap(latestRenderedData);
+                    }
+                    const item = [...listEl.querySelectorAll('.eq-item')].find(node => node.dataset.eventKey === key);
+                    activateEarthquake(latestRenderedData[index], item, { forceExpand: true });
+                });
+                if (isMarkersVisible) marker.addTo(map);
+                return marker;
+            });
+            markerCache.set(key, { signature: `${eq.lat},${eq.lng},${eq.scaleInfo.color}`, markers });
+        });
+        activeMarkers = [...markerCache.values()].flatMap(entry => entry.markers);
+    }
+
+    // 상세(기관별 발표 내역)는 처음 펼칠 때만 만든다. 목록 200개를 매번 다 만들 필요가 없다.
+    function ensureRecordDetail(eq, itemElement) {
+        const detail = itemElement && itemElement.querySelector('.record-detail');
+        if (!detail || detail.dataset.ready === '1') return;
+        detail.innerHTML = buildAgencyReportsHtml(eq);
+        detail.dataset.ready = '1';
+    }
+
     function renderListAndMap(data) {
         const listEl = document.getElementById('history-list');
         const listFragment = document.createDocumentFragment();
         const visibleData = data.slice(0, visibleEarthquakeCount);
         const previouslySelectedId = listEl.querySelector('.eq-item.active')?.dataset.eventKey;
         listEl.innerHTML = '';
-        activeMarkers.forEach(m => map.removeLayer(m));
-        activeMarkers = [];
+        latestRenderedData = data;
 
         if (data.length === 0) {
+            clearEarthquakeMarkers();
             const selectedSources = getSelectedFilterSources();
             const sourceText = selectedSources.length ? `선택 기관(${selectedSources.join(', ')})` : '선택한 기관';
             const filterText = isQuakeListFilterActive() ? '<br><small>규모·기간 필터에 맞는 지진이 없을 수 있습니다. 필터를 초기화해 보세요.</small>' : '';
@@ -499,7 +557,7 @@
                 <div class="record-depth" aria-label="깊이 ${depthDisplay} 킬로미터">
                     <span>깊이</span><strong>${depthDisplay}</strong><small>km</small>
                 </div>
-                <div class="record-detail" hidden>${buildAgencyReportsHtml(eq)}</div>
+                <div class="record-detail" hidden></div>
             `;
             
             item.addEventListener('click', event => {
@@ -515,28 +573,7 @@
 
         });
         listEl.appendChild(listFragment);
-        data.forEach((eq, index) => {
-            if (!Number.isFinite(Number(eq.lat)) || !Number.isFinite(Number(eq.lng))) return;
-            const dotIcon = L.divIcon({
-                className: 'intensity-icon',
-                html: `<div style="width:10px; height:10px; background-color:${eq.scaleInfo.color}; border-radius:50%; border:1px solid #fff; opacity:0.8;"></div>`,
-                iconSize: [10, 10], iconAnchor: [5, 5]
-            });
-
-            [-360, 0, 360].forEach(offset => {
-                const marker = L.marker([eq.lat, eq.lng + offset], { icon: dotIcon });
-                marker.on('click', () => {
-                    if (index >= visibleEarthquakeCount) {
-                        visibleEarthquakeCount = Math.ceil((index + 1) / earthquakePageSize) * earthquakePageSize;
-                        renderListAndMap(data);
-                    }
-                    const item = listEl.querySelectorAll('.eq-item')[index];
-                    activateEarthquake(eq, item, { forceExpand: true });
-                });
-                activeMarkers.push(marker);
-                if (isMarkersVisible) marker.addTo(map);
-            });
-        });
+        syncEarthquakeMarkers(data, listEl);
         if (visibleData.length < data.length) {
             const moreButton = document.createElement('button');
             moreButton.type = 'button';

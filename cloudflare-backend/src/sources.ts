@@ -306,6 +306,19 @@ const fetchBmkg = async (): Promise<EarthquakeReport[]> => {
   }).filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null);
 };
 
+// AFAD (Türkiye) public JSON API; times are UTC.
+const fetchAfad = async (): Promise<EarthquakeReport[]> => {
+  const stamp = (date: Date) => date.toISOString().slice(0, 19);
+  const end = new Date();
+  const start = new Date(end.getTime() - 7 * 24 * 60 * 60 * 1_000);
+  const data = await fetchJson(`https://servisnet.afad.gov.tr/apigateway/deprem/apiv2/event/filter?start=${stamp(start)}&end=${stamp(end)}&orderby=timedesc&limit=100`);
+  return (Array.isArray(data) ? data : []).map((record: any) => makeReport({
+    id: `AFAD_${record.eventID}`, source: 'AFAD', time: record.date, assumeUtc: true, lat: record.latitude, lng: record.longitude,
+    mag: record.magnitude, depth: record.depth,
+    place: `${record.location || 'Türkiye'}${record.country && record.country !== 'Türkiye' ? ` (${record.country})` : ''}`
+  })).filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null);
+};
+
 // The remaining two providers below match the original browser collector.
 // They are kept on the server so selecting GA/BGS never relies on a browser
 // CORS proxy or disappears behind the global newest-500 cutoff.
@@ -521,5 +534,7 @@ export const earthquakeSources: EarthquakeSource[] = [
   { code: 'BGS', cadence: 'regional', fetcher: fetchBgs },
   { code: 'PHIVOLCS', cadence: 'regional', fetcher: fetchPhivolcs },
   { code: 'BMKG', cadence: 'regional', fetcher: fetchBmkg },
+  { code: 'AFAD', cadence: 'regional', fetcher: fetchAfad },
+  { code: 'NRCAN', cadence: 'regional', fetcher: fdsn('NRCAN', 'https://earthquakescanada.nrcan.gc.ca/fdsnws/event/1/query', 'Canada region') },
   { code: 'KNMI', cadence: 'regional', fetcher: fdsn('KNMI', 'https://rdsa.knmi.nl/fdsnws/event/1/query', 'KNMI region', false, true, '&nodata=404') }
 ];

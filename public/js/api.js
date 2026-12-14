@@ -640,6 +640,36 @@
         return fetchFDSNText(`https://rdsa.knmi.nl/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time&nodata=404`, 'KNMI', 'KNMI region', { earthquakeOnly: true });
     }
 
+    async function fetchNRCAN() {
+        const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
+        return fetchFDSNText(`https://earthquakescanada.nrcan.gc.ca/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'NRCAN', 'Canada region');
+    }
+
+    // 튀르키예 재난긴급사태관리청(AFAD). 시각은 UTC다.
+    async function fetchAFAD() {
+        try {
+            const pad = value => String(value).padStart(2, '0');
+            const stamp = date => `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}T${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
+            const end = new Date();
+            const start = new Date(end.getTime() - EARTHQUAKE_HISTORY_DAYS * 24 * 60 * 60 * 1000);
+            const rows = await fetchJSONAny(`https://servisnet.afad.gov.tr/apigateway/deprem/apiv2/event/filter?start=${stamp(start)}&end=${stamp(end)}&orderby=timedesc&limit=100`);
+            return (Array.isArray(rows) ? rows : []).map(record => ({
+                id: `AFAD_${record.eventID}`,
+                source: 'AFAD',
+                place: `${record.location || 'Türkiye'}${record.country && record.country !== 'Türkiye' ? ` (${record.country})` : ''}`,
+                time: parseDateValue(record.date, true),
+                lat: parseFloat(record.latitude),
+                lng: parseFloat(record.longitude),
+                mag: record.magnitude,
+                depth: record.depth,
+                rawIntensity: null
+            }));
+        } catch (e) {
+            console.warn('AFAD 수신 실패:', e);
+            return [];
+        }
+    }
+
     const EARTHQUAKE_SOURCE_FETCHERS = [
         { code: 'KMA', fetcher: fetchKMA },
         { code: 'JMA', fetcher: fetchJMA },
@@ -661,7 +691,9 @@
         { code: 'BMKG', fetcher: fetchBMKG },
         { code: 'CWA', fetcher: fetchCWA },
         { code: 'CENC', fetcher: fetchCENC },
-        { code: 'KNMI', fetcher: fetchKNMI }
+        { code: 'KNMI', fetcher: fetchKNMI },
+        { code: 'AFAD', fetcher: fetchAFAD },
+        { code: 'NRCAN', fetcher: fetchNRCAN }
     ];
 
     function getSourceRefreshInterval(code) {

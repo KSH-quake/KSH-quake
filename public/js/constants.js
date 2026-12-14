@@ -33,7 +33,9 @@
         bgs: 'BGS',
         phivolcs: 'PHIVOLCS',
         bmkg: 'BMKG',
-        knmi: 'KNMI'
+        knmi: 'KNMI',
+        afad: 'AFAD',
+        nrcan: 'NRCAN'
     };
 
     function getSelectedFilterSources() {
@@ -104,7 +106,9 @@
         bgs: { center: [54.5, -3.0], zoom: 5 },
         phivolcs: { center: [12.8, 122.8], zoom: 5 },
         bmkg: { center: [-2.5, 118.0], zoom: 5 },
-        knmi: { center: [16.0, -62.0], zoom: 5 }
+        knmi: { center: [16.0, -62.0], zoom: 5 },
+        afad: { center: [39.0, 35.0], zoom: 6 },
+        nrcan: { center: [56.0, -100.0], zoom: 3 }
     };
 
     const prefCoords = {

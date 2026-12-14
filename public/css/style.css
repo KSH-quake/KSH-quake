@@ -340,6 +340,8 @@
         .src-phivolcs { color: #f6c667; background: rgba(246, 198, 103, 0.16); }
         .src-bmkg { color: #ffb142; background: rgba(255, 177, 66, 0.16); }
         .src-knmi { color: #55a3ff; background: rgba(85, 163, 255, 0.16); }
+        .src-afad { color: #ff7675; background: rgba(255, 118, 117, 0.16); }
+        .src-nrcan { color: #fd79a8; background: rgba(253, 121, 168, 0.16); }
         .src-cwa { color: #a8e573; background: rgba(168, 229, 115, 0.16); }
         .src-cenc { color: #ff8a80; background: rgba(255, 138, 128, 0.16); }
         .src-주의 { color: #ff5d5d; background: rgba(255, 93, 93, 0.15); }

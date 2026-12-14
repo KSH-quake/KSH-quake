@@ -787,27 +787,26 @@
         statusEl.innerHTML = `<span style="color:${statusColor};">● ${statusText} · 공개 데이터 수신 (${okSources}/${EARTHQUAKE_SOURCE_FETCHERS.length}, ${new Date().toLocaleTimeString('ko-KR')}${updatingText})</span>`;
     }
 
+    let notificationsPrimed = false;
+
     function renderUnifiedDataFromCache() {
         const mergedData = getMergedCachedData();
 
-        if (mergedData.length > 0) {
-            const globalLatestId = mergedData[0].id + (mergedData[0].sources ? mergedData[0].sources.join('-') : '');
-
-            if (lastGlobalLatestEqId !== null && globalLatestId !== lastGlobalLatestEqId) {
-                const newEq = mergedData[0];
-                if (shouldNotifyEarthquake(newEq)) {
-                    showToast(newEq);
-                    if (isSoundEnabled) {
-                        alertSound.currentTime = 0;
-                        alertSound.play().catch(e => console.error('오디오 재생 실패:', e));
-                    }
-                }
-            }
-            lastGlobalLatestEqId = globalLatestId;
+        // 처음 받은 목록은 알리지 않고, 그 뒤에 새로 생긴 지진만 shouldNotifyEarthquake 규칙으로 알린다.
+        if (notificationsPrimed) {
+            mergedData.filter(shouldNotifyEarthquake).reverse().forEach(newEq => {
+                showToast(newEq);
+                alertSound.currentTime = 0;
+                alertSound.play().catch(e => console.error('오디오 재생 실패:', e));
+            });
+        } else if (mergedData.length > 0) {
+            mergedData.forEach(eq => [eq.id, ...(eq.reports || []).map(report => report.id)].forEach(id => notifiedReportIds.add(id)));
+            notificationsPrimed = true;
         }
 
         // Worker가 보내는 목록과 같은 규칙(기관별 균등 배분 후 최대 600건)으로 줄인 다음 선택한 기관으로 거른다.
-        const displayData = limitEventsFairly(mergedData, UNIFIED_EARTHQUAKE_LIMIT).filter(matchesSelectedFilters);
+        const displayData = limitEventsFairly(mergedData, UNIFIED_EARTHQUAKE_LIMIT).filter(matchesSelectedFilters)
+            .map(event => presentEvent(event, getSelectedFilterSources()));
 
         const renderFingerprint = displayData
             .slice(0, 20)

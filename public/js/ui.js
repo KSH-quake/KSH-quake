@@ -90,7 +90,8 @@
             : unknownLabel;
     }
 
-    function showToast(eq) {
+    function showToast(rawEq) {
+        const eq = presentEvent(rawEq, getSelectedFilterSources());
         const container = document.getElementById('toast-container');
         const toast = document.createElement('div');
         toast.className = 'toast';
@@ -162,8 +163,9 @@
     }
 
     function buildAgencyReportsHtml(eq) {
+        // 그 나라 기관(대표 발표)이 맨 위에 오게 한다.
         const reports = Array.isArray(eq.reports) && eq.reports.length > 0
-            ? eq.reports
+            ? [...eq.reports].sort((left, right) => (right.source === eq.source) - (left.source === eq.source))
             : [eq];
 
         const reportHtml = reports.map(report => {

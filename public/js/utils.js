@@ -7,6 +7,45 @@
         }[character]));
     }
 
+    // 그 지진이 난 나라의 기관 발표를 제목(대표 발표)으로 쓴다. 해당 기관의 보고가 있을 때만 적용한다.
+    // 위 칸부터 순서대로 보고, 진앙이 상자 안이고 그 기관 보고가 있으면 그 기관을 쓴다. [남, 북, 서, 동]
+    const HOME_AGENCY_AREAS = [
+        ['CWA', [21.5, 26.6, 118.0, 123.0]],
+        ['KMA', [32.5, 39.5, 123.5, 132.0]],
+        ['JMA', [20.0, 47.0, 122.0, 155.0]],
+        ['CENC', [15.0, 54.0, 73.0, 135.5]],
+        ['PHIVOLCS', [4.5, 21.5, 116.0, 127.0]],
+        ['BMKG', [-11.5, 6.5, 95.0, 141.5]],
+        ['GEONET', [-48.0, -33.0, 165.0, 179.5]],
+        ['NOA', [34.0, 42.0, 19.0, 30.0]],
+        ['INGV', [35.5, 47.5, 6.5, 19.0]],
+        ['GA', [-44.0, -10.0, 112.0, 154.0]]
+    ];
+
+    function homeAgencyFor(event) {
+        const sources = Array.isArray(event && event.sources) ? event.sources : [];
+        const lat = Number(event && event.lat);
+        const lng = Number(event && event.lng);
+        if (!sources.length || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+        const hit = HOME_AGENCY_AREAS.find(([code, [south, north, west, east]]) =>
+            sources.includes(code) && lat >= south && lat <= north && lng >= west && lng <= east);
+        return hit ? hit[0] : null;
+    }
+
+    // 목록·지도·알림에 보이는 대표 발표를 정한다. Cloudflare 모드와 직접 수신 모드가 같은 함수를 쓴다.
+    // 1순위 그 나라 기관, 2순위 선택한 필터의 기관 중 가장 최근 발표, 그 외는 그대로.
+    function presentEvent(event, selectedSources = []) {
+        const reports = Array.isArray(event && event.reports) ? event.reports : [];
+        const home = homeAgencyFor(event);
+        let primary = home ? reports.find(report => report.source === home) : null;
+        if (!primary && selectedSources.length) {
+            primary = reports.filter(report => selectedSources.includes(report.source))
+                .sort((left, right) => right.time - left.time)[0];
+        }
+        if (!primary) return event;
+        return { ...event, ...primary, eventKey: event.eventKey, sources: event.sources, reports: event.reports, homeAgency: home };
+    }
+
     function getHistoryLimitDateString(days = 7) {
         const d = new Date();
         d.setDate(d.getDate() - days);
@@ -82,6 +121,18 @@
             "islands": "제도", "island": "섬", "peninsula": "반도", "strait": "해협", "bay": "만", "gulf": "만",
             "northern": "북부", "southern": "남부", "eastern": "동부", "western": "서부",
             
+            "北京": "베이징", "天津": "톈진", "上海": "상하이", "重庆": "충칭", "河北": "허베이", "山西": "산시(山西)", "辽宁": "랴오닝",
+            "吉林": "지린", "黑龙江": "헤이룽장", "江苏": "장쑤", "浙江": "저장", "安徽": "안후이", "福建": "푸젠", "江西": "장시",
+            "山东": "산둥", "河南": "허난", "湖北": "후베이", "湖南": "후난", "广东": "광둥", "海南": "하이난", "四川": "쓰촨",
+            "贵州": "구이저우", "云南": "윈난", "陕西": "산시(陕西)", "甘肃": "간쑤", "青海": "칭하이", "内蒙古": "네이멍구",
+            "广西": "광시", "西藏": "시짱(티베트)", "宁夏": "닝샤", "新疆": "신장", "香港": "홍콩", "澳门": "마카오",
+            "壮族自治区": "좡족자치구", "回族自治区": "후이족자치구", "维吾尔自治区": "위구르자치구", "自治区": "자치구", "自治州": "자치주",
+            "臺北市": "타이베이시", "台北市": "타이베이시", "新北市": "신베이시", "桃園市": "타오위안시", "桃园市": "타오위안시", "臺中市": "타이중시", "台中市": "타이중시",
+            "臺南市": "타이난시", "台南市": "타이난시", "高雄市": "가오슝시", "基隆市": "지룽시", "新竹市": "신주시", "嘉義市": "자이시", "新竹縣": "신주현",
+            "苗栗縣": "먀오리현", "彰化縣": "장화현", "南投縣": "난터우현", "雲林縣": "윈린현", "嘉義縣": "자이현", "屏東縣": "핑둥현",
+            "宜蘭縣": "이란현", "花蓮縣": "화롄현", "臺東縣": "타이둥현", "台東縣": "타이둥현", "澎湖縣": "펑후현", "金門縣": "진먼현", "連江縣": "롄장현",
+            "省": "성 ", "县": "현 ", "縣": "현 ", "区": "구 ", "區": "구 ", "乡": "향 ", "鄉": "향 ", "镇": "진 ", "鎮": "진 ", "市": "시 ",
+            "海域": " 해역", "境内": " 지역", "交界": " 접경",
             "近海": " 근해", "付近": " 부근", "周辺": " 주변",
             "沖": " 앞바다", "湾": " 만", "海峡": " 해협", "地方": " 지방", "半島": " 반도", "列島": " 열도"
         };

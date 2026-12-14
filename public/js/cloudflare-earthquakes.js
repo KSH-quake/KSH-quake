@@ -159,16 +159,7 @@
         events.sort((left, right) => right.time - left.time);
         events = events.slice(0, 600);
         const selected = getSelectedFilterSources();
-        const filtered = events.filter(matchesSelectedFilters);
-        const visible = filtered
-            .map(event => {
-                if (!selected.length) return event;
-                const selectedReports = event.reports.filter(report => selected.includes(report.source));
-                const primaryReport = selectedReports.sort((left, right) => right.time - left.time)[0];
-                return primaryReport
-                    ? { ...event, ...primaryReport, eventKey: event.eventKey, sources: event.sources, reports: event.reports }
-                    : event;
-            });
+        const visible = events.filter(matchesSelectedFilters).map(event => presentEvent(event, selected));
         renderListAndMap(visible);
         const eventToSelect = newEvent
             ? visible.find(event => event.eventKey === newEvent.eventKey)
@@ -197,13 +188,10 @@
             ? `<span style="color:#ffbb33;">● Cloudflare 임시 직접 수신 · ${events.length}건</span>`
             : `<span style="color:#00C851;">● Cloudflare 실시간 수신 · ${events.length}건</span>`;
 
-        const shouldShowNewEvent = newEvent && matchesSelectedFilters(newEvent);
-        if (shouldShowNewEvent && shouldNotifyEarthquake(newEvent)) {
+        if (newEvent && shouldNotifyEarthquake(newEvent)) {
             showToast(newEvent);
-            if (isSoundEnabled) {
-                alertSound.currentTime = 0;
-                alertSound.play().catch(() => {});
-            }
+            alertSound.currentTime = 0;
+            alertSound.play().catch(() => {});
         }
     };
 

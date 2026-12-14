@@ -81,6 +81,15 @@ const proxyUrlsFor = (url: string, skipDirect = false) => {
 
 // This is api.js's direct-then-proxy, seven-second collection policy. It is
 // important for providers that reject one network origin but accept another.
+// weather.go.kr pages are EUC-KR; most other sources are UTF-8. Try UTF-8 first, then EUC-KR.
+export const decodeBody = (bytes: ArrayBuffer): string => {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('euc-kr').decode(bytes);
+  }
+};
+
 export const fetchText = async (url: string, options: FetchOptions = {}): Promise<string> => {
   const target = options.cacheBust ? withCacheBust(url) : url;
   const deadline = Date.now() + (options.deadlineMs || 7_000);
@@ -97,7 +106,7 @@ export const fetchText = async (url: string, options: FetchOptions = {}): Promis
         signal: controller.signal
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const text = await response.text();
+      const text = decodeBody(await response.arrayBuffer());
       if (!text.trim() && options.allowEmpty) return '';
       if (text.trim()) {
         if (!options.validate || options.validate(text)) return text;

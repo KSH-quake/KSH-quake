@@ -52,7 +52,13 @@
                 signal: controller.signal
             });
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            return await response.text();
+            // 기상청 페이지는 EUC-KR이라 UTF-8로 읽다가 깨지면 EUC-KR로 다시 읽는다.
+            const bytes = await response.arrayBuffer();
+            try {
+                return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+            } catch (decodeError) {
+                return new TextDecoder('euc-kr').decode(bytes);
+            }
         } finally {
             clearTimeout(timer);
         }

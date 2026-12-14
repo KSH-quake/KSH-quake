@@ -95,6 +95,7 @@
             if (itemElement) {
                 const shouldExpand = options.forceExpand || !wasExpanded;
                 setEarthquakeCardExpanded(itemElement, shouldExpand);
+                if (!options.auto && typeof noteUserSelection === 'function') noteUserSelection(eq, shouldExpand);
                 if (shouldExpand && options.scroll !== false) {
                     itemElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 }

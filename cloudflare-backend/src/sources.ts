@@ -83,11 +83,8 @@ const proxyUrlsFor = (url: string, skipDirect = false) => {
 // important for providers that reject one network origin but accept another.
 // weather.go.kr pages are EUC-KR; most other sources are UTF-8. Try UTF-8 first, then EUC-KR.
 export const decodeBody = (bytes: ArrayBuffer): string => {
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    return new TextDecoder('euc-kr').decode(bytes);
-  }
+  const utf8 = new TextDecoder('utf-8').decode(bytes);
+  return utf8.includes('\uFFFD') ? new TextDecoder('euc-kr').decode(bytes) : utf8;
 };
 
 export const fetchText = async (url: string, options: FetchOptions = {}): Promise<string> => {

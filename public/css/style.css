@@ -495,3 +495,10 @@
         .regional-fold > summary { padding: 6px 4px; font-size: 0.68rem; color: #9a9a9a; cursor: pointer; }
         .regional-fold > summary:hover { color: #e2e2e2; }
         .regional-fold .regional-areas { border-top: 0; }
+
+.new-quake-banner {
+    position: sticky; top: 0; z-index: 5; display: block; width: 100%; margin: 0 0 8px; padding: 9px 12px;
+    border: 1px solid #5a5a5a; border-radius: 8px; background: #2c2c2c; color: #f1f1f1;
+    font-size: 0.8rem; font-weight: 700; cursor: pointer; text-align: center;
+}
+.new-quake-banner:hover { background: #383838; }

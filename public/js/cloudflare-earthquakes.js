@@ -161,19 +161,6 @@
         const selected = getSelectedFilterSources();
         const visible = events.filter(matchesSelectedFilters).map(event => presentEvent(event, selected));
         renderListAndMap(visible);
-        const eventToSelect = newEvent
-            ? visible.find(event => event.eventKey === newEvent.eventKey)
-            : !hasAutoSelectedInitialEvent
-                ? visible[0]
-                : null;
-        if (eventToSelect) {
-            const item = [...document.querySelectorAll('.eq-item')]
-                .find(element => element.dataset.eventKey === eventToSelect.eventKey);
-            if (item) {
-                activateEarthquake(eventToSelect, item, { forceExpand: true, scroll: false });
-                hasAutoSelectedInitialEvent = true;
-            }
-        }
         if (visible.length === 0) {
             const unavailable = selected.filter(source => sourceStatus[source]?.ok === false);
             const noData = document.getElementById('no-data');
@@ -215,10 +202,15 @@
             events = events.slice(0, 600);
         }
         const isNew = notify && index < 0;
-        if (isNew && shouldNotifyEarthquake(event)) {
-            showToast(event);
-            alertSound.currentTime = 0;
-            alertSound.play().catch(() => {});
+        // 알림에서 오류가 나도 목록 갱신과 자동 선택은 막히지 않게 한다.
+        try {
+            if (isNew && shouldNotifyEarthquake(event)) {
+                showToast(event);
+                alertSound.currentTime = 0;
+                alertSound.play().catch(() => {});
+            }
+        } catch (error) {
+            console.warn('지진 알림 표시 실패:', error);
         }
         queueRender(isNew ? event : null);
     };

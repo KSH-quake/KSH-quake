@@ -443,6 +443,44 @@
         updateQuakeListFilterControls();
     }
     let lastAutoSelectedEarthquakeId = null;
+    // 지금 선택한 지진이 최신이면 새 지진이 올 때 따라가고, 옛 지진을 골라 두었으면 그대로 두고 "새 지진 +N"만 알린다.
+    let followLatest = true;
+    let pendingNewCount = 0;
+    let knownEventKeys = new Set();
+    let lastSelectionFilterSignature = '';
+    const eventKeyOf = eq => eq.eventKey || eq.id;
+
+    // 사용자가 직접 고르거나 접었을 때 map.js의 activateEarthquake가 알려 준다.
+    function noteUserSelection(eq, expanded) {
+        const latest = latestRenderedData[0];
+        followLatest = !expanded || !latest || eventKeyOf(eq) === eventKeyOf(latest);
+        if (followLatest) pendingNewCount = 0;
+        renderNewQuakeBanner();
+    }
+
+    function renderNewQuakeBanner() {
+        const listEl = document.getElementById('history-list');
+        if (!listEl) return;
+        let banner = listEl.querySelector('.new-quake-banner');
+        if (!(pendingNewCount > 0 && !followLatest)) {
+            if (banner) banner.remove();
+            return;
+        }
+        if (!banner) {
+            banner = document.createElement('button');
+            banner.type = 'button';
+            banner.className = 'new-quake-banner';
+            banner.addEventListener('click', () => {
+                const latest = latestRenderedData[0];
+                if (!latest) return;
+                const item = [...listEl.querySelectorAll('.eq-item')].find(node => node.dataset.eventKey === eventKeyOf(latest));
+                listEl.scrollTop = 0;
+                if (item) activateEarthquake(latest, item, { forceExpand: true, scroll: false });
+            });
+            listEl.prepend(banner);
+        }
+        banner.textContent = `새 지진 +${pendingNewCount} · 눌러서 최신 지진 보기`;
+    }
 
     // 새 지진이 올 때마다 지도 점 수백 개를 지웠다 다시 만들면 버벅이므로, 바뀐 것만 더하고 뺀다.
     let latestRenderedData = [];
@@ -588,20 +626,45 @@
             listEl.appendChild(moreButton);
         }
         const latestEarthquake = visibleData[0];
-        const latestEarthquakeId = latestEarthquake?.eventKey || latestEarthquake?.id;
-        const previouslySelected = previouslySelectedId
-            ? visibleData.find(eq => (eq.eventKey || eq.id) === previouslySelectedId)
-            : null;
-        const latestChanged = latestEarthquakeId && latestEarthquakeId !== lastAutoSelectedEarthquakeId;
-        const earthquakeToSelect = latestChanged
-            ? latestEarthquake
-            : previouslySelected || latestEarthquake;
-        if (earthquakeToSelect) {
-            const latestItem = [...listEl.querySelectorAll('.eq-item')]
-                .find(item => item.dataset.eventKey === (earthquakeToSelect.eventKey || earthquakeToSelect.id));
-            if (latestItem) {
-                activateEarthquake(earthquakeToSelect, latestItem, { forceExpand: true, scroll: false });
-                lastAutoSelectedEarthquakeId = latestEarthquakeId;
+        const latestKey = latestEarthquake ? eventKeyOf(latestEarthquake) : null;
+        const itemFor = key => [...listEl.querySelectorAll('.eq-item')].find(node => node.dataset.eventKey === key);
+
+        // 필터가 바뀌면 "새 지진" 기준을 새로 잡고 최신 지진을 따라간다.
+        const filterSignature = `${getSelectedFilterSources().join(',')}#${quakeListFilterSignature()}`;
+        const filterChanged = filterSignature !== lastSelectionFilterSignature;
+        lastSelectionFilterSignature = filterSignature;
+        if (filterChanged) { knownEventKeys = new Set(); pendingNewCount = 0; followLatest = true; }
+        const selectedEq = previouslySelectedId ? visibleData.find(eq => eventKeyOf(eq) === previouslySelectedId) : null;
+        const newcomers = knownEventKeys.size === 0 ? [] : data.filter(eq => !knownEventKeys.has(eventKeyOf(eq)));
+        data.forEach(eq => knownEventKeys.add(eventKeyOf(eq)));
+        if (knownEventKeys.size > 2000) knownEventKeys = new Set(data.map(eventKeyOf));
+
+        // 선택을 그대로 두는 경우: 지도를 다시 움직이지 않고 카드만 다시 펼친다.
+        const restore = eq => {
+            const item = itemFor(eventKeyOf(eq));
+            if (!item) return false;
+            ensureRecordDetail(eq, item);
+            setEarthquakeCardExpanded(item, true);
+            if (typeof fillRegionalIntensity === 'function') fillRegionalIntensity(eq, item);
+            return true;
+        };
+
+        if (!followLatest && selectedEq) {
+            const selectedTime = selectedEq.time.getTime();
+            pendingNewCount += newcomers.filter(eq => eq.time.getTime() > selectedTime).length;
+            restore(selectedEq);
+        } else if (latestEarthquake) {
+            followLatest = true;
+            pendingNewCount = 0;
+            if (latestKey !== lastAutoSelectedEarthquakeId) {
+                const item = itemFor(latestKey);
+                if (item) {
+                    activateEarthquake(latestEarthquake, item, { forceExpand: true, scroll: false, auto: true });
+                    lastAutoSelectedEarthquakeId = latestKey;
+                }
+            } else if (selectedEq) {
+                restore(selectedEq);
             }
         }
+        renderNewQuakeBanner();
     }

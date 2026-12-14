@@ -54,11 +54,8 @@
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             // 기상청 페이지는 EUC-KR이라 UTF-8로 읽다가 깨지면 EUC-KR로 다시 읽는다.
             const bytes = await response.arrayBuffer();
-            try {
-                return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-            } catch (decodeError) {
-                return new TextDecoder('euc-kr').decode(bytes);
-            }
+            const utf8 = new TextDecoder('utf-8').decode(bytes);
+            return utf8.includes('\uFFFD') ? new TextDecoder('euc-kr').decode(bytes) : utf8;
         } finally {
             clearTimeout(timer);
         }
@@ -794,11 +791,15 @@
 
         // 처음 받은 목록은 알리지 않고, 그 뒤에 새로 생긴 지진만 shouldNotifyEarthquake 규칙으로 알린다.
         if (notificationsPrimed) {
-            mergedData.filter(shouldNotifyEarthquake).reverse().forEach(newEq => {
-                showToast(newEq);
-                alertSound.currentTime = 0;
-                alertSound.play().catch(e => console.error('오디오 재생 실패:', e));
-            });
+            try {
+                mergedData.filter(shouldNotifyEarthquake).reverse().forEach(newEq => {
+                    showToast(newEq);
+                    alertSound.currentTime = 0;
+                    alertSound.play().catch(e => console.error('오디오 재생 실패:', e));
+                });
+            } catch (error) {
+                console.warn('지진 알림 표시 실패:', error);
+            }
         } else if (mergedData.length > 0) {
             mergedData.forEach(eq => [eq.id, ...(eq.reports || []).map(report => report.id)].forEach(id => notifiedReportIds.add(id)));
             notificationsPrimed = true;

@@ -22,7 +22,7 @@
 | `GET /api/sources` | 이번 Durable Object 실행 중의 소스 상태 |
 | `GET /health` | 동작 점검 |
 
-수집 기관은 KMA, JMA, CWA(ExpTech 공개 API), CENC(Wolfx 공개 API), EMSC, USGS, INGV, IPGP, USP, GEONET, GFZ, NCEDC, SCEDC, ETHZ, NIEP, NOA, GA, BGS, PHIVOLCS, BMKG, KNMI, AFAD(튀르키예), NRCAN(캐나다)입니다.
+수집 기관은 KMA, JMA, CWA(ExpTech 공개 API), CENC(Wolfx 공개 API), EMSC, USGS, INGV, IPGP, USP, GEONET, GFZ, NCEDC, SCEDC, ETHZ, NIEP, NOA, GA, BGS, PHIVOLCS, BMKG, KNMI, AFAD(튀르키예), NRCAN(캐나다), SSN(멕시코, 주소 설정 시)입니다.
 
 ## 배포 순서
 
@@ -89,6 +89,16 @@
 - `GET /api/cwa/report?id=<보고서 ID>`: ExpTech 지진 보고서 상세(`list`: 현·시별 진도)를 중계합니다.
 
 두 경로가 응답하지 않으면 브라우저가 같은 주소로 직접 받습니다. 일본(JMA)은 기존 `/api/jp/quake`, 중국(CENC)은 최대진도만 발표하므로 지역 목록이 없습니다.
+
+### 멕시코 SSN 켜기
+
+SSN(UNAM)은 공식 REST/JSON API를 공개하지 않습니다. 확인된 공식 자료는 지진 카탈로그 페이지(`http://www2.ssn.unam.mx:8080/catalogo/`)의 CSV 내려받기이고, 열은 `Fecha,Hora,Magnitud,Latitud,Longitud,Profundidad,"Referencia de localizacion","Fecha UTC","Hora UTC","Estatus"`입니다. 내려받기 주소는 문서화돼 있지 않아 코드에 짐작해서 넣지 않았습니다.
+
+1. 브라우저에서 위 카탈로그 페이지를 열어 최근 7일, 모든 규모, CSV 형식으로 내려받습니다. 개발자 도구(F12) → 네트워크 탭에서 CSV를 요청한 주소를 복사합니다.
+2. 주소의 날짜 부분을 `{start}`(시작일), `{end}`(종료일, YYYY-MM-DD)로 바꿔 `wrangler.toml`의 `SSN_CSV_URL`에 넣고 배포합니다. 브라우저 직접 수신용으로는 `public/js/cloudflare-config.js`의 `window.KSH_SSN_CSV_URL`에도 같은 값을 넣습니다.
+3. 비워 두면 SSN은 꺼져 있고(상태에 "not configured") 다른 기관에는 영향이 없습니다.
+
+SSN 보고는 `source: 'SSN'`으로만 만들어지고 다른 기관 자료와 섞이지 않습니다. 같은 지진(3분·1.5° 이내)은 기존 규칙대로 묶이되 SSN 보고는 별도 보고로 남습니다. 카탈로그는 검토를 거친 자료 중심이라 최신 지진 반영이 늦을 수 있고, 규모가 "no calculable"이면 규모 없음으로 표시합니다.
 
 ### 이력 보관 기간
 

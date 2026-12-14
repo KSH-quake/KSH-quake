@@ -53,4 +53,6 @@ export interface Env {
   QUAKE_HUB: DurableObjectNamespace;
   ALLOWED_ORIGINS?: string;
   JPKREQ_WS_URL?: string;
+  // SSN (Mexico) catalog CSV download URL; may contain {start}/{end} (YYYY-MM-DD). Empty = SSN disabled.
+  SSN_CSV_URL?: string;
 }

@@ -1,5 +1,6 @@
 import { buildCorsHeaders } from './http';
 import { buildPruneStatements } from './retention.ts';
+import { configureSsn } from './ssn.ts';
 import { earthquakeSources, limitEventsAcrossSources, limitReportsPerSource, mergeReportsLikeBrowser } from './sources';
 import type { EarthquakeEvent, EarthquakeReport, Env, SourceStatus, StationDelta, StationFrame, StationState } from './types';
 
@@ -79,6 +80,7 @@ export class QuakeHub {
   private stationSocketError: string | null = null;
 
   constructor(private readonly ctx: DurableObjectState, private readonly env: Env) {
+    configureSsn(this.env.SSN_CSV_URL);
     this.ready = this.ctx.blockConcurrencyWhile(() => this.initialize());
   }
 

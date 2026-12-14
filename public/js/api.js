@@ -670,6 +670,68 @@
         }
     }
 
+    // 멕시코 SSN(UNAM) 카탈로그 CSV. 열: Fecha,Hora,Magnitud,Latitud,Longitud,Profundidad,Referencia de localizacion,Fecha UTC,Hora UTC,Estatus
+    function parseCsvLine(line) {
+        const cells = [];
+        let current = '';
+        let quoted = false;
+        for (let index = 0; index < line.length; index += 1) {
+            const char = line[index];
+            if (quoted) {
+                if (char === '"' && line[index + 1] === '"') { current += '"'; index += 1; }
+                else if (char === '"') quoted = false;
+                else current += char;
+            } else if (char === '"') quoted = true;
+            else if (char === ',') { cells.push(current); current = ''; }
+            else current += char;
+        }
+        cells.push(current);
+        return cells.map(cell => cell.trim());
+    }
+
+    function parseSsnCatalogCsv(text) {
+        const strip = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim() !== '');
+        const headerIndex = lines.findIndex(line => strip(line).startsWith('fecha,') && strip(line).includes('magnitud'));
+        if (headerIndex < 0) throw new Error('SSN 카탈로그 머리글을 찾지 못했습니다.');
+        const header = parseCsvLine(lines[headerIndex]).map(strip);
+        const at = name => header.indexOf(name);
+        const col = { mag: at('magnitud'), lat: at('latitud'), lng: at('longitud'), depth: at('profundidad'), place: at('referencia de localizacion'), date: at('fecha utc'), time: at('hora utc') };
+        if (Object.values(col).some(index => index < 0)) throw new Error('SSN 카탈로그 열 구성이 바뀌었습니다.');
+        return lines.slice(headerIndex + 1).map(line => {
+            const cells = parseCsvLine(line);
+            const time = new Date(`${cells[col.date]}T${cells[col.time]}Z`);
+            const lat = parseFloat(cells[col.lat]);
+            const lng = parseFloat(cells[col.lng]);
+            if (Number.isNaN(time.getTime()) || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+            const mag = parseFloat(cells[col.mag]);
+            const depth = parseFloat(cells[col.depth]);
+            return {
+                id: `SSN_${cells[col.date]}T${cells[col.time]}_${lat}_${lng}`,
+                source: 'SSN',
+                place: cells[col.place] || 'México',
+                time, lat, lng,
+                mag: Number.isFinite(mag) ? mag : null,
+                depth: Number.isFinite(depth) ? Math.abs(depth) : '-',
+                rawIntensity: null
+            };
+        }).filter(Boolean).sort((left, right) => right.time - left.time).slice(0, SOURCE_REPORT_LIMIT);
+    }
+
+    async function fetchSSN() {
+        const template = String(window.KSH_SSN_CSV_URL || '').trim();
+        if (!template) return [];
+        try {
+            const day = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+            const url = template.replaceAll('{start}', day(-EARTHQUAKE_HISTORY_DAYS)).replaceAll('{end}', day(1));
+            return parseSsnCatalogCsv(await fetchTextAny(url, { accept: 'text/csv,text/plain,*/*' }));
+        } catch (e) {
+            console.warn('SSN 수신 실패:', e);
+            return [];
+        }
+    }
+    window.KSH_parseSsnCatalogCsv = parseSsnCatalogCsv;
+
     const EARTHQUAKE_SOURCE_FETCHERS = [
         { code: 'KMA', fetcher: fetchKMA },
         { code: 'JMA', fetcher: fetchJMA },
@@ -692,6 +754,7 @@
         { code: 'CWA', fetcher: fetchCWA },
         { code: 'CENC', fetcher: fetchCENC },
         { code: 'KNMI', fetcher: fetchKNMI },
+        { code: 'SSN', fetcher: fetchSSN },
         { code: 'AFAD', fetcher: fetchAFAD },
         { code: 'NRCAN', fetcher: fetchNRCAN }
     ];

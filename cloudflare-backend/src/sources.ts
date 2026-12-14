@@ -1,3 +1,4 @@
+import { fetchSsn } from './ssn.ts';
 import { historyDaysFor } from './retention.ts';
 import type { EarthquakeEvent, EarthquakeReport } from './types';
 
@@ -319,6 +320,8 @@ const fetchAfad = async (): Promise<EarthquakeReport[]> => {
   })).filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null);
 };
 
+const fetchSsnCatalog = () => fetchSsn(url => fetchText(url, { accept: 'text/csv,text/plain,*/*', allowEmpty: true }));
+
 // The remaining two providers below match the original browser collector.
 // They are kept on the server so selecting GA/BGS never relies on a browser
 // CORS proxy or disappears behind the global newest-500 cutoff.
@@ -534,6 +537,7 @@ export const earthquakeSources: EarthquakeSource[] = [
   { code: 'BGS', cadence: 'regional', fetcher: fetchBgs },
   { code: 'PHIVOLCS', cadence: 'regional', fetcher: fetchPhivolcs },
   { code: 'BMKG', cadence: 'regional', fetcher: fetchBmkg },
+  { code: 'SSN', cadence: 'regional', fetcher: fetchSsnCatalog },
   { code: 'AFAD', cadence: 'regional', fetcher: fetchAfad },
   { code: 'NRCAN', cadence: 'regional', fetcher: fdsn('NRCAN', 'https://earthquakescanada.nrcan.gc.ca/fdsnws/event/1/query', 'Canada region') },
   { code: 'KNMI', cadence: 'regional', fetcher: fdsn('KNMI', 'https://rdsa.knmi.nl/fdsnws/event/1/query', 'KNMI region', false, true, '&nodata=404') }

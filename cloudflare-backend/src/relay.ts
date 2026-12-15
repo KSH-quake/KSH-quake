@@ -2,7 +2,7 @@
 // The browser uses these first (no CORS or proxy trouble, one upstream request
 // serves every visitor) and falls back to the upstream sites directly, so
 // Cloudflare mode and direct mode end up showing the same data.
-import { fetchJson, fetchText } from './sources.ts';
+import { fetchJson, fetchSsnCatalog, fetchText } from './sources.ts';
 
 const KMA_INTENSITY_BASE = 'https://www.weather.go.kr/w/XML/INTENSITY/';
 const CWA_REPORT_BASE = 'https://api.core.exptech.dev/api/v2/eq/report/';
@@ -68,3 +68,11 @@ export const cwaReportResponse = (request: Request, ctx: ExecutionContext, cors:
     return { body: JSON.stringify(data), contentType: 'application/json; charset=utf-8' };
   });
 };
+
+// SSN's catalog is a ~700 kB page+file pair on http:8080 that public CORS proxies often refuse,
+// so browsers get the already-parsed newest reports from here instead.
+export const ssnReportsResponse = (request: Request, ctx: ExecutionContext, cors: Headers): Promise<Response> | Response =>
+  cached(request, ctx, cors, 'ssn-reports', async () => ({
+    body: JSON.stringify({ reports: await fetchSsnCatalog() }),
+    contentType: 'application/json; charset=utf-8'
+  }));

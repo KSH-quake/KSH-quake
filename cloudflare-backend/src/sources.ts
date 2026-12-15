@@ -250,15 +250,30 @@ export const parseCencReports = (data: unknown): EarthquakeReport[] =>
 const fetchCenc = async (): Promise<EarthquakeReport[]> =>
   parseCencReports(await fetchJson('https://api.wolfx.jp/cenc_eqlist.json'));
 
-const fetchFdsnText = async (url: string, source: string, placeDefault: string, earthquakeOnly = false): Promise<EarthquakeReport[]> => {
-  const body = await fetchText(url, { accept: 'text/plain,*/*', allowEmpty: true });
-  return body.split(/\r?\n/).filter(line => line && !line.startsWith('#')).map(line => {
+// FDSN "text" output has 13 columns by default, but some services (NRCan) send 8 with the
+// header "#EventID|Time|Latitude|Longitude|Depth/km|MagType|Magnitude|EventLocationName".
+// Columns are therefore found by header name, and the 13-column layout is the fallback.
+export const parseFdsnText = (body: string, source: string, placeDefault: string, earthquakeOnly = false): EarthquakeReport[] => {
+  const lines = body.split(/\r?\n/).filter(line => line.trim() !== '');
+  const headerLine = lines.find(line => line.startsWith('#') && line.includes('|')) || '';
+  const names = headerLine.replace(/^#\s*/, '').split('|').map(value => value.trim().toLowerCase());
+  const find = (...candidates: string[]) => candidates.map(name => names.indexOf(name)).find(index => index >= 0) ?? -1;
+  const at = names.length >= 6 && find('eventid') >= 0
+    ? { id: find('eventid'), time: find('time'), lat: find('latitude'), lng: find('longitude'), depth: find('depth/km', 'depth'),
+        mag: find('magnitude'), place: find('eventlocationname'), type: find('eventtype'), min: names.length }
+    : { id: 0, time: 1, lat: 2, lng: 3, depth: 4, mag: 10, place: 12, type: 13, min: 13 };
+  return lines.filter(line => !line.startsWith('#')).map(line => {
     const column = line.split('|').map(value => value.trim());
-    if (column.length < 13 || (earthquakeOnly && column[13] && !column[13].toLowerCase().includes('earthquake'))) return null;
-    return makeReport({ id: `${source}_${column[0]}`, source, time: column[1], assumeUtc: true, lat: column[2],
-      lng: column[3], depth: column[4], mag: column[10], place: column[12] || placeDefault });
+    if (column.length < at.min) return null;
+    const type = at.type >= 0 ? column[at.type] : '';
+    if (earthquakeOnly && type && !type.toLowerCase().includes('earthquake')) return null;
+    return makeReport({ id: `${source}_${column[at.id]}`, source, time: column[at.time], assumeUtc: true, lat: column[at.lat],
+      lng: column[at.lng], depth: column[at.depth], mag: at.mag >= 0 ? column[at.mag] : null, place: (at.place >= 0 && column[at.place]) || placeDefault });
   }).filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null);
 };
+
+const fetchFdsnText = async (url: string, source: string, placeDefault: string, earthquakeOnly = false): Promise<EarthquakeReport[]> =>
+  parseFdsnText(await fetchText(url, { accept: 'text/plain,*/*', allowEmpty: true }), source, placeDefault, earthquakeOnly);
 
 const fdsnStartDate = (days = 7) => dateDaysAgo(days);
 const fdsn = (
@@ -322,7 +337,7 @@ const fetchAfad = async (): Promise<EarthquakeReport[]> => {
   })).filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null);
 };
 
-const fetchSsnCatalog = () => fetchSsn((url, latin1) => fetchText(url, { accept: 'text/html,application/json,*/*', latin1, deadlineMs: 15_000, timeoutMs: 12_000 }));
+export const fetchSsnCatalog = () => fetchSsn((url, latin1) => fetchText(url, { accept: 'text/html,application/json,*/*', latin1, deadlineMs: 15_000, timeoutMs: 12_000 }));
 
 // The remaining two providers below match the original browser collector.
 // They are kept on the server so selecting GA/BGS never relies on a browser
@@ -532,7 +547,6 @@ export const earthquakeSources: EarthquakeSource[] = [
   { code: 'GFZ', cadence: 'regional', fetcher: fdsn('GFZ', 'https://geofon.gfz-potsdam.de/fdsnws/event/1/query', 'GFZ region') },
   { code: 'NCEDC', cadence: 'regional', fetcher: fdsn('NCEDC', 'https://service.ncedc.org/fdsnws/event/1/query', 'Northern California region', true, true) },
   { code: 'SCEDC', cadence: 'regional', fetcher: fetchScedc },
-  { code: 'ETHZ', cadence: 'regional', fetcher: fdsn('ETHZ', 'https://eida.ethz.ch/fdsnws/event/1/query', 'Switzerland region') },
   { code: 'NIEP', cadence: 'regional', fetcher: fdsn('NIEP', 'https://eida-sc3.infp.ro/fdsnws/event/1/query', 'Romania region', false, false, '', 30) },
   { code: 'NOA', cadence: 'regional', fetcher: fdsn('NOA', 'https://eida.gein.noa.gr/fdsnws/event/1/query', 'Greece region') },
   { code: 'GA', cadence: 'regional', fetcher: fetchGa },

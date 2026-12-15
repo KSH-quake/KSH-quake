@@ -399,30 +399,40 @@
         }
     }
 
+    // FDSN text는 기본 13열이지만 NRCan처럼 8열(#EventID|Time|Latitude|Longitude|Depth/km|MagType|Magnitude|EventLocationName)을
+    // 보내는 곳이 있어, 머리글 이름으로 열을 찾고 없으면 13열 구성을 쓴다. Worker의 parseFdsnText와 같은 규칙이다.
+    function parseFdsnText(text, sourceName, placeDefault, earthquakeOnly = false) {
+        const lines = String(text).split(/\r?\n/).filter(line => line.trim() !== '');
+        const headerLine = lines.find(line => line.startsWith('#') && line.includes('|')) || '';
+        const names = headerLine.replace(/^#\s*/, '').split('|').map(value => value.trim().toLowerCase());
+        const find = (...candidates) => { const hit = candidates.map(name => names.indexOf(name)).find(index => index >= 0); return hit === undefined ? -1 : hit; };
+        const at = names.length >= 6 && find('eventid') >= 0
+            ? { id: find('eventid'), time: find('time'), lat: find('latitude'), lng: find('longitude'), depth: find('depth/km', 'depth'), mag: find('magnitude'), place: find('eventlocationname'), type: find('eventtype'), min: names.length }
+            : { id: 0, time: 1, lat: 2, lng: 3, depth: 4, mag: 10, place: 12, type: 13, min: 13 };
+        return lines.filter(line => !line.startsWith('#')).map(line => {
+            const cols = line.split('|').map(value => value.trim());
+            if (cols.length < at.min) return null;
+            const eventType = (at.type >= 0 ? cols[at.type] || '' : '').toLowerCase();
+            if (earthquakeOnly && eventType && !eventType.includes('earthquake')) return null;
+            return {
+                id: `${sourceName}_${cols[at.id]}`,
+                source: sourceName,
+                place: (at.place >= 0 && cols[at.place]) || placeDefault,
+                time: parseDateValue(cols[at.time], true),
+                lat: parseFloat(cols[at.lat]),
+                lng: parseFloat(cols[at.lng]),
+                mag: at.mag >= 0 ? numberOrZero(cols[at.mag]) : 0,
+                depth: Math.abs(numberOrZero(cols[at.depth])),
+                rawIntensity: null
+            };
+        }).filter(Boolean);
+    }
+    window.KSH_parseFdsnText = parseFdsnText;
+
     async function fetchFDSNText(url, sourceName, placeDefault, options = {}) {
         try {
             const text = await fetchTextAny(url, { accept: 'text/plain,*/*', skipDirect: options.skipDirect });
-            return text.split(/\r?\n/)
-                .filter(line => line && !line.startsWith('#'))
-                .map(line => {
-                    const cols = line.split('|').map(v => v.trim());
-                    if (cols.length < 13) return null;
-                    const eventType = (cols[13] || '').toLowerCase();
-                    if (options.earthquakeOnly && eventType && !eventType.includes('earthquake')) return null;
-
-                    return {
-                        id: `${sourceName}_${cols[0]}`,
-                        source: sourceName,
-                        place: cols[12] || placeDefault,
-                        time: parseDateValue(cols[1], true),
-                        lat: parseFloat(cols[2]),
-                        lng: parseFloat(cols[3]),
-                        mag: numberOrZero(cols[10]),
-                        depth: Math.abs(numberOrZero(cols[4])),
-                        rawIntensity: null
-                    };
-                })
-                .filter(Boolean);
+            return parseFdsnText(text, sourceName, placeDefault, options.earthquakeOnly);
         } catch (e) {
             console.warn(`${sourceName} 수신 실패:`, e);
             return [];
@@ -442,11 +452,6 @@
     async function fetchSCEDC() {
         const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
         return fetchFDSNText(`https://service.scedc.caltech.edu/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'SCEDC', 'Southern California region', { earthquakeOnly: true });
-    }
-
-    async function fetchETHZ() {
-        const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
-        return fetchFDSNText(`https://eida.ethz.ch/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'ETHZ', 'Switzerland region', { earthquakeOnly: true });
     }
 
     async function fetchNIEP() {
@@ -750,11 +755,24 @@
     const SSN_PAGE_URL = 'http://www2.ssn.unam.mx:8080/catalogo/';
     async function fetchSSN() {
         try {
+            const base = String(window.KSH_API_BASE_URL || '').replace(/\/$/, '');
+            if (base) {
+                try { // Worker가 파싱해 둔 최신 보고를 먼저 받는다(공개 프록시가 8080 포트나 700 kB 응답을 막는 경우가 많다).
+                    const data = JSON.parse(await fetchTextAny(`${base}/api/ssn`, { accept: 'application/json', proxy: false, timeoutMs: 15000, deadlineMs: 16000 }));
+                    const relayed = (Array.isArray(data && data.reports) ? data.reports : []).map(item => ({
+                        id: item.id, source: 'SSN', place: item.place || 'México', time: new Date(item.time),
+                        lat: item.lat, lng: item.lng, mag: item.mag, depth: item.depth === null ? '-' : item.depth, rawIntensity: null
+                    })).filter(item => !Number.isNaN(item.time.getTime()));
+                    if (relayed.length) return relayed;
+                } catch (relayError) {
+                    console.warn('SSN 중계 수신 실패, 직접 수신으로 전환:', relayError);
+                }
+            }
             const pageUrl = String(window.KSH_SSN_PAGE_URL || '').trim() || SSN_PAGE_URL;
-            const page = await fetchTextAny(pageUrl, { accept: 'text/html,*/*', latin1: true });
+            const page = await fetchTextAny(pageUrl, { accept: 'text/html,*/*', latin1: true, timeoutMs: 15000, deadlineMs: 16000 });
             const match = /json\/(\w+_rows\.json)/.exec(page);
             if (!match) throw new Error('SSN rows 파일 이름을 찾지 못했습니다.');
-            return parseSsnCatalogCsv(await fetchTextAny(new URL(`json/${match[1]}`, pageUrl).toString(), { accept: 'application/json,*/*' }));
+            return parseSsnCatalogCsv(await fetchTextAny(new URL(`json/${match[1]}`, pageUrl).toString(), { accept: 'application/json,*/*', timeoutMs: 15000, deadlineMs: 16000 }));
         } catch (e) {
             console.warn('SSN 수신 실패:', e);
             return [];
@@ -774,7 +792,6 @@
         { code: 'GFZ', fetcher: fetchGFZ },
         { code: 'NCEDC', fetcher: fetchNCEDC },
         { code: 'SCEDC', fetcher: fetchSCEDC },
-        { code: 'ETHZ', fetcher: fetchETHZ },
         { code: 'NIEP', fetcher: fetchNIEP },
         { code: 'NOA', fetcher: fetchNOA },
         { code: 'GA', fetcher: fetchGA },

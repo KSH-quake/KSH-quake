@@ -4,6 +4,9 @@
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
 export const HISTORY_DAYS_DEFAULT = 7;
+// Agencies that are no longer collected: events reported only by them are deleted.
+export const REMOVED_SOURCES = ['ETHZ'];
+
 export const HISTORY_DAYS_BY_SOURCE: Record<string, number> = { KMA: 14, BGS: 30, NIEP: 30 };
 
 export const historyDaysFor = (source: string): number =>
@@ -23,7 +26,11 @@ const sourcesWithDays = (days: number) =>
 // reported by an agency whose window is still open.
 export const buildPruneStatements = (now: number): Array<{ sql: string; bindings: Array<string | number> }> => {
   const windows = [...new Set([HISTORY_DAYS_DEFAULT, ...Object.values(HISTORY_DAYS_BY_SOURCE)])].sort((a, b) => b - a);
-  return windows.map((days, index) => {
+  const removed = {
+    sql: `DELETE FROM event_groups WHERE json_array_length(event_json, '$.sources') > 0 AND NOT EXISTS (SELECT 1 FROM json_each(event_groups.event_json, '$.sources') WHERE value NOT IN (${REMOVED_SOURCES.map(() => '?').join(',')}))`,
+    bindings: [...REMOVED_SOURCES]
+  };
+  return [...windows.map((days, index) => {
     const longer = windows.slice(0, index);
     const protectedSources = longer.length ? sourcesWithDays(Math.min(...longer)) : [];
     const guard = protectedSources.length
@@ -33,5 +40,5 @@ export const buildPruneStatements = (now: number): Array<{ sql: string; bindings
       sql: `DELETE FROM event_groups WHERE time_ms < ?${guard}`,
       bindings: [now - days * DAY_MS, ...protectedSources]
     };
-  });
+  }), removed];
 };

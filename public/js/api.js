@@ -689,7 +689,34 @@
         return cells.map(cell => cell.trim());
     }
 
+    function parseSsnRowsJson(text) {
+        const rows = JSON.parse(text);
+        if (!Array.isArray(rows)) throw new Error('SSN rows JSON 형식이 아닙니다.');
+        return rows.map(row => {
+            const stamp = /(\d{4}-\d{2}-\d{2})\D+(\d{2}:\d{2}:\d{2})/.exec(String((row && row.datetimeutc) || ''));
+            const lat = Number(row && row.latitude);
+            const lng = Number(row && row.longitude);
+            if (!stamp || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+            const time = new Date(`${stamp[1]}T${stamp[2]}Z`);
+            if (Number.isNaN(time.getTime())) return null;
+            const magRaw = row.magnitude && row.magnitude.value;
+            const depthRaw = row.depth && row.depth.value;
+            const mag = magRaw === '' || magRaw == null ? NaN : Number(magRaw);
+            const depth = depthRaw === '' || depthRaw == null ? NaN : Number(depthRaw);
+            return {
+                id: `SSN_${stamp[1]}T${stamp[2]}_${lat}_${lng}`,
+                source: 'SSN',
+                place: String((row.location && row.location.value) || 'México').trim(),
+                time, lat, lng,
+                mag: Number.isFinite(mag) ? mag : null,
+                depth: Number.isFinite(depth) ? Math.abs(depth) : '-',
+                rawIntensity: null
+            };
+        }).filter(Boolean).sort((left, right) => right.time - left.time).slice(0, SOURCE_REPORT_LIMIT);
+    }
+
     function parseSsnCatalogCsv(text) {
+        if (String(text).replace(/^\uFEFF/, '').trimStart().startsWith('[')) return parseSsnRowsJson(text);
         const strip = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
         const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim() !== '');
         const headerIndex = lines.findIndex(line => strip(line).startsWith('fecha,') && strip(line).includes('magnitud'));

@@ -25,7 +25,36 @@ export const splitCsvLine = (line: string): string[] => {
 
 const normalize = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
+// The catalog page itself loads a "<id>_rows.json" file (verified sample): items carry datetimeutc
+// ("2026-12-01  &nbsp; 06:03:11"), location.value, latitude, longitude, depth.value, magnitude.value.
+export const parseSsnRowsJson = (text: string): EarthquakeReport[] => {
+  const rows = JSON.parse(text);
+  if (!Array.isArray(rows)) throw new Error('SSN rows JSON is not a list');
+  const reports: EarthquakeReport[] = [];
+  rows.forEach((row: any) => {
+    const stamp = /(\d{4}-\d{2}-\d{2})\D+(\d{2}:\d{2}:\d{2})/.exec(String(row?.datetimeutc ?? ''));
+    const lat = Number(row?.latitude);
+    const lng = Number(row?.longitude);
+    if (!stamp || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    const timeMs = Date.parse(`${stamp[1]}T${stamp[2]}Z`);
+    if (!Number.isFinite(timeMs)) return;
+    const magnitude = Number(row?.magnitude?.value);
+    const depth = Number(row?.depth?.value); // depth.options.sortValue is only a sort key, not the depth
+    reports.push({
+      id: `SSN_${stamp[1]}T${stamp[2]}_${lat}_${lng}`,
+      source: 'SSN', time: new Date(timeMs).toISOString(), timeMs, lat, lng,
+      mag: row?.magnitude?.value !== '' && row?.magnitude?.value != null && Number.isFinite(magnitude) ? magnitude : null,
+      depth: row?.depth?.value !== '' && row?.depth?.value != null && Number.isFinite(depth) ? Math.abs(depth) : null,
+      rawIntensity: null,
+      place: String(row?.location?.value || 'México').trim(),
+      collectedAt: new Date().toISOString()
+    });
+  });
+  return reports.sort((left, right) => right.timeMs - left.timeMs);
+};
+
 export const parseSsnCatalogCsv = (text: string): EarthquakeReport[] => {
+  if (text.replace(/^﻿/, '').trimStart().startsWith('[')) return parseSsnRowsJson(text);
   const lines = text.replace(/^﻿/, '').split(/\r?\n/).filter(line => line.trim() !== '');
   const headerIndex = lines.findIndex(line => normalize(line).startsWith('fecha,') && normalize(line).includes('magnitud'));
   if (headerIndex < 0) throw new Error('SSN catalog header not found');

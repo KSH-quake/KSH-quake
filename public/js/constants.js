@@ -35,7 +35,8 @@
         knmi: 'KNMI',
         ssn: 'SSN',
         afad: 'AFAD',
-        nrcan: 'NRCAN'
+        nrcan: 'NRCAN',
+        ipma: 'IPMA'
     };
 
     function getSelectedFilterSources() {
@@ -108,7 +109,8 @@
         knmi: { center: [16.0, -62.0], zoom: 5 },
         ssn: { center: [23.0, -102.0], zoom: 5 },
         afad: { center: [39.0, 35.0], zoom: 6 },
-        nrcan: { center: [56.0, -100.0], zoom: 3 }
+        nrcan: { center: [56.0, -100.0], zoom: 3 },
+        ipma: { center: [37.5, -9.0], zoom: 5 }
     };
 
     const prefCoords = {

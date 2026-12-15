@@ -431,7 +431,10 @@
 
     async function fetchFDSNText(url, sourceName, placeDefault, options = {}) {
         try {
-            const text = await fetchTextAny(url, { accept: 'text/plain,*/*', skipDirect: options.skipDirect });
+            const text = await fetchTextAny(url, {
+                accept: 'text/plain,*/*', skipDirect: options.skipDirect,
+                timeoutMs: options.timeoutMs, deadlineMs: options.deadlineMs
+            });
             return parseFdsnText(text, sourceName, placeDefault, options.earthquakeOnly);
         } catch (e) {
             console.warn(`${sourceName} 수신 실패:`, e);
@@ -456,12 +459,57 @@
 
     async function fetchNIEP() {
         const startDate = getHistoryLimitDateString(EXTENDED_HISTORY_SOURCE_DAYS);
-        return fetchFDSNText(`https://eida-sc3.infp.ro/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'NIEP', 'Romania region', { earthquakeOnly: true });
+        return fetchFDSNText(`https://eida-sc3.infp.ro/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'NIEP', 'Romania region', {
+            timeoutMs: 15000, deadlineMs: 18000
+        });
     }
 
     async function fetchNOA() {
         const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
-        return fetchFDSNText(`https://eida.gein.noa.gr/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'NOA', 'Greece region', { earthquakeOnly: true });
+        let lastError = null;
+        for (const node of ['https://eida.gein.noa.gr', 'https://eida2.gein.noa.gr']) {
+            try {
+                const text = await fetchTextAny(`${node}/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, {
+                    accept: 'text/plain,*/*', timeoutMs: 12000, deadlineMs: 14000
+                });
+                const reports = parseFdsnText(text, 'NOA', 'Greece region', true);
+                if (reports.length) return reports;
+            } catch (error) {
+                lastError = error;
+            }
+        }
+        if (lastError) throw lastError;
+        return [];
+    }
+
+    function parseIPMA(data) {
+        const rows = Array.isArray(data?.data) ? data.data : [];
+        return rows.map(item => {
+            const time = item.time || item.datetime || (item.data ? `${item.data}T${item.hora || '00:00:00'}` : null);
+            const lat = item.lat ?? item.latitude;
+            const lng = item.lon ?? item.longitude;
+            const rawMagnitude = item.magnitud ?? item.magnitude ?? item.mag;
+            const magnitude = Number.parseFloat(String(rawMagnitude ?? '').replace(/[^\d.\-]/g, ''));
+            const parsedDepth = Number.parseFloat(String(item.depth ?? '').replace(/[^\d.\-]/g, ''));
+            return {
+                id: `IPMA_${item.eventID || item.id || `${time}_${lat}_${lng}`}`,
+                source: 'IPMA',
+                place: item.local || item.locality || item.location || 'Portugal region',
+                time: parseDateValue(time, true),
+                lat: parseFloat(lat),
+                lng: parseFloat(lng),
+                mag: Number.isFinite(magnitude) && magnitude !== -99 ? magnitude : null,
+                depth: Number.isFinite(parsedDepth) ? Math.abs(parsedDepth) : null,
+                rawIntensity: null
+            };
+        }).filter(item => item.time instanceof Date && Number.isFinite(item.time.getTime())
+            && Number.isFinite(item.lat) && Number.isFinite(item.lng))
+            .sort((left, right) => right.time - left.time)
+            .slice(0, 100);
+    }
+
+    async function fetchIPMA() {
+        return parseIPMA(await fetchJSONAny('https://api.ipma.pt/open-data/observation/seismic/7.json'));
     }
 
     async function fetchGA() {
@@ -803,7 +851,8 @@
         { code: 'KNMI', fetcher: fetchKNMI },
         { code: 'SSN', fetcher: fetchSSN },
         { code: 'AFAD', fetcher: fetchAFAD },
-        { code: 'NRCAN', fetcher: fetchNRCAN }
+        { code: 'NRCAN', fetcher: fetchNRCAN },
+        { code: 'IPMA', fetcher: fetchIPMA }
     ];
 
     function getSourceRefreshInterval(code) {

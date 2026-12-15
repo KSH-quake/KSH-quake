@@ -278,11 +278,33 @@ const fetchFdsnText = async (url: string, source: string, placeDefault: string, 
 const fdsnStartDate = (days = 7) => dateDaysAgo(days);
 const fdsn = (
   source: string, host: string, place: string, explicitMidnight = false,
-  earthquakeOnly = false, extra = '', historyDays = 7
+  earthquakeOnly = false, extra = '', historyDays = 7,
+  fetchOptions: Pick<FetchOptions, 'timeoutMs' | 'deadlineMs'> = {}
 ) => async () => {
   const startDate = fdsnStartDate(historyDays);
   const start = explicitMidnight ? `${startDate}T00:00:00` : startDate;
-  return fetchFdsnText(`${host}?format=text&starttime=${start}&limit=100&orderby=time${extra}`, source, place, earthquakeOnly);
+  const body = await fetchText(`${host}?format=text&starttime=${start}&limit=100&orderby=time${extra}`, {
+    accept: 'text/plain,*/*', allowEmpty: true, ...fetchOptions
+  });
+  return parseFdsnText(body, source, place, earthquakeOnly);
+};
+
+const NOA_NODES = ['https://eida.gein.noa.gr', 'https://eida2.gein.noa.gr'];
+const fetchNoa = async (): Promise<EarthquakeReport[]> => {
+  let lastError: unknown = null;
+  for (const node of NOA_NODES) {
+    try {
+      const body = await fetchText(`${node}/fdsnws/event/1/query?format=text&starttime=${fdsnStartDate()}&limit=100&orderby=time`, {
+        accept: 'text/plain,*/*', allowEmpty: true, timeoutMs: 12_000, deadlineMs: 14_000
+      });
+      const reports = parseFdsnText(body, 'NOA', 'Greece region', true);
+      if (reports.length) return reports;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  if (lastError) throw lastError;
+  return [];
 };
 
 // SCEDC is collected in the background poll, not on the browser request path.
@@ -336,6 +358,32 @@ const fetchAfad = async (): Promise<EarthquakeReport[]> => {
     place: `${record.location || 'Türkiye'}${record.country && record.country !== 'Türkiye' ? ` (${record.country})` : ''}`
   })).filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null);
 };
+
+export const parseIpmaReports = (data: unknown): EarthquakeReport[] =>
+  (Array.isArray((data as any)?.data) ? (data as any).data : [])
+    .map((item: any) => {
+      const time = item.time || item.datetime || (item.data ? `${item.data}T${item.hora || '00:00:00'}` : null);
+      const magnitude = numberOrNull(item.magnitud ?? item.magnitude ?? item.mag);
+      const lat = item.lat ?? item.latitude;
+      const lng = item.lon ?? item.longitude;
+      return makeReport({
+        id: `IPMA_${item.eventID || item.id || `${time}_${lat}_${lng}`}`,
+        source: 'IPMA',
+        time,
+        assumeUtc: true,
+        lat,
+        lng,
+        mag: magnitude === -99 ? null : magnitude,
+        depth: item.depth,
+        place: item.local || item.locality || item.location || 'Portugal region'
+      });
+    })
+    .filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null)
+    .sort((left: EarthquakeReport, right: EarthquakeReport) => right.timeMs - left.timeMs)
+    .slice(0, 100);
+
+const fetchIpma = async (): Promise<EarthquakeReport[]> =>
+  parseIpmaReports(await fetchJson('https://api.ipma.pt/open-data/observation/seismic/7.json'));
 
 export const fetchSsnCatalog = () => fetchSsn((url, latin1) => fetchText(url, { accept: 'text/html,application/json,*/*', latin1, deadlineMs: 15_000, timeoutMs: 12_000 }));
 
@@ -547,8 +595,8 @@ export const earthquakeSources: EarthquakeSource[] = [
   { code: 'GFZ', cadence: 'regional', fetcher: fdsn('GFZ', 'https://geofon.gfz-potsdam.de/fdsnws/event/1/query', 'GFZ region') },
   { code: 'NCEDC', cadence: 'regional', fetcher: fdsn('NCEDC', 'https://service.ncedc.org/fdsnws/event/1/query', 'Northern California region', true, true) },
   { code: 'SCEDC', cadence: 'regional', fetcher: fetchScedc },
-  { code: 'NIEP', cadence: 'regional', fetcher: fdsn('NIEP', 'https://eida-sc3.infp.ro/fdsnws/event/1/query', 'Romania region', false, false, '', 30) },
-  { code: 'NOA', cadence: 'regional', fetcher: fdsn('NOA', 'https://eida.gein.noa.gr/fdsnws/event/1/query', 'Greece region') },
+  { code: 'NIEP', cadence: 'regional', fetcher: fdsn('NIEP', 'https://eida-sc3.infp.ro/fdsnws/event/1/query', 'Romania region', false, false, '', 30, { timeoutMs: 15_000, deadlineMs: 18_000 }) },
+  { code: 'NOA', cadence: 'regional', fetcher: fetchNoa },
   { code: 'GA', cadence: 'regional', fetcher: fetchGa },
   { code: 'BGS', cadence: 'regional', fetcher: fetchBgs },
   { code: 'PHIVOLCS', cadence: 'regional', fetcher: fetchPhivolcs },
@@ -556,5 +604,6 @@ export const earthquakeSources: EarthquakeSource[] = [
   { code: 'SSN', cadence: 'regional', fetcher: fetchSsnCatalog },
   { code: 'AFAD', cadence: 'regional', fetcher: fetchAfad },
   { code: 'NRCAN', cadence: 'regional', fetcher: fdsn('NRCAN', 'https://earthquakescanada.nrcan.gc.ca/fdsnws/event/1/query', 'Canada region') },
-  { code: 'KNMI', cadence: 'regional', fetcher: fdsn('KNMI', 'https://rdsa.knmi.nl/fdsnws/event/1/query', 'KNMI region', false, true, '&nodata=404') }
+  { code: 'KNMI', cadence: 'regional', fetcher: fdsn('KNMI', 'https://rdsa.knmi.nl/fdsnws/event/1/query', 'KNMI region', false, true, '&nodata=404') },
+  { code: 'IPMA', cadence: 'regional', fetcher: fetchIpma }
 ];

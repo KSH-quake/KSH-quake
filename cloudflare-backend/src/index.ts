@@ -148,7 +148,7 @@ const degradedResponse = async (request: Request, env: Env, reason: unknown) => 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
-    configureSsn(env.SSN_CSV_URL);
+    configureSsn(env.SSN_PAGE_URL);
     const cors = corsHeaders(request, env);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (!url.pathname.startsWith('/api/') && url.pathname !== '/health') return json({ error: 'Not found' }, 404, cors);

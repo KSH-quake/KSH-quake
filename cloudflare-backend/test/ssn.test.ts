@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { configureSsn, fetchSsn, parseSsnCatalogCsv, splitCsvLine, ssnUrl } from '../src/ssn.ts';
+import { SSN_PAGE_URL, configureSsn, fetchSsn, findSsnRowsName, parseSsnCatalogCsv, splitCsvLine, ssnPageUrl } from '../src/ssn.ts';
 
 // Header and row shapes copied from the SSN catalog CSV (www2.ssn.unam.mx:8080/catalogo).
 const csv = `Fecha,Hora,Magnitud,Latitud,Longitud,Profundidad,"Referencia de localizacion","Fecha UTC","Hora UTC","Estatus"
@@ -29,13 +29,22 @@ test('rejects a changed catalog layout instead of guessing', () => {
   assert.deepEqual(splitCsvLine('a,"b, c",""'), ['a', 'b, c', '']);
 });
 
-test('is disabled until a download URL is configured, and fills {start}/{end}', async () => {
+test('reads the rows file name from the catalog page and fetches only that file', async () => {
   configureSsn('');
-  await assert.rejects(fetchSsn(async () => csv), /not configured/);
-  configureSsn('http://example.test/cat.csv?from={start}&to={end}');
-  assert.match(ssnUrl(), /from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}/);
-  assert.equal((await fetchSsn(async () => csv)).length, 3);
-  configureSsn('');
+  assert.equal(ssnPageUrl(), SSN_PAGE_URL);
+  const page = `<script>jQuery(function($){ $('#t').footable({
+columns: $.get("http://www2.ssn.unam.mx:8080/catalogo/json/columns.json"),
+rows: $.get("http://www2.ssn.unam.mx:8080/catalogo/json/20261215051247OJWNN_rows.json") }); });</script>`;
+  assert.equal(findSsnRowsName(page), '20261215051247OJWNN_rows.json'); // not columns.json
+  const calls: Array<[string, boolean]> = [];
+  const reports = await fetchSsn(async (url, latin1) => { calls.push([url, latin1]); return calls.length === 1 ? page : rowsJson; });
+  assert.deepEqual(calls, [
+    ['http://www2.ssn.unam.mx:8080/catalogo/', true],
+    ['http://www2.ssn.unam.mx:8080/catalogo/json/20261215051247OJWNN_rows.json', false]
+  ]);
+  assert.equal(reports.length, 2);
+  assert.ok(reports.every(report => report.source === 'SSN'));
+  await assert.rejects(fetchSsn(async () => '<html>changed</html>'), /not found/);
 });
 
 test('the browser parser gives the same events as the Worker parser', () => {

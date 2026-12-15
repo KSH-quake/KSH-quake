@@ -22,7 +22,7 @@
 | `GET /api/sources` | 이번 Durable Object 실행 중의 소스 상태 |
 | `GET /health` | 동작 점검 |
 
-수집 기관은 KMA, JMA, CWA(ExpTech 공개 API), CENC(Wolfx 공개 API), EMSC, USGS, INGV, IPGP, USP, GEONET, GFZ, NCEDC, SCEDC, ETHZ, NIEP, NOA, GA, BGS, PHIVOLCS, BMKG, KNMI, AFAD(튀르키예), NRCAN(캐나다), SSN(멕시코, 주소 설정 시)입니다.
+수집 기관은 KMA, JMA, CWA(ExpTech 공개 API), CENC(Wolfx 공개 API), EMSC, USGS, INGV, IPGP, USP, GEONET, GFZ, NCEDC, SCEDC, ETHZ, NIEP, NOA, GA, BGS, PHIVOLCS, BMKG, KNMI, AFAD(튀르키예), NRCAN(캐나다), SSN(멕시코)입니다.
 
 ## 배포 순서
 
@@ -90,13 +90,15 @@
 
 두 경로가 응답하지 않으면 브라우저가 같은 주소로 직접 받습니다. 일본(JMA)은 기존 `/api/jp/quake`, 중국(CENC)은 최대진도만 발표하므로 지역 목록이 없습니다.
 
-### 멕시코 SSN 켜기
+### 멕시코 SSN
 
-SSN(UNAM)은 공식 REST/JSON API를 공개하지 않습니다. 확인된 공식 자료는 지진 카탈로그 페이지(`http://www2.ssn.unam.mx:8080/catalogo/`)의 CSV 내려받기이고, 열은 `Fecha,Hora,Magnitud,Latitud,Longitud,Profundidad,"Referencia de localizacion","Fecha UTC","Hora UTC","Estatus"`입니다. 내려받기 주소는 문서화돼 있지 않아 코드에 짐작해서 넣지 않았습니다.
+SSN(UNAM)은 공식 REST/JSON API를 공개하지 않습니다. 대신 카탈로그 페이지(`http://www2.ssn.unam.mx:8080/catalogo/`)가 열릴 때마다 서버가 `json/<날짜시각+무작위>_rows.json` 파일을 만들고, 그 이름이 페이지 스크립트에 들어 있습니다(실제 페이지로 확인). 기본 조회는 이번 달 1일부터 현재까지이며 오래된 순입니다. 그래서 **별도 설정 없이** 다음 순서로 받습니다.
 
-1. 브라우저에서 위 카탈로그 페이지를 열어 최근 7일, 모든 규모, CSV 형식으로 내려받습니다. 개발자 도구(F12) → 네트워크 탭에서 CSV를 요청한 주소를 복사합니다.
-2. 주소의 날짜 부분을 `{start}`(시작일), `{end}`(종료일, YYYY-MM-DD)로 바꿔 `wrangler.toml`의 `SSN_CSV_URL`에 넣고 배포합니다. 브라우저 직접 수신용으로는 `public/js/cloudflare-config.js`의 `window.KSH_SSN_CSV_URL`에도 같은 값을 넣습니다.
-3. 비워 두면 SSN은 꺼져 있고(상태에 "not configured") 다른 기관에는 영향이 없습니다.
+1. 카탈로그 페이지(ISO-8859-1)를 받아 `json/…_rows.json` 이름을 찾습니다.
+2. 그 파일(JSON)을 받아 UTC 시각, 규모, 위도·경도, 깊이, 위치를 읽습니다. 규모가 "no calculable"이면 규모 없음, `depth.options.sortValue`는 정렬용이라 쓰지 않습니다.
+3. 페이지 구조가 바뀌어 이름을 못 찾으면 오류를 내고 SSN만 건너뜁니다(다른 기관에는 영향 없음).
+
+주소를 바꿔야 하면 `wrangler.toml`의 `SSN_PAGE_URL`(브라우저는 `window.KSH_SSN_PAGE_URL`)에 페이지 주소를 넣습니다. 비워 두면 위 공식 주소를 씁니다. 한 번에 약 700 kB를 받으므로 5분 주기로만 갱신합니다.
 
 SSN 보고는 `source: 'SSN'`으로만 만들어지고 다른 기관 자료와 섞이지 않습니다. 같은 지진(3분·1.5° 이내)은 기존 규칙대로 묶이되 SSN 보고는 별도 보고로 남습니다. 카탈로그는 검토를 거친 자료 중심이라 최신 지진 반영이 늦을 수 있고, 규모가 "no calculable"이면 규모 없음으로 표시합니다.
 

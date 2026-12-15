@@ -41,7 +41,7 @@
         return `${url}${separator}_=${Date.now()}`;
     }
 
-    async function fetchTextWithTimeout(url, options = {}, timeoutMs = EARTHQUAKE_POLL_TIMEOUT_MS) {
+    async function fetchTextWithTimeout(url, options = {}, timeoutMs = EARTHQUAKE_POLL_TIMEOUT_MS, latin1 = false) {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -54,6 +54,7 @@
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             // 기상청 페이지는 EUC-KR이라 UTF-8로 읽다가 깨지면 EUC-KR로 다시 읽는다.
             const bytes = await response.arrayBuffer();
+            if (latin1) return new TextDecoder('iso-8859-1').decode(bytes); // SSN 카탈로그 페이지는 ISO-8859-1
             const utf8 = new TextDecoder('utf-8').decode(bytes);
             return utf8.includes('\uFFFD') ? new TextDecoder('euc-kr').decode(bytes) : utf8;
         } finally {
@@ -87,7 +88,7 @@
                     options.timeoutMs || EARTHQUAKE_POLL_TIMEOUT_MS,
                     remainingMs
                 );
-                const text = await fetchTextWithTimeout(attemptUrl, { headers }, requestTimeout);
+                const text = await fetchTextWithTimeout(attemptUrl, { headers }, requestTimeout, options.latin1);
                 if (text && text.trim()) return text;
                 lastError = new Error('empty response');
             } catch (e) {
@@ -670,7 +671,7 @@
         }
     }
 
-    // 멕시코 SSN(UNAM) 카탈로그 CSV. 열: Fecha,Hora,Magnitud,Latitud,Longitud,Profundidad,Referencia de localizacion,Fecha UTC,Hora UTC,Estatus
+    // 멕시코 SSN(UNAM) 카탈로그(rows.json 또는 CSV). CSV 열: Fecha,Hora,Magnitud,Latitud,Longitud,Profundidad,Referencia de localizacion,Fecha UTC,Hora UTC,Estatus
     function parseCsvLine(line) {
         const cells = [];
         let current = '';
@@ -745,13 +746,15 @@
         }).filter(Boolean).sort((left, right) => right.time - left.time).slice(0, SOURCE_REPORT_LIMIT);
     }
 
+    // 카탈로그 페이지 스크립트에 조회마다 새로 만들어지는 rows 파일 이름이 들어 있어, 페이지에서 이름을 읽은 뒤 그 파일을 받는다.
+    const SSN_PAGE_URL = 'http://www2.ssn.unam.mx:8080/catalogo/';
     async function fetchSSN() {
-        const template = String(window.KSH_SSN_CSV_URL || '').trim();
-        if (!template) return [];
         try {
-            const day = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
-            const url = template.replaceAll('{start}', day(-EARTHQUAKE_HISTORY_DAYS)).replaceAll('{end}', day(1));
-            return parseSsnCatalogCsv(await fetchTextAny(url, { accept: 'text/csv,text/plain,*/*' }));
+            const pageUrl = String(window.KSH_SSN_PAGE_URL || '').trim() || SSN_PAGE_URL;
+            const page = await fetchTextAny(pageUrl, { accept: 'text/html,*/*', latin1: true });
+            const match = /json\/(\w+_rows\.json)/.exec(page);
+            if (!match) throw new Error('SSN rows 파일 이름을 찾지 못했습니다.');
+            return parseSsnCatalogCsv(await fetchTextAny(new URL(`json/${match[1]}`, pageUrl).toString(), { accept: 'application/json,*/*' }));
         } catch (e) {
             console.warn('SSN 수신 실패:', e);
             return [];

@@ -80,7 +80,7 @@ export class QuakeHub {
   private stationSocketError: string | null = null;
 
   constructor(private readonly ctx: DurableObjectState, private readonly env: Env) {
-    configureSsn(this.env.SSN_CSV_URL);
+    configureSsn(this.env.SSN_PAGE_URL);
     this.ready = this.ctx.blockConcurrencyWhile(() => this.initialize());
   }
 

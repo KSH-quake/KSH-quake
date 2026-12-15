@@ -24,6 +24,6 @@ new_sqlite_classes = ["QuakeHub"]
 # production origin(s), comma-separated, once the site has a final domain.
 ALLOWED_ORIGINS = "*"
 JPKREQ_WS_URL = "wss://jpkreq.com:2053/ws?stationDelta=1"
-# Mexico SSN catalog CSV download URL (see README). Leave empty to keep SSN disabled.
+# Mexico SSN catalog page. Empty = the official default (http://www2.ssn.unam.mx:8080/catalogo/).
 # May contain {start} and {end} (YYYY-MM-DD) placeholders.
-SSN_CSV_URL = ""
+SSN_PAGE_URL = ""

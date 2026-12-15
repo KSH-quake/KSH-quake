@@ -63,6 +63,7 @@ type FetchOptions = {
   timeoutMs?: number;
   deadlineMs?: number;
   allowEmpty?: boolean;
+  latin1?: boolean; // ISO-8859-1 page (SSN catalog): never fall back to EUC-KR
   // Return false for a response that arrived but is not the expected page
   // (a proxy error page, a captcha, a changed layout). fetchText then moves on
   // to the next route instead of returning something that parses to nothing.
@@ -83,7 +84,8 @@ const proxyUrlsFor = (url: string, skipDirect = false) => {
 // This is api.js's direct-then-proxy, seven-second collection policy. It is
 // important for providers that reject one network origin but accept another.
 // weather.go.kr pages are EUC-KR; most other sources are UTF-8. Try UTF-8 first, then EUC-KR.
-export const decodeBody = (bytes: ArrayBuffer): string => {
+export const decodeBody = (bytes: ArrayBuffer, latin1 = false): string => {
+  if (latin1) return new TextDecoder('iso-8859-1').decode(bytes);
   const utf8 = new TextDecoder('utf-8').decode(bytes);
   return utf8.includes('\uFFFD') ? new TextDecoder('euc-kr').decode(bytes) : utf8;
 };
@@ -104,7 +106,7 @@ export const fetchText = async (url: string, options: FetchOptions = {}): Promis
         signal: controller.signal
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const text = decodeBody(await response.arrayBuffer());
+      const text = decodeBody(await response.arrayBuffer(), options.latin1);
       if (!text.trim() && options.allowEmpty) return '';
       if (text.trim()) {
         if (!options.validate || options.validate(text)) return text;
@@ -320,7 +322,7 @@ const fetchAfad = async (): Promise<EarthquakeReport[]> => {
   })).filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null);
 };
 
-const fetchSsnCatalog = () => fetchSsn(url => fetchText(url, { accept: 'text/csv,text/plain,*/*', allowEmpty: true }));
+const fetchSsnCatalog = () => fetchSsn((url, latin1) => fetchText(url, { accept: 'text/html,application/json,*/*', latin1, deadlineMs: 15_000, timeoutMs: 12_000 }));
 
 // The remaining two providers below match the original browser collector.
 // They are kept on the server so selecting GA/BGS never relies on a browser

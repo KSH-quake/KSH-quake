@@ -2,7 +2,7 @@
 // The catalog CSV (http://www2.ssn.unam.mx:8080/catalogo/) has this verified header:
 //   Fecha,Hora,Magnitud,Latitud,Longitud,Profundidad,"Referencia de localizacion","Fecha UTC","Hora UTC","Estatus"
 // Fecha/Hora are Mexico central time; the UTC columns are used so the time is unambiguous.
-// The download URL itself is not published as an API, so it is configured (SSN_CSV_URL) instead of guessed.
+// There is no documented API; the catalog page and its rows file (see below) are what the website itself loads.
 import type { EarthquakeReport } from './types.ts';
 
 export const splitCsvLine = (line: string): string[] => {
@@ -89,15 +89,21 @@ export const parseSsnCatalogCsv = (text: string): EarthquakeReport[] => {
   return reports.sort((left, right) => right.timeMs - left.timeMs);
 };
 
-let configuredUrl = '';
-export const configureSsn = (urlTemplate: string | undefined) => { configuredUrl = (urlTemplate || '').trim(); };
+// The catalog page embeds the name of a freshly generated rows file in its script, e.g.
+//   rows: $.get("http://www2.ssn.unam.mx:8080/catalogo/json/20261215051247OJWNN_rows.json")
+// The name changes on every page load, so it is read from the page instead of being configured.
+// The default view of that file is the current month up to now, oldest first.
+export const SSN_PAGE_URL = 'http://www2.ssn.unam.mx:8080/catalogo/';
 
-const day = (offsetDays: number) => new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
+export const findSsnRowsName = (html: string): string | null => /json\/(\w+_rows\.json)/.exec(html)?.[1] ?? null;
 
-export const ssnUrl = (): string =>
-  configuredUrl.replaceAll('{start}', day(-7)).replaceAll('{end}', day(1));
+let configuredUrl = SSN_PAGE_URL;
+export const configureSsn = (pageUrl: string | undefined) => { configuredUrl = (pageUrl || '').trim() || SSN_PAGE_URL; };
+export const ssnPageUrl = (): string => configuredUrl;
 
-export const fetchSsn = async (fetchText: (url: string) => Promise<string>): Promise<EarthquakeReport[]> => {
-  if (!configuredUrl) throw new Error('SSN_CSV_URL is not configured');
-  return parseSsnCatalogCsv(await fetchText(ssnUrl())).slice(0, 100);
+// fetchText(url, latin1): the catalog page is ISO-8859-1, the rows file is UTF-8.
+export const fetchSsn = async (fetchText: (url: string, latin1: boolean) => Promise<string>): Promise<EarthquakeReport[]> => {
+  const name = findSsnRowsName(await fetchText(configuredUrl, true));
+  if (!name) throw new Error('SSN rows file name not found in the catalog page');
+  return parseSsnCatalogCsv(await fetchText(new URL(`json/${name}`, configuredUrl).toString(), false)).slice(0, 100);
 };

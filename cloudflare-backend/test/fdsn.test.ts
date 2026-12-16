@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { parseFdsnText, parseIpmaReports } from '../src/sources.ts';
-import { buildPruneStatements } from '../src/retention.ts';
+import { buildPruneStatements, buildRemovedSourcesStatement } from '../src/retention.ts';
 
 // NRCan sends 8 columns (shape and values taken from its live FDSN text output).
 const nrcan = `#EventID|Time|Latitude|Longitude|Depth/km|MagType|Magnitude|EventLocationName
@@ -74,7 +74,8 @@ test('parses IPMA records, treats its unknown magnitude sentinel as missing, and
 });
 
 test('events reported only by a removed agency are deleted on prune', () => {
-  const removal = buildPruneStatements(Date.now()).find(statement => statement.sql.includes('NOT IN'));
-  assert.ok(removal);
+  const removal = buildRemovedSourcesStatement();
+  assert.ok(removal.sql.includes('NOT IN'));
+  assert.ok(!buildPruneStatements(Date.now()).some(statement => statement.sql.includes('NOT IN')), 'the purge is not part of the periodic cycle');
   assert.deepEqual(removal.bindings, ['ETHZ', 'NIEP', 'KNMI']);
 });

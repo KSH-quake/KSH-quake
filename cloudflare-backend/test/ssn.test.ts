@@ -83,3 +83,9 @@ test('the browser parser reads rows.json like the Worker parser', () => {
   const worker = parseSsnCatalogCsv(rowsJson).map(item => [item.id, item.time, item.mag, item.depth]);
   assert.deepEqual(JSON.parse(JSON.stringify(browser)), worker);
 });
+
+test('finds the rows file name even when the script concatenates the path', () => {
+  const concatenated = `$.getJSON('http://www2.ssn.unam.mx:8080/catalogo/json/' + '20261215051247OJWNN_rows.json', function(data) {})`;
+  assert.equal(findSsnRowsName(concatenated), '20261215051247OJWNN_rows.json');
+  assert.equal(findSsnRowsName('<html>no file here, columns.json only</html>'), null);
+});

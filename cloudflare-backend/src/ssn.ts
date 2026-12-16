@@ -95,15 +95,18 @@ export const parseSsnCatalogCsv = (text: string): EarthquakeReport[] => {
 // The default view of that file is the current month up to now, oldest first.
 export const SSN_PAGE_URL = 'http://www2.ssn.unam.mx:8080/catalogo/';
 
-export const findSsnRowsName = (html: string): string | null => /json\/(\w+_rows\.json)/.exec(html)?.[1] ?? null;
+// The name is 14 digits (date and time) plus random letters. Matching it alone, rather than the surrounding
+// path, also works when the script builds the URL by concatenation ('json/' + '2026..._rows.json').
+export const findSsnRowsName = (html: string): string | null => /(\d{8,}[A-Za-z0-9]*_rows\.json)/.exec(html)?.[1] ?? null;
 
 let configuredUrl = SSN_PAGE_URL;
 export const configureSsn = (pageUrl: string | undefined) => { configuredUrl = (pageUrl || '').trim() || SSN_PAGE_URL; };
 export const ssnPageUrl = (): string => configuredUrl;
 
 // fetchText(url, latin1): the catalog page is ISO-8859-1, the rows file is UTF-8.
-export const fetchSsn = async (fetchText: (url: string, latin1: boolean) => Promise<string>): Promise<EarthquakeReport[]> => {
-  const name = findSsnRowsName(await fetchText(configuredUrl, true));
+export const fetchSsn = async (fetchText: (url: string, latin1: boolean, validate?: (text: string) => boolean) => Promise<string>): Promise<EarthquakeReport[]> => {
+  // validate: a proxy or error page that lacks the file name makes fetchText try the next route.
+  const name = findSsnRowsName(await fetchText(configuredUrl, true, text => findSsnRowsName(text) !== null));
   if (!name) throw new Error('SSN rows file name not found in the catalog page');
   return parseSsnCatalogCsv(await fetchText(new URL(`json/${name}`, configuredUrl).toString(), false)).slice(0, 100);
 };

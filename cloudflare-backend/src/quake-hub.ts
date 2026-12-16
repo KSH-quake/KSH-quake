@@ -1,5 +1,6 @@
 import { buildCorsHeaders } from './http';
-import { buildPruneStatements } from './retention.ts';
+import { buildPruneStatements, buildRemovedSourcesStatement } from './retention.ts';
+import { PRUNE_INTERVAL_MS, REPORT_REWRITE_COOLDOWN_MS, WriteBudget, isMaterialChange } from './write-policy.ts';
 import { configureSsn } from './ssn.ts';
 import { earthquakeSources, limitEventsAcrossSources, limitReportsPerSource, mergeReportsLikeBrowser } from './sources';
 import type { EarthquakeEvent, EarthquakeReport, Env, SourceStatus, StationDelta, StationFrame, StationState } from './types';
@@ -68,6 +69,10 @@ export class QuakeHub {
   private lastFastPollAt = 0;
   private lastJmaPollAt = 0;
   private lastRegionalPollAt = 0;
+  private lastPruneAt = 0;
+  private readonly budget = new WriteBudget();
+  private readonly lastReportWrite = new Map<string, number>();
+  private readonly writeStats: Record<string, { inserted: number; updated: number; skipped: number }> = {};
   private readonly sourceStatus = new Map<string, SourceStatus>();
   private dataVersion = 0;
   private mergedCache: { version: number; at: number; events: EarthquakeEvent[] } | null = null;
@@ -89,7 +94,13 @@ export class QuakeHub {
   }
 
   private exec(query: string, ...bindings: SqlValue[]) {
-    this.ctx.storage.sql.exec(query, ...bindings);
+    const cursor = this.ctx.storage.sql.exec(query, ...bindings);
+    cursor.toArray(); // finish the statement so rowsWritten is final
+    this.budget.add(cursor.rowsWritten);
+  }
+
+  private stat(source: string) {
+    return this.writeStats[source] ??= { inserted: 0, updated: 0, skipped: 0 };
   }
 
   private async initialize() {
@@ -111,8 +122,6 @@ export class QuakeHub {
     this.lastStationSnapshotAt = this.rows<{ t: number }>(
       "SELECT COALESCE(MAX(t), 0) AS t FROM station_frames WHERE json_extract(frame_json, '$.kind') = 'snapshot'"
     )[0]?.t || 0;
-    this.lastFastPollAt = Number(this.getMetadata<number>('last_fast_poll_at') || 0);
-    this.lastJmaPollAt = Number(this.getMetadata<number>('last_jma_poll_at') || 0);
     this.lastRegionalPollAt = Number(this.getMetadata<number>('last_regional_poll_at') || 0);
     // A read endpoint must keep working if a free-tier write limit has been
     // reached. Alarm scheduling is therefore intentionally non-blocking.
@@ -282,7 +291,11 @@ export class QuakeHub {
       lastSequence: this.latestSequence(),
       // Sources whose most recent poll failed, so a stale feed is easy to spot.
       failingSources: [...this.sourceStatus.entries()].filter(([, status]) => !status.ok).map(([code]) => code),
-      sourceStatus: Object.fromEntries(this.sourceStatus)
+      sourceStatus: Object.fromEntries(this.sourceStatus),
+      // Rows written today (this Object's own tally) and per-agency write counts since it started,
+      // to spot a feed that churns the database.
+      writeBudget: this.budget.snapshot(),
+      writeStats: this.writeStats
     }, 200, cors);
     return this.json({ error: 'Not found' }, 404, cors);
   }
@@ -303,9 +316,9 @@ export class QuakeHub {
   private currentEvents(limit = 600, requestedSources: string[] = []) {
     // Parsing every stored event is the expensive part of a request. The merged
     // list only changes when a report is written or pruned, so reuse it until
-    // then (with a 60 s ceiling because the merge also depends on today's date).
+    // then (with a 3 min ceiling because the merge also depends on today's date).
     let merged: EarthquakeEvent[];
-    if (this.mergedCache && this.mergedCache.version === this.dataVersion && Date.now() - this.mergedCache.at < 60_000) {
+    if (this.mergedCache && this.mergedCache.version === this.dataVersion && Date.now() - this.mergedCache.at < 180_000) {
       merged = this.mergedCache.events;
     } else {
       const reports = this.rows<{ event_json: string }>(
@@ -402,14 +415,10 @@ export class QuakeHub {
   private async pollSources(cadence: 'fast' | 'regional', announce: boolean, sourceCodes?: string[]) {
     const now = Date.now();
     if (cadence === 'fast') {
-      if (!sourceCodes) {
-        this.lastFastPollAt = now;
-        this.setMetadata('last_fast_poll_at', now);
-      }
-      if (!sourceCodes || sourceCodes.includes('JMA')) {
-        this.lastJmaPollAt = now;
-        this.setMetadata('last_jma_poll_at', now);
-      }
+      // Poll times of the fast feeds are kept in memory only: persisting them
+      // cost one row write every 15-30 seconds, about 9,000 a day.
+      if (!sourceCodes) this.lastFastPollAt = now;
+      if (!sourceCodes || sourceCodes.includes('JMA')) this.lastJmaPollAt = now;
     }
     else { this.lastRegionalPollAt = now; this.setMetadata('last_regional_poll_at', now); }
     const selected = earthquakeSources.filter(source =>
@@ -457,8 +466,9 @@ export class QuakeHub {
       const index = event.reports.findIndex(item => item.id === report.id);
       const previous = index >= 0 ? event.reports[index] : null;
       // Polling is frequent, but upstream reports rarely change. Do not write
-      // identical reports back to Durable Object SQLite on every poll.
-      if (previous && this.sameReport(previous, report)) return;
+      // identical (or only trivially different) reports back to SQLite on every poll.
+      if (previous && (this.sameReport(previous, report) || !this.mayRewrite(previous, report))) { this.stat(report.source).skipped += 1; return; }
+      if (!this.budget.allowsUpdate()) { this.stat(report.source).skipped += 1; return; }
       if (index >= 0) event.reports[index] = report;
       else event.reports.push(report);
       event.reports.sort((left, right) => right.timeMs - left.timeMs);
@@ -468,6 +478,8 @@ export class QuakeHub {
         'UPDATE event_groups SET time_ms = ?, lat = ?, lng = ?, event_json = ?, updated_at = ? WHERE event_key = ?',
         event.timeMs, event.lat, event.lng, JSON.stringify(event), Date.now(), existing.event_key
       );
+      this.lastReportWrite.set(report.id, Date.now());
+      this.stat(report.source).updated += 1;
       this.dataVersion += 1;
       return;
     }
@@ -484,7 +496,8 @@ export class QuakeHub {
       const event = safeJson<EarthquakeEvent | null>(matched.json, null);
       if (!event) return;
       const previous = event.reports.find(item => item.id === report.id);
-      if (previous && this.sameReport(previous, report)) return;
+      if (previous && (this.sameReport(previous, report) || !this.mayRewrite(previous, report))) { this.stat(report.source).skipped += 1; return; }
+      if (!this.budget.allowsUpdate()) { this.stat(report.source).skipped += 1; return; }
       event.reports.push(report);
       event.reports.sort((left, right) => right.timeMs - left.timeMs);
       event.sources = [...new Set(event.reports.map(item => item.source))];
@@ -494,10 +507,13 @@ export class QuakeHub {
         event.timeMs, event.lat, event.lng, JSON.stringify(event), now, matched.event_key
       );
       this.exec('INSERT INTO report_map (report_id, event_key) VALUES (?, ?)', report.id, matched.event_key);
+      this.lastReportWrite.set(report.id, Date.now());
+      this.stat(report.source).inserted += 1;
       this.dataVersion += 1;
       return;
     }
 
+    if (!this.budget.allowsInsert()) { this.stat(report.source).skipped += 1; return; }
     const eventKey = `eq_${report.id.replace(/[^a-zA-Z0-9_.-]/g, '_')}`;
     const event: EarthquakeEvent = { ...report, eventKey, sources: [report.source], reports: [report] };
     this.exec(
@@ -505,6 +521,8 @@ export class QuakeHub {
       eventKey, report.timeMs, report.lat, report.lng, JSON.stringify(event), now, now
     );
     this.exec('INSERT INTO report_map (report_id, event_key) VALUES (?, ?)', report.id, eventKey);
+    this.lastReportWrite.set(report.id, Date.now());
+    this.stat(report.source).inserted += 1;
     this.dataVersion += 1;
     if (!announce) return;
     if (announce) this.publishEvent(event, now);
@@ -515,6 +533,13 @@ export class QuakeHub {
     const sequence = this.latestSequence();
     this.streamClients.forEach(client => this.writeStream(client, `id: ${sequence}\nevent: earthquake\ndata: ${JSON.stringify(event)}\n\n`));
     this.socketClients.forEach(client => this.writeSocket(client, { type: 'earthquake', sequence, event }));
+  }
+
+  // A stored report is rewritten only for a material change, and not again within the cooldown.
+  private mayRewrite(previous: EarthquakeReport, report: EarthquakeReport) {
+    if (!isMaterialChange(previous, report)) return false;
+    const last = this.lastReportWrite.get(report.id);
+    return last === undefined || Date.now() - last >= REPORT_REWRITE_COOLDOWN_MS;
   }
 
   private sameReport(left: EarthquakeReport, right: EarthquakeReport) {
@@ -643,16 +668,28 @@ export class QuakeHub {
   }
 
   private prune(now: number) {
+    // Retention windows are days long, so checking every 15 s only re-reads the
+    // whole table. Once per PRUNE_INTERVAL_MS is plenty.
+    if (now - this.lastPruneAt < PRUNE_INTERVAL_MS) return;
+    this.lastPruneAt = now;
+    let removed = 0;
+    const run = (sql: string, bindings: Array<string | number>) => {
+      const deletion = this.ctx.storage.sql.exec(sql, ...bindings);
+      deletion.toArray(); // finish the statement so rowsWritten is final
+      this.budget.add(deletion.rowsWritten);
+      removed += deletion.rowsWritten;
+    };
+    // Agencies that are no longer collected: delete their events once, not on every alarm.
+    if (!this.getMetadata<boolean>('removed_sources_purged_v2')) {
+      const purge = buildRemovedSourcesStatement();
+      run(purge.sql, purge.bindings);
+      this.setMetadata('removed_sources_purged_v2', true);
+    }
     // Each agency keeps its own history window (see retention.ts), matching the
     // browser's direct-receive mode.
-    let removed = 0;
-    buildPruneStatements(now).forEach(statement => {
-      const deletion = this.ctx.storage.sql.exec(statement.sql, ...statement.bindings);
-      deletion.toArray(); // finish the statement so rowsWritten is final
-      removed += deletion.rowsWritten;
-    });
+    buildPruneStatements(now).forEach(statement => run(statement.sql, statement.bindings));
     if (removed > 0) this.dataVersion += 1;
-    this.exec('DELETE FROM report_map WHERE event_key NOT IN (SELECT event_key FROM event_groups)');
+    if (removed > 0) this.exec('DELETE FROM report_map WHERE event_key NOT IN (SELECT event_key FROM event_groups)');
     this.exec('DELETE FROM announcements WHERE created_at < ?', now - EARTHQUAKE_RETENTION_MS);
   }
 }

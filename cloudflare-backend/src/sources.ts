@@ -110,7 +110,8 @@ export const fetchText = async (url: string, options: FetchOptions = {}): Promis
       if (!text.trim() && options.allowEmpty) return '';
       if (text.trim()) {
         if (!options.validate || options.validate(text)) return text;
-        lastError = new Error('unexpected response content');
+        // Say which route answered and what it looked like, so a failing feed can be diagnosed from /health.
+        lastError = new Error(`unexpected response content from ${new URL(attempt).host} (${text.length} chars: ${text.replace(/\s+/g, ' ').slice(0, 80)})`);
       } else {
         lastError = new Error('empty response');
       }
@@ -386,7 +387,7 @@ export const parseIpmaReports = (data: unknown): EarthquakeReport[] =>
 const fetchIpma = async (): Promise<EarthquakeReport[]> =>
   parseIpmaReports(await fetchJson('https://api.ipma.pt/open-data/observation/seismic/7.json'));
 
-export const fetchSsnCatalog = () => fetchSsn((url, latin1) => fetchText(url, { accept: 'text/html,application/json,*/*', latin1, deadlineMs: 15_000, timeoutMs: 12_000 }));
+export const fetchSsnCatalog = () => fetchSsn((url, latin1, validate) => fetchText(url, { accept: 'text/html,application/json,*/*', latin1, validate, deadlineMs: 15_000, timeoutMs: 12_000 }));
 
 // The remaining two providers below match the original browser collector.
 // They are kept on the server so selecting GA/BGS never relies on a browser

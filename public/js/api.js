@@ -89,8 +89,12 @@
                     remainingMs
                 );
                 const text = await fetchTextWithTimeout(attemptUrl, { headers }, requestTimeout, options.latin1);
-                if (text && text.trim()) return text;
-                lastError = new Error('empty response');
+                if (text && text.trim()) {
+                    if (!options.validate || options.validate(text)) return text;
+                    lastError = new Error('unexpected response content'); // 프록시 오류 페이지 등은 다음 경로로 넘어간다
+                } else {
+                    lastError = new Error('empty response');
+                }
             } catch (e) {
                 lastError = e;
             }
@@ -805,8 +809,10 @@
                 }
             }
             const pageUrl = String(window.KSH_SSN_PAGE_URL || '').trim() || SSN_PAGE_URL;
-            const page = await fetchTextAny(pageUrl, { accept: 'text/html,*/*', latin1: true, timeoutMs: 15000, deadlineMs: 16000 });
-            const match = /json\/(\w+_rows\.json)/.exec(page);
+            // 파일 이름은 14자리 날짜·시각 + 무작위 문자다. 주소를 '+'로 이어 붙인 스크립트에서도 찾도록 이름만 찾는다.
+            const rowsName = text => /(\d{8,}[A-Za-z0-9]*_rows\.json)/.exec(text);
+            const page = await fetchTextAny(pageUrl, { accept: 'text/html,*/*', latin1: true, timeoutMs: 15000, deadlineMs: 16000, validate: text => rowsName(text) !== null });
+            const match = rowsName(page);
             if (!match) throw new Error('SSN rows 파일 이름을 찾지 못했습니다.');
             return parseSsnCatalogCsv(await fetchTextAny(new URL(`json/${match[1]}`, pageUrl).toString(), { accept: 'application/json,*/*', timeoutMs: 15000, deadlineMs: 16000 }));
         } catch (e) {

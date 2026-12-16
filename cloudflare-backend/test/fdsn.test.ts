@@ -76,5 +76,5 @@ test('parses IPMA records, treats its unknown magnitude sentinel as missing, and
 test('events reported only by a removed agency are deleted on prune', () => {
   const removal = buildPruneStatements(Date.now()).find(statement => statement.sql.includes('NOT IN'));
   assert.ok(removal);
-  assert.deepEqual(removal.bindings, ['ETHZ']);
+  assert.deepEqual(removal.bindings, ['ETHZ', 'NIEP', 'KNMI']);
 });

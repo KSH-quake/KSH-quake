@@ -5,10 +5,10 @@ import { buildPruneStatements, eventHistoryDays, historyDaysFor } from '../src/r
 
 const DAY = 24 * 60 * 60 * 1000;
 
-test('history windows match the browser: KMA 14 days, BGS/NIEP 30, everything else 7', () => {
+test('history windows match the browser: KMA 14 days, BGS 30, everything else 7', () => {
   assert.equal(historyDaysFor('KMA'), 14);
   assert.equal(historyDaysFor('bgs'), 30);
-  assert.equal(historyDaysFor('NIEP'), 30);
+  assert.equal(historyDaysFor('NIEP'), 7); // no longer collected
   assert.equal(historyDaysFor('USGS'), 7);
   assert.equal(historyDaysFor('CWA'), 7);
   assert.equal(eventHistoryDays(['USGS', 'KMA']), 14);
@@ -28,10 +28,10 @@ test('pruning keeps each event for the longest window among its agencies', () =>
   add('kma-15d', 15, ['KMA']);
   add('bgs-20d', 20, ['BGS']);
   add('bgs-31d', 31, ['BGS']);
-  add('niep-usgs-29d', 29, ['USGS', 'NIEP']);
+  add('bgs-usgs-29d', 29, ['USGS', 'BGS']);
 
   buildPruneStatements(now).forEach(({ sql, bindings }) => db.prepare(sql).run(...bindings));
   const kept = (db.prepare('SELECT event_key FROM event_groups ORDER BY event_key').all() as Array<{ event_key: string }>)
     .map(row => row.event_key);
-  assert.deepEqual(kept, ['bgs-20d', 'kma-10d', 'kma-usgs-13d', 'niep-usgs-29d', 'usgs-6d']);
+  assert.deepEqual(kept, ['bgs-20d', 'bgs-usgs-29d', 'kma-10d', 'kma-usgs-13d', 'usgs-6d']);
 });

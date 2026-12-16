@@ -32,7 +32,7 @@
 
     function getSourceHistoryDays(sourceCode) {
         if (sourceCode === 'KMA') return KMA_HISTORY_DAYS;
-        if (sourceCode === 'NIEP' || sourceCode === 'BGS') return EXTENDED_HISTORY_SOURCE_DAYS;
+        if (sourceCode === 'BGS') return EXTENDED_HISTORY_SOURCE_DAYS;
         return EARTHQUAKE_HISTORY_DAYS;
     }
 
@@ -457,13 +457,6 @@
         return fetchFDSNText(`https://service.scedc.caltech.edu/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'SCEDC', 'Southern California region', { earthquakeOnly: true });
     }
 
-    async function fetchNIEP() {
-        const startDate = getHistoryLimitDateString(EXTENDED_HISTORY_SOURCE_DAYS);
-        return fetchFDSNText(`https://eida-sc3.infp.ro/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'NIEP', 'Romania region', {
-            timeoutMs: 15000, deadlineMs: 18000
-        });
-    }
-
     async function fetchNOA() {
         const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
         let lastError = null;
@@ -689,11 +682,6 @@
         }
     }
 
-    async function fetchKNMI() {
-        const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
-        return fetchFDSNText(`https://rdsa.knmi.nl/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time&nodata=404`, 'KNMI', 'KNMI region', { earthquakeOnly: true });
-    }
-
     async function fetchNRCAN() {
         const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
         return fetchFDSNText(`https://earthquakescanada.nrcan.gc.ca/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'NRCAN', 'Canada region');
@@ -840,7 +828,6 @@
         { code: 'GFZ', fetcher: fetchGFZ },
         { code: 'NCEDC', fetcher: fetchNCEDC },
         { code: 'SCEDC', fetcher: fetchSCEDC },
-        { code: 'NIEP', fetcher: fetchNIEP },
         { code: 'NOA', fetcher: fetchNOA },
         { code: 'GA', fetcher: fetchGA },
         { code: 'BGS', fetcher: fetchBGS },
@@ -848,7 +835,6 @@
         { code: 'BMKG', fetcher: fetchBMKG },
         { code: 'CWA', fetcher: fetchCWA },
         { code: 'CENC', fetcher: fetchCENC },
-        { code: 'KNMI', fetcher: fetchKNMI },
         { code: 'SSN', fetcher: fetchSSN },
         { code: 'AFAD', fetcher: fetchAFAD },
         { code: 'NRCAN', fetcher: fetchNRCAN },

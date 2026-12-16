@@ -596,7 +596,6 @@ export const earthquakeSources: EarthquakeSource[] = [
   { code: 'GFZ', cadence: 'regional', fetcher: fdsn('GFZ', 'https://geofon.gfz-potsdam.de/fdsnws/event/1/query', 'GFZ region') },
   { code: 'NCEDC', cadence: 'regional', fetcher: fdsn('NCEDC', 'https://service.ncedc.org/fdsnws/event/1/query', 'Northern California region', true, true) },
   { code: 'SCEDC', cadence: 'regional', fetcher: fetchScedc },
-  { code: 'NIEP', cadence: 'regional', fetcher: fdsn('NIEP', 'https://eida-sc3.infp.ro/fdsnws/event/1/query', 'Romania region', false, false, '', 30, { timeoutMs: 15_000, deadlineMs: 18_000 }) },
   { code: 'NOA', cadence: 'regional', fetcher: fetchNoa },
   { code: 'GA', cadence: 'regional', fetcher: fetchGa },
   { code: 'BGS', cadence: 'regional', fetcher: fetchBgs },
@@ -605,6 +604,5 @@ export const earthquakeSources: EarthquakeSource[] = [
   { code: 'SSN', cadence: 'regional', fetcher: fetchSsnCatalog },
   { code: 'AFAD', cadence: 'regional', fetcher: fetchAfad },
   { code: 'NRCAN', cadence: 'regional', fetcher: fdsn('NRCAN', 'https://earthquakescanada.nrcan.gc.ca/fdsnws/event/1/query', 'Canada region') },
-  { code: 'KNMI', cadence: 'regional', fetcher: fdsn('KNMI', 'https://rdsa.knmi.nl/fdsnws/event/1/query', 'KNMI region', false, true, '&nodata=404') },
   { code: 'IPMA', cadence: 'regional', fetcher: fetchIpma }
 ];

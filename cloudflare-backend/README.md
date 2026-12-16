@@ -22,7 +22,7 @@
 | `GET /api/sources` | 이번 Durable Object 실행 중의 소스 상태 |
 | `GET /health` | 동작 점검 |
 
-수집 기관은 KMA, JMA, CWA(ExpTech 공개 API), CENC(Wolfx 공개 API), EMSC, USGS, INGV, IPGP, USP, GEONET, GFZ, NCEDC, SCEDC, NIEP, NOA, GA, BGS, PHIVOLCS, BMKG, KNMI, AFAD(튀르키예), NRCAN(캐나다), SSN(멕시코)입니다.
+수집 기관은 KMA, JMA, CWA(ExpTech 공개 API), CENC(Wolfx 공개 API), EMSC, USGS, INGV, IPGP, USP, GEONET, GFZ, NCEDC, SCEDC, NOA, GA, BGS, PHIVOLCS, BMKG, AFAD(튀르키예), NRCAN(캐나다), SSN(멕시코), IPMA(포르투갈)입니다.
 
 ## 배포 순서
 
@@ -104,7 +104,7 @@ SSN 보고는 `source: 'SSN'`으로만 만들어지고 다른 기관 자료와 �
 
 ### 이력 보관 기간
 
-지진 이력은 기관별로 보관 기간이 다릅니다: KMA 14일, BGS·NIEP 30일, 그 외 7일. 브라우저 직접 수신과 같은 값이며 `test/parity.test.ts`가 두 방식의 갱신 주기·기관별 상한(100건)·병합·정렬 결과가 같은지 확인합니다.
+지진 이력은 기관별로 보관 기간이 다릅니다: KMA 14일, BGS 30일, 그 외 7일. 브라우저 직접 수신과 같은 값이며 `test/parity.test.ts`가 두 방식의 갱신 주기·기관별 상한(100건)·병합·정렬 결과가 같은지 확인합니다.
 
 ### 자동 배포 (GitHub Actions)
 
@@ -145,7 +145,7 @@ live.addEventListener('message', message => {
 - 첫 수집은 모든 소스의 최근 기록을 데이터베이스에 모은 뒤 WebSocket 초기 스냅샷으로 한 번 전달하며, 새 지진만 announcements에 기록해 실시간으로 전송합니다.
 - JMA 지진 시각은 지진 발생 시각을 JST로 해석합니다. Worker는 JMA를 15초, 주요 소스를 약 30초, 지역 소스를 5분 목표 주기로 확인합니다.
 - 각 기관의 데이터는 최근 100건으로 제한한 뒤 전체를 발생 시각 내림차순으로 병합하며 API 응답은 최대 600건입니다. 사이트는 최신 200건을 먼저 표시하고 `더 보기`로 200건씩 추가 표시합니다.
-- KMA 기록은 14일, NIEP와 BGS 기록은 기관 피드가 더 오래된 최근 이벤트를 제공할 수 있어 30일, 나머지 기관은 7일을 표시합니다.
+- KMA 기록은 14일, BGS 기록은 기관 피드가 더 오래된 최근 이벤트를 제공할 수 있어 30일, 나머지 기관은 7일을 표시합니다.
 - PHIVOLCS 지진 목록은 공식 공개 페이지에서 수집하고, Philippine Standard Time(UTC+8)을 UTC로 변환해 최근 7일의 이벤트를 표시합니다.
 - 지진 이벤트는 발생 시각 3분, 위·경도 거리 1.5도 이내이면 같은 물리 지진으로 병합합니다. 이 값은 `src/quake-hub.ts` 상단에서 조정할 수 있습니다.
 - 지진계 프레임은 30분과 직전 스냅샷만 남습니다. 장기 보관이 필요하면 R2/D1 등 별도 저장소를 추가해야 합니다.

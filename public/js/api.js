@@ -467,7 +467,7 @@
     async function fetchNOA() {
         const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
         let lastError = null;
-        for (const node of ['https://eida.gein.noa.gr', 'https://eida2.gein.noa.gr']) {
+        for (const node of ['https://eida2.gein.noa.gr', 'https://eida.gein.noa.gr']) { // eida2가 빠르고, 본 서버(eida)는 자주 멈춘다
             try {
                 const text = await fetchTextAny(`${node}/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, {
                     accept: 'text/plain,*/*', timeoutMs: 12000, deadlineMs: 14000
@@ -499,7 +499,7 @@
                 lat: parseFloat(lat),
                 lng: parseFloat(lng),
                 mag: Number.isFinite(magnitude) && magnitude !== -99 ? magnitude : null,
-                depth: Number.isFinite(parsedDepth) ? Math.abs(parsedDepth) : null,
+                depth: Number.isFinite(parsedDepth) ? Math.abs(parsedDepth) : '-',
                 rawIntensity: null
             };
         }).filter(item => item.time instanceof Date && Number.isFinite(item.time.getTime())

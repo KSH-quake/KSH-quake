@@ -289,7 +289,8 @@ const fdsn = (
   return parseFdsnText(body, source, place, earthquakeOnly);
 };
 
-const NOA_NODES = ['https://eida.gein.noa.gr', 'https://eida2.gein.noa.gr'];
+// eida2 answers quickly with the same NOAIG catalog; the main node (eida) often hangs, so it is the fallback.
+const NOA_NODES = ['https://eida2.gein.noa.gr', 'https://eida.gein.noa.gr'];
 const fetchNoa = async (): Promise<EarthquakeReport[]> => {
   let lastError: unknown = null;
   for (const node of NOA_NODES) {

@@ -56,10 +56,87 @@
         return d.toISOString().split('T')[0];
     }
 
+
+    // 단어 경계를 지켜 바꾸는 외국어 지명·용어(스페인어·포르투갈어·튀르키예어·그리스/캐나다 영어 표기).
+    // 아래 사전의 부분 일치 방식은 짧은 단어를 망가뜨릴 수 있어, 라틴 문자 용어는 이 표로 먼저 바꾼다.
+    const MEXICO_STATES = {
+        AGS: '아과스칼리엔테스', BC: '바하칼리포르니아', BCS: '바하칼리포르니아수르', CAMP: '캄페체', CHIS: '치아파스',
+        CHIH: '치와와', COAH: '코아우일라', COL: '콜리마', DGO: '두랑고', GTO: '과나후아토', GRO: '게레로', HGO: '이달고',
+        JAL: '할리스코', MEX: '멕시코주', MICH: '미초아칸', MOR: '모렐로스', NAY: '나야리트', NL: '누에보레온',
+        OAX: '와하카', PUE: '푸에블라', QRO: '케레타로', QROO: '킨타나로오', SLP: '산루이스포토시', SIN: '시날로아',
+        SON: '소노라', TAB: '타바스코', TAMPS: '타마울리파스', TLAX: '틀락스칼라', VER: '베라크루스', YUC: '유카탄',
+        ZAC: '사카테카스', CDMX: '멕시코시티'
+    };
+    const SPANISH_DIRECTIONS = {
+        NORTE: '북쪽', SUR: '남쪽', ESTE: '동쪽', OESTE: '서쪽', NORESTE: '북동쪽', NOROESTE: '북서쪽', SURESTE: '남동쪽', SUROESTE: '남서쪽'
+    };
+    const LATIN_TERMS = {
+        // 멕시코·스페인어권
+        'frente a las costas de': '앞바다', 'golfo de california': '캘리포니아만', 'golfo de méxico': '멕시코만', 'golfo de mexico': '멕시코만',
+        'océano pacífico': '태평양', 'oceano pacifico': '태평양', 'trinchera mesoamericana': '중앙아메리카 해구', 'mar caribe': '카리브해',
+        'baja california sur': '바하칼리포르니아수르', 'baja california': '바하칼리포르니아', 'ciudad de méxico': '멕시코시티',
+        'guatemala': '과테말라', 'el salvador': '엘살바도르', 'honduras': '온두라스', 'nicaragua': '니카라과', 'costa rica': '코스타리카', 'panamá': '파나마',
+        'costa': '해안', 'golfo': '만', 'sierra': '산악',
+        // 포르투갈(IPMA)
+        'açores': '아조레스', 'acores': '아조레스', 'madeira': '마데이라', 'continente': '포르투갈 본토', 'algarve': '알가르브', 'lisboa': '리스본',
+        'golfo de cadiz': '카디스만', 'golfo de cádiz': '카디스만', 'banco de gorringe': '고링게 해산', 'dorsal média-atlântica': '대서양 중앙해령',
+        'oceano atlântico': '대서양', 'atlântico': '대서양', 'portugal': '포르투갈', 'espanha': '스페인', 'marrocos': '모로코', 'argélia': '알제리',
+        // 그리스(NOA)
+        'dodecanese islands': '도데카니사 제도', 'dodecanese': '도데카니사', 'ionian islands': '이오니아 제도', 'ionian sea': '이오니아해',
+        'aegean sea': '에게해', 'crete': '크레타', 'cyclades': '키클라데스', 'peloponnese': '펠로폰네소스', 'athens': '아테네',
+        'thessaly': '테살리아', 'macedonia': '마케도니아', 'epirus': '에피루스', 'albania': '알바니아', 'bulgaria': '불가리아', 'north macedonia': '북마케도니아',
+        'central mediterranean sea': '지중해 중부', 'eastern mediterranean sea': '지중해 동부', 'greece': '그리스',
+        // 캐나다(NRCan)
+        'british columbia': '브리티시컬럼비아', 'alberta': '앨버타', 'saskatchewan': '서스캐처원', 'manitoba': '매니토바', 'ontario': '온타리오',
+        'quebec': '퀘벡', 'québec': '퀘벡', 'new brunswick': '뉴브런즈윅', 'nova scotia': '노바스코샤', 'newfoundland and labrador': '뉴펀들랜드래브라도',
+        'newfoundland': '뉴펀들랜드', 'yukon': '유콘', 'northwest territories': '노스웨스트 준주', 'nunavut': '누나부트', 'baffin island': '배핀섬',
+        'vancouver island': '밴쿠버섬', 'haida gwaii': '하이다과이', 'queen charlotte islands': '퀸샬럿 제도', 'juan de fuca': '후안데푸카', 'canada': '캐나다',
+        'offshore': '앞바다',
+        // 미국 주(USGS 등)
+        'oklahoma': '오클라호마', 'kansas': '캔자스', 'oregon': '오리건', 'washington': '워싱턴', 'utah': '유타', 'idaho': '아이다호', 'montana': '몬태나',
+        'wyoming': '와이오밍', 'puerto rico': '푸에르토리코', 'new mexico': '뉴멕시코', 'arizona': '애리조나', 'colorado': '콜로라도', 'tennessee': '테네시',
+        'missouri': '미주리', 'arkansas': '아칸소', 'virgin islands': '버진아일랜드',
+        // 튀르키예(AFAD)
+        'akdeniz': '지중해', 'ege denizi': '에게해', 'karadeniz': '흑해', 'marmara denizi': '마르마라해', 'türkiye': '튀르키예', 'turkiye': '튀르키예',
+        'adana': '아다나', 'adıyaman': '아드야만', 'afyonkarahisar': '아피온카라히사르', 'ağrı': '아르', 'aksaray': '악사라이', 'amasya': '아마시아',
+        'ankara': '앙카라', 'antalya': '안탈리아', 'ardahan': '아르다한', 'artvin': '아르트빈', 'aydın': '아이든', 'balıkesir': '발르케시르',
+        'bartın': '바르튼', 'batman': '바트만', 'bayburt': '바이부르트', 'bilecik': '빌레지크', 'bingöl': '빙괼', 'bitlis': '비틀리스',
+        'bolu': '볼루', 'burdur': '부르두르', 'bursa': '부르사', 'çanakkale': '차나칼레', 'çankırı': '찬크르', 'çorum': '초룸',
+        'denizli': '데니즐리', 'diyarbakır': '디야르바크르', 'düzce': '뒤즈제', 'edirne': '에디르네', 'elazığ': '엘라즈', 'erzincan': '에르진잔',
+        'erzurum': '에르주룸', 'eskişehir': '에스키셰히르', 'gaziantep': '가지안테프', 'giresun': '기레순', 'gümüşhane': '귀뮈스하네', 'hakkari': '하카리',
+        'hatay': '하타이', 'iğdır': '으드르', 'isparta': '이스파르타', 'istanbul': '이스탄불', 'i̇stanbul': '이스탄불', 'izmir': '이즈미르', 'i̇zmir': '이즈미르',
+        'kahramanmaraş': '카흐라만마라시', 'karabük': '카라뷔크', 'karaman': '카라만', 'kars': '카르스', 'kastamonu': '카스타모누', 'kayseri': '카이세리',
+        'kırıkkale': '크르크칼레', 'kırklareli': '크르클라렐리', 'kırşehir': '크르셰히르', 'kilis': '킬리스', 'kocaeli': '코자엘리', 'konya': '코니아',
+        'kütahya': '퀴타햐', 'malatya': '말라티아', 'manisa': '마니사', 'mardin': '마르딘', 'mersin': '메르신', 'muğla': '무을라', 'muş': '무슈',
+        'nevşehir': '네브셰히르', 'niğde': '니으데', 'ordu': '오르두', 'osmaniye': '오스마니예', 'rize': '리제', 'sakarya': '사카리아', 'samsun': '삼순',
+        'siirt': '시이르트', 'sinop': '시노프', 'sivas': '시바스', 'şanlıurfa': '샨르우르파', 'şırnak': '쉬르나크', 'tekirdağ': '테키르다으',
+        'tokat': '토카트', 'trabzon': '트라브존', 'tunceli': '툰젤리', 'uşak': '우샤크', 'yalova': '얄로바', 'yozgat': '요즈가트', 'zonguldak': '존굴닥'
+    };
+    const LATIN_TERM_KEYS = Object.keys(LATIN_TERMS).sort((left, right) => right.length - left.length);
+    const LATIN_TERM_PATTERN = LATIN_TERM_KEYS.length
+        ? new RegExp(`(?<![\\p{L}\\p{N}])(${LATIN_TERM_KEYS.map(key => key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, 'giu')
+        : null;
+
+    function translateLatinTerms(text) {
+        return text.replace(LATIN_TERM_PATTERN, match => LATIN_TERMS[match.toLowerCase()] || match);
+    }
+
+    // SSN 표기: "27 km al SUROESTE de PINOTEPA NACIONAL, OAX" -> "PINOTEPA NACIONAL(와하카) 기준 남서쪽 27km 지점"
+    function translateSpanishDistance(text) {
+        const match = /^(\d+(?:\.\d+)?)\s*km\s+al\s+([A-Za-zÁÉÍÓÚáéíóú]+)\s+de\s+(.+)$/i.exec(text);
+        if (!match) return text;
+        const direction = SPANISH_DIRECTIONS[match[2].toUpperCase()];
+        if (!direction) return text;
+        let place = match[3].trim();
+        const state = /^(.*?),\s*([A-Za-z]{1,5})\.?$/.exec(place);
+        if (state && MEXICO_STATES[state[2].toUpperCase()]) place = `${state[1].trim()}(${MEXICO_STATES[state[2].toUpperCase()]})`;
+        return `${place} 기준 ${direction} ${match[1]}km 지점`;
+    }
+
     // 100% 수동 번역 사전
     function translateRegion(text) {
         if (!text) return "";
-        let koText = text;
+        let koText = translateSpanishDistance(String(text).trim());
 
         const dirMap = {
             "N": "북쪽", "S": "남쪽", "E": "동쪽", "W": "서쪽", "NE": "북동쪽", "NW": "북서쪽", "SE": "남동쪽", "SW": "남서쪽",
@@ -141,10 +218,14 @@
             "沖": " 앞바다", "湾": " 만", "海峡": " 해협", "地方": " 지방", "半島": " 반도", "列島": " 열도"
         };
 
+        koText = translateLatinTerms(koText);
+
         const sortedKeys = Object.keys(dictionary).sort((a, b) => b.length - a.length);
         
         for (let key of sortedKeys) {
-            koText = koText.replace(new RegExp(key, "ig"), dictionary[key]);
+            // 영문 용어는 단어 단위로만 바꾼다("ALTAMIRANO" 속의 "iran"이 이란으로 바뀌는 것을 막는다).
+            const pattern = /^[a-z ]+$/i.test(key) ? `(?<![A-Za-z])${key}(?![A-Za-z])` : key;
+            koText = koText.replace(new RegExp(pattern, "ig"), dictionary[key]);
         }
         
         return koText.replace(/\s+/g, ' ').trim();

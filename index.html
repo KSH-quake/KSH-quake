@@ -28,6 +28,12 @@
             <div class="source-info">
                 <span id="conn-status">로딩중...</span>
             </div>
+            <p id="degraded-notice" role="status" hidden>Cloudflare 무료 사용 한도를 넘어 임시로 기관에서 직접 받는 중입니다. 일부 기관은 느리거나 비어 있을 수 있고, 매일 오전 9시(한국 시간) 이후 자동으로 돌아옵니다.</p>
+            <div id="source-status-panel" role="dialog" aria-label="기관별 수신 상태" hidden>
+                <div class="source-status-head"><strong>기관별 수신 상태</strong><button type="button" class="source-status-close" aria-label="닫기">×</button></div>
+                <div class="source-status-summary"></div>
+                <div class="source-status-body"></div>
+            </div>
             <p class="delay-notice">참고용 정보입니다. 기관 발표·수집 과정에서 실제 발생보다 지연될 수 있으며, 재난 대응은 공식 기관의 안내를 따르세요.</p>
             <div class="tabs">
                 <button class="tab-btn active" data-tab="history">실시간 목록</button>
@@ -254,8 +260,9 @@
 <script src="public/js/regional-intensity.js?v=regional-2"></script>
 <script src="public/js/tw-intensity.js?v=tw-1"></script>
 <script src="public/js/ui.js?v=regional-2"></script>
-<script src="public/js/api.js?v=parity-1"></script>
-<script src="public/js/cloudflare-earthquakes.js?v=parity-1"></script>
+<script src="public/js/api.js?v=status-1"></script>
+<script src="public/js/cloudflare-earthquakes.js?v=status-1"></script>
+<script src="public/js/source-status.js?v=status-1"></script>
 <script src="public/js/eew.js?v=monitor-tools-2"></script>
 <script src="public/js/kyoshin.js?v=station-badge-1"></script>
 <script src="public/js/main.js?v=eew-3s-1"></script>

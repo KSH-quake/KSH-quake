@@ -859,8 +859,12 @@
     }
 
     async function fetchSourceSafely(sourceConfig) {
+        const status = sourceState[sourceConfig.code] || (sourceState[sourceConfig.code] = {});
         try {
             const items = await sourceConfig.fetcher();
+            status.lastSuccessAt = Date.now();
+            status.error = null;
+            status.failures = 0;
             if (Array.isArray(items) && items.length > 0) {
                 const cachedById = new Map((sourceCache[sourceConfig.code] || []).map(item => [item.id, item]));
                 items.forEach(item => cachedById.set(item.id, item));
@@ -884,6 +888,8 @@
             };
         } catch (e) {
             console.warn(`${sourceConfig.code} 수신 실패:`, e);
+            status.error = (e && e.message) || String(e);
+            status.failures = (status.failures || 0) + 1;
             return { code: sourceConfig.code, items: sourceCache[sourceConfig.code] || [] };
         }
     }
@@ -1013,6 +1019,24 @@
     }
 
     window.renderCachedEarthquakeData = renderUnifiedDataFromCache;
+
+    // 기관별 수신 상태 패널(source-status.js)에 직접 수신 기록을 넘긴다.
+    window.KSH_getDirectSourceRows = () => EARTHQUAKE_SOURCE_FETCHERS.map(source => {
+        const state = sourceState[source.code] || {};
+        const count = (sourceCache[source.code] || []).length;
+        const failed = Boolean(state.error);
+        return {
+            code: source.code,
+            ok: !failed && (count > 0 || Boolean(state.lastSuccessAt)),
+            count,
+            lastSuccessAt: state.lastSuccessAt || null,
+            error: failed ? state.error : (state.lastSuccessAt ? '' : '아직 수신하지 않았습니다.'),
+            failures: state.failures || 0
+        };
+    });
+    if (!window.KSH_sourceStatusProvider) {
+        window.KSH_sourceStatusProvider = () => ({ mode: 'direct', degraded: false, rows: window.KSH_getDirectSourceRows() });
+    }
 
     async function loadUnifiedDataOnce(options = {}) {
         updateConnectionStatus('빠른 수신 중...');

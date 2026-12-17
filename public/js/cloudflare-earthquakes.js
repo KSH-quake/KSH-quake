@@ -155,7 +155,30 @@
         events = limitEventsFairly([...merged.values()]);
     };
 
+    // 무료 한도를 넘어 Worker가 임시 모드일 때, 목록이 느리거나 비어 보이는 이유를 알려 준다.
+    const syncDegradedNotice = () => {
+        const notice = document.getElementById('degraded-notice');
+        if (notice) notice.hidden = !degraded;
+    };
+
+    // 기관별 수신 상태 패널용. 임시 직접 수신 중에는 브라우저가 받은 기록을 보여 준다.
+    window.KSH_sourceStatusProvider = () => {
+        if (degraded && typeof window.KSH_getDirectSourceRows === 'function') {
+            return { mode: 'worker', degraded: true, rows: window.KSH_getDirectSourceRows() };
+        }
+        const rows = Object.entries(sourceStatus).map(([code, status]) => ({
+            code,
+            ok: status.ok !== false,
+            count: status.count,
+            lastSuccessAt: status.lastSuccessAt || (status.ok ? status.updatedAt : null),
+            error: status.error,
+            failures: status.failures
+        }));
+        return { mode: 'worker', degraded: false, rows };
+    };
+
     const render = ({ newEvent = null } = {}) => {
+        syncDegradedNotice();
         events.sort((left, right) => right.time - left.time);
         events = events.slice(0, 600);
         const selected = getSelectedFilterSources();
@@ -379,6 +402,7 @@
             const first = await response.json();
             const receivedEvents = (Array.isArray(first.events) ? first.events : []).map(toUiEvent).filter(Boolean);
             degraded = Boolean(first.degraded);
+            syncDegradedNotice();
             sourceStatus = first.sourceStatus || {};
             mergeEventSnapshots(receivedEvents);
             // CWA/CENC 직접 수신은 느릴 수 있으므로 첫 화면을 막지 않고 뒤에서 채운다.
@@ -423,6 +447,7 @@
         } catch (error) {
             console.error('Cloudflare 지진 초기 수신 실패:', error);
             degraded = true;
+            syncDegradedNotice();
             lastSourceRefreshAt = Date.now();
             stopCompatibilityFallback();
             closeLiveConnections();

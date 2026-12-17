@@ -42,6 +42,21 @@
             color: #8a9ba7; font-size: 0.76rem; font-weight: 600; cursor: pointer; white-space: nowrap;
             transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
         }
+        #conn-status[role="button"] { cursor: pointer; border-radius: 4px; }
+        #conn-status[role="button"]:hover { text-decoration: underline; text-underline-offset: 3px; }
+        #degraded-notice { margin: 6px 0 0; padding: 7px 10px; border-left: 3px solid #ffbb33; background: rgba(255,187,51,0.08); color: #e9d3a2; font-size: 0.74rem; line-height: 1.5; }
+        #degraded-notice[hidden], #source-status-panel[hidden] { display: none; }
+        #source-status-panel { margin-top: 8px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--raised); max-height: 46vh; overflow-y: auto; }
+        .source-status-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 0.82rem; }
+        .source-status-close { background: none; border: 0; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: 0 4px; }
+        .source-status-close:hover { color: var(--text); }
+        .source-status-summary { padding: 8px 12px; color: var(--muted); font-size: 0.76rem; }
+        .source-status-row { display: grid; grid-template-columns: 10px 76px 50px 1fr; gap: 4px 8px; align-items: baseline; padding: 6px 12px; border-top: 1px solid var(--border); font-size: 0.78rem; }
+        .source-status-row strong { font-weight: 600; }
+        .source-status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--live); align-self: center; }
+        .source-status-row.fail .source-status-dot { background: #ff4444; }
+        .source-status-count, .source-status-when { color: var(--muted); }
+        .source-status-error { grid-column: 2 / -1; color: #ff9c9c; font-size: 0.72rem; word-break: break-word; }
         .hud-btn:hover { background: rgba(255,255,255,0.10); }
         #marker-toggle { color: var(--accent); border-color: var(--accent); }
         .blink-dot { width: 8px; height: 8px; background: var(--live); border-radius: 50%; box-shadow: 0 0 8px var(--live); animation: blink 1.4s ease-in-out infinite; }

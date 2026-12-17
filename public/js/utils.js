@@ -19,6 +19,9 @@
         ['GEONET', [-48.0, -33.0, 165.0, 179.5]],
         ['NOA', [34.0, 42.0, 19.0, 30.0]],
         ['IPMA', [30.0, 43.0, -32.0, -6.0]],
+        ['IGP', [-18.5, 0.0, -81.5, -68.5]],
+        ['CSN', [-56.0, -17.5, -76.0, -66.0]],
+        ['SGC', [-4.5, 13.5, -79.5, -66.5]],
         ['INGV', [35.5, 47.5, 6.5, 19.0]],
         ['SSN', [14.0, 33.5, -118.6, -86.0]],
         ['AFAD', [35.5, 42.5, 25.5, 45.0]],
@@ -68,13 +71,15 @@
         ZAC: '사카테카스', CDMX: '멕시코시티'
     };
     const SPANISH_DIRECTIONS = {
-        NORTE: '북쪽', SUR: '남쪽', ESTE: '동쪽', OESTE: '서쪽', NORESTE: '북동쪽', NOROESTE: '북서쪽', SURESTE: '남동쪽', SUROESTE: '남서쪽'
+        NORTE: '북쪽', SUR: '남쪽', ESTE: '동쪽', OESTE: '서쪽', NORESTE: '북동쪽', NOROESTE: '북서쪽', SURESTE: '남동쪽', SUROESTE: '남서쪽',
+        N: '북쪽', S: '남쪽', E: '동쪽', O: '서쪽', NE: '북동쪽', NO: '북서쪽', SE: '남동쪽', SO: '남서쪽'
     };
     const LATIN_TERMS = {
         // 멕시코·스페인어권
         'frente a las costas de': '앞바다', 'golfo de california': '캘리포니아만', 'golfo de méxico': '멕시코만', 'golfo de mexico': '멕시코만',
         'océano pacífico': '태평양', 'oceano pacifico': '태평양', 'trinchera mesoamericana': '중앙아메리카 해구', 'mar caribe': '카리브해',
         'baja california sur': '바하칼리포르니아수르', 'baja california': '바하칼리포르니아', 'ciudad de méxico': '멕시코시티',
+        'perú': '페루', 'arequipa': '아레키파', 'lima': '리마', 'tacna': '타크나', 'moquegua': '모케과', 'ica': '이카', 'cusco': '쿠스코', 'ayacucho': '아야쿠초', 'valparaíso': '발파라이소', 'valparaiso': '발파라이소', 'antofagasta': '안토파가스타', 'coquimbo': '코킴보', 'atacama': '아타카마', 'tarapacá': '타라파카', 'santiago': '산티아고', 'bogotá': '보고타', 'santander': '산탄데르', 'nariño': '나리뇨', 'cauca': '카우카', 'chocó': '초코',
         'guatemala': '과테말라', 'el salvador': '엘살바도르', 'honduras': '온두라스', 'nicaragua': '니카라과', 'costa rica': '코스타리카', 'panamá': '파나마',
         'costa': '해안', 'golfo': '만', 'sierra': '산악',
         // 포르투갈(IPMA)

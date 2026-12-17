@@ -17,6 +17,11 @@ test('멕시코 SSN 거리 표기와 주 약어를 번역한다', () => {
     assert.equal(tr('98 km al SUR de CD ALTAMIRANO, XYZ'), 'CD ALTAMIRANO, XYZ 기준 남쪽 98km 지점');
 });
 
+test('칠레·페루 약어 방향 표기를 번역한다', () => {
+    assert.equal(tr('12 km al NO de Valparaíso'), '발파라이소 기준 북서쪽 12km 지점');
+    assert.equal(tr('26 km al S de Chala, Arequipa'), 'Chala, 아레키파 기준 남쪽 26km 지점');
+});
+
 test('그리스·튀르키예·포르투갈·캐나다 지명을 단어 단위로 번역한다', () => {
     assert.equal(tr('Crete, Greece'), '크레타, 그리스');
     assert.equal(tr('Aegean Sea'), '에게해');

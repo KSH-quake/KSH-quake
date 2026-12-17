@@ -387,6 +387,35 @@ export const parseIpmaReports = (data: unknown): EarthquakeReport[] =>
 const fetchIpma = async (): Promise<EarthquakeReport[]> =>
   parseIpmaReports(await fetchJson('https://api.ipma.pt/open-data/observation/seismic/7.json'));
 
+// Peru IGP: JSON list for the year, UTC date and time in separate fields.
+export const parseIgpReports = (data: unknown): EarthquakeReport[] =>
+  (Array.isArray(data) ? data : [])
+    .map((item: any) => makeReport({
+      id: `IGP_${item.codigo || `${item.fecha_utc}T${item.hora_utc}_${item.latitud}_${item.longitud}`}`,
+      source: 'IGP', time: item.fecha_utc && item.hora_utc ? `${item.fecha_utc}T${item.hora_utc}` : null, assumeUtc: true,
+      lat: item.latitud, lng: item.longitud, mag: item.magnitud, depth: item.profundidad, place: item.referencia || 'Perú'
+    }))
+    .filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null)
+    .sort((left: EarthquakeReport, right: EarthquakeReport) => right.timeMs - left.timeMs)
+    .slice(0, 100);
+
+const fetchIgp = async (): Promise<EarthquakeReport[]> =>
+  parseIgpReports(await fetchJson(`https://ultimosismo.igp.gob.pe/api/ultimo-sismo/ajaxb/${new Date().getUTCFullYear()}`));
+
+// Chile CSN, through the public api.xor.cl relay of the Centro Sismológico Nacional list.
+export const parseCsnReports = (data: unknown): EarthquakeReport[] =>
+  (Array.isArray((data as any)?.events) ? (data as any).events : [])
+    .map((item: any) => makeReport({
+      id: `CSN_${item.id || `${item.utc_time}_${item.latitude}_${item.longitude}`}`,
+      source: 'CSN', time: item.utc_time, assumeUtc: true, lat: item.latitude, lng: item.longitude,
+      mag: item.magnitude?.value ?? item.magnitude, depth: item.depth, place: item.geo_reference || 'Chile'
+    }))
+    .filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null)
+    .sort((left: EarthquakeReport, right: EarthquakeReport) => right.timeMs - left.timeMs)
+    .slice(0, 100);
+
+const fetchCsn = async (): Promise<EarthquakeReport[]> => parseCsnReports(await fetchJson('https://api.xor.cl/sismo/recent'));
+
 export const fetchSsnCatalog = () => fetchSsn((url, latin1, validate) => fetchText(url, { accept: 'text/html,application/json,*/*', latin1, validate, deadlineMs: 15_000, timeoutMs: 12_000 }));
 
 // The remaining two providers below match the original browser collector.
@@ -605,5 +634,8 @@ export const earthquakeSources: EarthquakeSource[] = [
   { code: 'SSN', cadence: 'regional', fetcher: fetchSsnCatalog },
   { code: 'AFAD', cadence: 'regional', fetcher: fetchAfad },
   { code: 'NRCAN', cadence: 'regional', fetcher: fdsn('NRCAN', 'https://earthquakescanada.nrcan.gc.ca/fdsnws/event/1/query', 'Canada region') },
-  { code: 'IPMA', cadence: 'regional', fetcher: fetchIpma }
+  { code: 'IPMA', cadence: 'regional', fetcher: fetchIpma },
+  { code: 'IGP', cadence: 'regional', fetcher: fetchIgp },
+  { code: 'CSN', cadence: 'regional', fetcher: fetchCsn },
+  { code: 'SGC', cadence: 'regional', fetcher: fdsn('SGC', 'https://sismo.sgc.gov.co/fdsnws/event/1/query', 'Colombia 인근') }
 ];

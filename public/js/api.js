@@ -509,6 +509,62 @@
         return parseIPMA(await fetchJSONAny('https://api.ipma.pt/open-data/observation/seismic/7.json'));
     }
 
+    function parseIGP(data) {
+        return (Array.isArray(data) ? data : []).map(item => {
+            const time = item.fecha_utc && item.hora_utc ? `${item.fecha_utc}T${item.hora_utc}` : null;
+            const magnitude = Number.parseFloat(item.magnitud);
+            const depth = Number.parseFloat(item.profundidad);
+            return {
+                id: `IGP_${item.codigo || `${item.fecha_utc}T${item.hora_utc}_${item.latitud}_${item.longitud}`}`,
+                source: 'IGP',
+                place: item.referencia || 'Perú',
+                time: parseDateValue(time, true),
+                lat: parseFloat(item.latitud),
+                lng: parseFloat(item.longitud),
+                mag: Number.isFinite(magnitude) ? magnitude : null,
+                depth: Number.isFinite(depth) ? Math.abs(depth) : '-',
+                rawIntensity: null
+            };
+        }).filter(item => item.time instanceof Date && Number.isFinite(item.time.getTime())
+            && Number.isFinite(item.lat) && Number.isFinite(item.lng))
+            .sort((left, right) => right.time - left.time)
+            .slice(0, 100);
+    }
+
+    async function fetchIGP() {
+        return parseIGP(await fetchJSONAny(`https://ultimosismo.igp.gob.pe/api/ultimo-sismo/ajaxb/${new Date().getUTCFullYear()}`));
+    }
+
+    function parseCSN(data) {
+        return (Array.isArray(data?.events) ? data.events : []).map(item => {
+            const magnitude = Number.parseFloat(item.magnitude?.value ?? item.magnitude);
+            const depth = Number.parseFloat(item.depth);
+            return {
+                id: `CSN_${item.id || `${item.utc_time}_${item.latitude}_${item.longitude}`}`,
+                source: 'CSN',
+                place: item.geo_reference || 'Chile',
+                time: parseDateValue(item.utc_time, true),
+                lat: parseFloat(item.latitude),
+                lng: parseFloat(item.longitude),
+                mag: Number.isFinite(magnitude) ? magnitude : null,
+                depth: Number.isFinite(depth) ? Math.abs(depth) : '-',
+                rawIntensity: null
+            };
+        }).filter(item => item.time instanceof Date && Number.isFinite(item.time.getTime())
+            && Number.isFinite(item.lat) && Number.isFinite(item.lng))
+            .sort((left, right) => right.time - left.time)
+            .slice(0, 100);
+    }
+
+    async function fetchCSN() {
+        return parseCSN(await fetchJSONAny('https://api.xor.cl/sismo/recent'));
+    }
+
+    async function fetchSGC() {
+        const startDate = getHistoryLimitDateString(7);
+        return fetchFDSNText(`https://sismo.sgc.gov.co/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'SGC', 'Colombia 인근');
+    }
+
     async function fetchGA() {
         try {
             const url = `https://earthquakes.ga.gov.au/geoserver/earthquakes/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=earthquakes:earthquakes_seven_days&outputFormat=application/json&CQL_FILTER=display_flag='Y'&maxFeatures=100&sortBy=origin_time+D`;
@@ -844,7 +900,10 @@
         { code: 'SSN', fetcher: fetchSSN },
         { code: 'AFAD', fetcher: fetchAFAD },
         { code: 'NRCAN', fetcher: fetchNRCAN },
-        { code: 'IPMA', fetcher: fetchIPMA }
+        { code: 'IPMA', fetcher: fetchIPMA },
+        { code: 'IGP', fetcher: fetchIGP },
+        { code: 'CSN', fetcher: fetchCSN },
+        { code: 'SGC', fetcher: fetchSGC }
     ];
 
     function getSourceRefreshInterval(code) {

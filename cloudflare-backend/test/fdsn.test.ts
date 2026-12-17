@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { parseFdsnText, parseIpmaReports } from '../src/sources.ts';
+import { parseFdsnText, parseIpmaReports, parseIgpReports, parseCsnReports } from '../src/sources.ts';
 import { buildPruneStatements, buildRemovedSourcesStatement } from '../src/retention.ts';
 
 // NRCan sends 8 columns (shape and values taken from its live FDSN text output).
@@ -78,4 +78,45 @@ test('events reported only by a removed agency are deleted on prune', () => {
   assert.ok(removal.sql.includes('NOT IN'));
   assert.ok(!buildPruneStatements(Date.now()).some(statement => statement.sql.includes('NOT IN')), 'the purge is not part of the periodic cycle');
   assert.deepEqual(removal.bindings, ['ETHZ', 'NIEP', 'KNMI']);
+});
+
+const parityContext = () => vm.createContext({
+  Date,
+  parseDateValue: (value: string, assumeUtc: boolean) => new Date(assumeUtc && !/[zZ]|[+-]\d\d:\d\d$/.test(value) ? `${value}Z` : value)
+}) as Record<string, any>;
+const apiText = readFileSync(new URL('../../public/js/api.js', import.meta.url), 'utf8');
+const browserParse = (start: string, end: string, name: string) => {
+  const context = parityContext();
+  vm.runInContext(`${apiText.slice(apiText.indexOf(start), apiText.indexOf(end))}; this.parse = ${name};`, context);
+  return context.parse as (data: unknown) => any[];
+};
+const normalize = (items: any[]) => JSON.parse(JSON.stringify(items));
+
+test('Peru IGP: UTC date and time fields; Worker and browser agree', () => {
+  const data = [
+    { codigo: '2026-0100', fecha_utc: '2026-12-17', hora_utc: '03:04:05', latitud: '-15.2', longitud: '-72.1', magnitud: '4.1', profundidad: '45', referencia: '26 km al S de Chala, Arequipa' },
+    { codigo: '2026-0101', fecha_utc: '2026-12-17', hora_utc: '09:00:00', latitud: -12, longitud: -77, magnitud: 3.2, profundidad: 60, referencia: 'Lima' },
+    { codigo: 'bad', fecha_utc: '', hora_utc: '', latitud: 0, longitud: 0 }
+  ];
+  const reports = parseIgpReports(data);
+  assert.equal(reports.length, 2);
+  assert.equal(reports[0].id, 'IGP_2026-0101');
+  assert.equal(reports[1].time, '2026-12-17T03:04:05.000Z');
+  assert.equal(reports[1].depth, 45);
+  const browser = browserParse('function parseIGP', 'async function fetchIGP', 'parseIGP')(data)
+    .map(item => [item.id, item.time.toISOString(), item.mag, item.depth, item.place]);
+  assert.deepEqual(normalize(browser), reports.map(item => [item.id, item.time, item.mag, item.depth, item.place]));
+});
+
+test('Chile CSN: events list with nested magnitude; Worker and browser agree', () => {
+  const data = { events: [
+    { id: 'a1', utc_time: '2026-12-17 01:02:03', latitude: -33.1, longitude: -71.6, depth: 30, magnitude: { value: 3.4, measure_unit: 'Ml' }, geo_reference: '12 km al NO de Valparaíso' },
+    { id: 'a2', utc_time: '2026-12-17 05:00:00', latitude: -20, longitude: -69, depth: 100, magnitude: { value: 4.9 }, geo_reference: 'Tarapacá' }
+  ] };
+  const reports = parseCsnReports(data);
+  assert.equal(reports[0].id, 'CSN_a2');
+  assert.equal(reports[1].mag, 3.4);
+  const browser = browserParse('function parseCSN', 'async function fetchCSN', 'parseCSN')(data)
+    .map(item => [item.id, item.time.toISOString(), item.mag, item.depth, item.place]);
+  assert.deepEqual(normalize(browser), reports.map(item => [item.id, item.time, item.mag, item.depth, item.place]));
 });

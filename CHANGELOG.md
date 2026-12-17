@@ -4,6 +4,11 @@ KSH QUAKE의 변경 사항을 최신순으로 기록합니다. 코드를 수정�
 
 분류: **추가** 새 기능 · **변경** 기존 동작 수정 · **수정** 버그/보안 수정 · **정리** 내부 개선
 
+## v0.15.1 — 2026-12-17
+
+### 수정
+- Cloudflare 자동 빌드(pnpm 9.10)가 `pnpm install` 단계에서 "packages field missing or empty"로 실패하던 문제를 고쳤습니다. `cloudflare-backend/pnpm-workspace.yaml`에 `packages: ['.']`를 추가했습니다(pnpm 9와 10 모두 읽을 수 있습니다).
+
 ## v0.15.0 — 2026-12-17
 
 ### 추가

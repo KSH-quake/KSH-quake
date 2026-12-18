@@ -261,8 +261,9 @@
     // constants.js의 `let map`은 window 속성이 아니라 전역 변수라서 이름으로 직접 읽는다.
     const getMapInstance = () => (typeof map !== 'undefined' ? map : null);
 
-    let mode = 'points';
-    try { const saved = localStorage.getItem(MODE_KEY); if (saved === 'prefecture' || saved === 'area') mode = saved; } catch (error) { /* 저장소 사용 불가 */ }
+    // 표시 단위는 설정창(KSH_INTENSITY_DISPLAY)에서 일본·대만 공통으로 고른다.
+    const display = window.KSH_INTENSITY_DISPLAY || null;
+    let mode = display ? display.get() : 'points';
 
     let layer = null;
     let control = null;
@@ -351,12 +352,13 @@
     }
 
     // ---------------------------------------------------------------- 그리기
-    const markerSize = zoom => (zoom <= 5 ? 16 : zoom === 6 ? 20 : zoom === 7 ? 24 : 28);
+    // 줌아웃하면 마커도 함께 작아져 지도를 가리지 않는다.
+    const markerSize = zoom => (zoom <= 3 ? 9 : zoom === 4 ? 11 : zoom === 5 ? 14 : zoom === 6 ? 18 : zoom === 7 ? 23 : 28);
     function applyMarkerSize() {
         if (!getMapInstance()) return;
         const size = markerSize(getMapInstance().getZoom());
         getMapInstance().getContainer().style.setProperty('--jma-size', `${size}px`);
-        getMapInstance().getContainer().style.setProperty('--jma-font', `${Math.max(9, Math.round(size * 0.46))}px`);
+        getMapInstance().getContainer().style.setProperty('--jma-font', `${Math.max(6, Math.round(size * 0.46))}px`);
     }
 
     function circleIcon(level) {
@@ -372,24 +374,13 @@
         layer = null;
     }
 
+    // 위젯에는 범례만 남겼으므로 진행 상황은 콘솔에만 남긴다.
     function setStatus(text, isError = false) {
-        const element = controlElement?.querySelector('.jma-ctrl-status');
-        if (!element) return;
-        element.textContent = text;
-        element.classList.toggle('error', isError);
+        (isError ? console.warn : console.debug)('JMA 진도:', text);
     }
 
     function setVisible(visible) {
-        if (!controlElement) return;
-        controlElement.hidden = !visible;
-        const credit = controlElement.querySelector('.jma-ctrl-credit');
-        if (credit) credit.hidden = mode === 'points';
-        if (credit) credit.textContent = mode === 'area'
-            ? '경계: 기상청 예보구역 GIS(지진정보/세분구역) · Ichihai1415/JMA-GIS-GeoJSON(CC BY 4.0)'
-            : '경계: 地球地図日本(GSI) 기반 dataofjapan/land';
-        controlElement.querySelectorAll('[data-mode]').forEach(button => {
-            button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
-        });
+        if (display) display.setLegendVisible('jma', visible);
     }
 
     // ---------------------------------------------------------------- 자동 줌
@@ -579,39 +570,27 @@
     function setMode(next) {
         if (next === mode) return;
         mode = next;
-        try { localStorage.setItem(MODE_KEY, mode); } catch (error) { /* 저장소 사용 불가 */ }
         redraw();
     }
 
     function ensureControl() {
         if (control || !getMapInstance() || !window.L) return;
-        const Control = L.Control.extend({
-            options: { position: 'topleft' },
-            onAdd() {
-                const element = L.DomUtil.create('div', 'jma-ctrl');
-                element.hidden = true;
-                element.innerHTML = `
-                    <div class="jma-ctrl-title">일본 진도 표시</div>
-                    <div class="jma-ctrl-modes" role="group" aria-label="진도 표시 방식">
-                        <button type="button" data-mode="points">관측점</button>
-                        <button type="button" data-mode="area">세분구역</button>
-                        <button type="button" data-mode="prefecture">도도부현</button>
-                    </div>
-                    <div class="jma-ctrl-legend" aria-hidden="true">${LEVELS.map(level =>
-                        `<span style="background:${level.color};color:${level.text}">${escapeText(level.label)}</span>`).join('')}</div>
-                    <div class="jma-ctrl-status" role="status"></div>
-                    <div class="jma-ctrl-credit" hidden>경계: 地球地図日本(GSI) 기반 dataofjapan/land</div>`;
-                L.DomEvent.disableClickPropagation(element);
-                L.DomEvent.disableScrollPropagation(element);
-                element.querySelectorAll('[data-mode]').forEach(button =>
-                    button.addEventListener('click', () => setMode(button.dataset.mode)));
-                controlElement = element;
-                return element;
-            }
-        });
-        control = new Control().addTo(getMapInstance());
+        control = true;
         getMapInstance().on('zoomend', applyMarkerSize);
+        if (display) display.subscribe(next => setMode(next));
     }
+
+    // 쓰나미 예보구역 이름("青森県太平洋沿岸" 등)의 앞부분 도도부현을 한국어로 바꾼다. 못 찾으면 null.
+    api.prefectureKorean = function prefectureKorean(name) {
+        const text = String(name ?? '').normalize('NFKC');
+        const hit = PREFECTURES.map(([kanji, korean]) => [kanji, korean]).sort((a, b) => b[0].length - a[0].length)
+            .find(([kanji]) => text.startsWith(kanji));
+        if (hit) return { korean: hit[1], consumed: hit[0].length };
+        const bare = PREFECTURES.map(([kanji, korean]) => [kanji.replace(/[都道府県]$/, ''), korean])
+            .filter(([kanji]) => kanji.length >= 2).sort((a, b) => b[0].length - a[0].length)
+            .find(([kanji]) => text.startsWith(kanji));
+        return bare ? { korean: bare[1], consumed: bare[0].length } : null;
+    };
 
     // 카드 상세의 "지역별 관측진도"용: 세분구역별 최대진도 목록(세분구역 자료가 없으면 도도부현별).
     // 반환: { items: [{ name, level }], error }

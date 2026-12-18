@@ -88,16 +88,17 @@ const KOREA_INTENSITY_ANCHORS = [
     [6.00, '#CD0000'], [6.25, '#CD0000'], [6.50, '#B20000'],
     [6.75, '#B20000'], [7.00, '#B20000']
 ];
-// 진도 1 이상 지진계의 숫자 마커는 확대했을 때(줌 6 이상)만 보이고, 크기도 줌에 맞춘다.
-const KSH_BADGE_MIN_ZOOM = 6;
+// 진도 1 이상 지진계의 숫자 마커는 줌 5 이상에서만 보이고, 크기도 줌에 맞춘다.
+const KSH_BADGE_MIN_ZOOM = 5;
 
 function updateKyoshinBadgeSize() {
     if (typeof map === 'undefined' || !map) return;
     const container = map.getContainer();
     const zoom = map.getZoom();
-    const size = zoom <= 6 ? 16 : zoom === 7 ? 19 : zoom === 8 ? 22 : 26;
+    // 줌아웃하면 마커도 같이 작아진다(줌 5에서 10px, 확대할수록 커져 줌 9 이상에서 26px).
+    const size = zoom <= 5 ? 10 : zoom === 6 ? 14 : zoom === 7 ? 18 : zoom === 8 ? 22 : 26;
     container.style.setProperty('--kyo-badge-size', `${size}px`);
-    container.style.setProperty('--kyo-badge-font', `${Math.max(8, Math.round(size * 0.48))}px`);
+    container.style.setProperty('--kyo-badge-font', `${Math.max(6, Math.round(size * 0.5))}px`);
     container.classList.toggle('kyo-badges-hidden', zoom < KSH_BADGE_MIN_ZOOM);
 }
 

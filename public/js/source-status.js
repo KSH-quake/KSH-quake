@@ -72,36 +72,19 @@
         build(typeof provider === 'function' ? provider() : { mode: 'direct', rows: [] });
     }
 
-    function setOpen(open) {
-        const panel = document.getElementById('source-status-panel');
-        const trigger = document.getElementById('conn-status');
-        if (!panel) return;
-        panel.hidden = !open;
-        if (trigger) trigger.setAttribute('aria-expanded', String(open));
-        if (open) {
-            refresh();
-            panel.querySelector('.source-status-close')?.focus();
-        } else if (trigger) {
-            trigger.focus();
-        }
+    // 설정창이 열려 있는 동안만 갱신한다(settings-dialog.js가 'ksh-settings-open'/'ksh-settings-close'를 보낸다).
+    let timer = null;
+    function start() {
+        refresh();
+        if (!timer) timer = window.setInterval(refresh, 10_000);
     }
-
+    function stop() {
+        if (timer) window.clearInterval(timer);
+        timer = null;
+    }
     function init() {
-        const trigger = document.getElementById('conn-status');
-        const panel = document.getElementById('source-status-panel');
-        if (!trigger || !panel) return;
-        trigger.setAttribute('role', 'button');
-        trigger.setAttribute('tabindex', '0');
-        trigger.setAttribute('aria-expanded', 'false');
-        trigger.title = '기관별 수신 상태 보기';
-        trigger.addEventListener('click', () => setOpen(panel.hidden));
-        trigger.addEventListener('keydown', event => {
-            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setOpen(panel.hidden); }
-        });
-        panel.querySelector('.source-status-close').addEventListener('click', () => setOpen(false));
-        document.addEventListener('keydown', event => { if (event.key === 'Escape' && !panel.hidden) setOpen(false); });
-        // 열려 있는 동안 10초마다 갱신해 "n분 전" 표시를 맞춘다.
-        window.setInterval(() => { if (!panel.hidden) refresh(); }, 10_000);
+        document.addEventListener('ksh-settings-open', start);
+        document.addEventListener('ksh-settings-close', stop);
     }
 
     window.KSH_sourceStatusUi = { relativeTime, shortError, sortRows };

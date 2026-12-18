@@ -3,6 +3,7 @@
 // serves every visitor) and falls back to the upstream sites directly, so
 // Cloudflare mode and direct mode end up showing the same data.
 import { fetchJson, fetchSsnCatalog, fetchText } from './sources.ts';
+import { fetchJmaAlerts } from './jma-alerts.ts';
 
 const KMA_INTENSITY_BASE = 'https://www.weather.go.kr/w/XML/INTENSITY/';
 const CWA_REPORT_BASE = 'https://api.core.exptech.dev/api/v2/eq/report/';
@@ -14,10 +15,10 @@ export const isCwaReportId = (value: string | null): value is string => /^[0-9A-
 
 type RelayBody = { body: string; contentType: string };
 
-const respond = (payload: RelayBody, cors: Headers, status = 200) => {
+const respond = (payload: RelayBody, cors: Headers, status = 200, ttl = CACHE_SECONDS) => {
   const headers = new Headers(cors);
   headers.set('Content-Type', payload.contentType);
-  headers.set('Cache-Control', `public, max-age=${CACHE_SECONDS}`);
+  headers.set('Cache-Control', `public, max-age=${ttl}`);
   return new Response(payload.body, { status, headers });
 };
 
@@ -29,18 +30,18 @@ const fail = (message: string, status: number, cors: Headers) => {
 };
 
 const cached = async (
-  request: Request, ctx: ExecutionContext, cors: Headers, name: string, load: () => Promise<RelayBody>
+  request: Request, ctx: ExecutionContext, cors: Headers, name: string, load: () => Promise<RelayBody>, ttl = CACHE_SECONDS
 ): Promise<Response> => {
   const cache = (caches as unknown as { default: Cache }).default;
   const cacheKey = new Request(`${new URL(request.url).origin}/__cache/${name}`);
   const hit = await cache.match(cacheKey);
-  if (hit) return respond({ body: await hit.text(), contentType: hit.headers.get('Content-Type') || 'text/plain' }, cors);
+  if (hit) return respond({ body: await hit.text(), contentType: hit.headers.get('Content-Type') || 'text/plain' }, cors, 200, ttl);
   try {
     const payload = await load();
     ctx.waitUntil(cache.put(cacheKey, new Response(payload.body, {
-      headers: { 'Content-Type': payload.contentType, 'Cache-Control': `public, max-age=${CACHE_SECONDS}` }
+      headers: { 'Content-Type': payload.contentType, 'Cache-Control': `public, max-age=${ttl}` }
     })));
-    return respond(payload, cors);
+    return respond(payload, cors, 200, ttl);
   } catch (error) {
     return fail(error instanceof Error ? error.message : String(error), 502, cors);
   }
@@ -76,3 +77,10 @@ export const ssnReportsResponse = (request: Request, ctx: ExecutionContext, cors
     body: JSON.stringify({ reports: await fetchSsnCatalog() }),
     contentType: 'application/json; charset=utf-8'
   }));
+
+// Tsunami information and long-period ground motion for the Japan alert panel. Short cache: warnings must not lag.
+export const jmaAlertsResponse = (request: Request, ctx: ExecutionContext, cors: Headers): Promise<Response> | Response =>
+  cached(request, ctx, cors, 'jma-alerts', async () => ({
+    body: JSON.stringify(await fetchJmaAlerts()),
+    contentType: 'application/json; charset=utf-8'
+  }), 30);

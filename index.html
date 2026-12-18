@@ -18,30 +18,197 @@
         <button id="sound-toggle" class="hud-btn" type="button">🔕 알림 꺼짐</button>
         <button id="marker-toggle" class="hud-btn" type="button">🔵 마커 켜짐</button>
         <button id="kyoshin-toggle" class="hud-btn" type="button">📡 지진계 꺼짐</button>
+        <button id="settings-btn" class="hud-btn" type="button" aria-haspopup="dialog">⚙ 설정</button>
     </div>
 
     <div id="toast-container"></div>
 
+    <div id="settings-modal" class="settings-modal" hidden>
+        <div class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+            <div class="settings-header">
+                <h2 id="settings-title">설정</h2>
+                <button type="button" id="settings-close" class="settings-close" aria-label="설정 닫기">×</button>
+            </div>
+            <div class="settings-body">
+                <section class="settings-section">
+                    <h3>진도 표시 단위</h3>
+                    <p class="settings-note">일본·대만 지진을 선택했을 때 지도에 진도를 보여 주는 단위입니다.</p>
+                    <div class="settings-segment" role="radiogroup" aria-label="진도 표시 단위">
+                        <label><input type="radio" name="intensity-display" value="points"><span><strong>관측점별</strong><small>관측점마다 진도</small></span></label>
+                        <label><input type="radio" name="intensity-display" value="prefecture"><span><strong>시·현별</strong><small>도도부현·시·현 최대진도</small></span></label>
+                        <label><input type="radio" name="intensity-display" value="area"><span><strong>세분구역별</strong><small>일본 세분구역 (대만은 시·현)</small></span></label>
+                    </div>
+                </section>
+                <section class="settings-section">
+                    <h3>수신 상태</h3>
+                    <p class="settings-conn"><span id="conn-status">로딩중...</span></p>
+                    <div id="source-status-panel">
+                        <div class="source-status-summary"></div>
+                        <div class="source-status-body"></div>
+                    </div>
+                </section>
+                <section class="settings-section settings-sources">
+                    <h3>데이터 출처</h3>
+            <div class="source-card">
+                <h3><span class="eq-source src-주의">주의</span>주의</h3>
+                <p>KSH QUAKE는 각 정부 기관과 기상청을 대표하지 않습니다.</p>
+                <p>KSH QUAKE는 민간 프로젝트이며 수집한 정보를 전달합니다.</p>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-jma">Wolfx</span> 긴급지진속보(EEW)</h3>
+                <p>일본, 대만, 중국의 긴급지진속보를 실시간으로 모니터링하여 지도에 예상되는 P파 및 S파 도달 범위를 시각화합니다.</p>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-jma">jpkreq</span> 한국·일본 실시간 지진계</h3>
+                <p>WebSocket으로 한국과 일본 관측소 데이터를 실시간 수신하여 지도에 표출합니다. 대만 지진계는 기존 데이터 연결을 유지합니다.</p>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-kma">KMA</span> 대한민국 기상청</h3>
+                <p>공개 기상청 지진 검색 결과를 브라우저에서 수신합니다. 조회 기간은 한국 시간 기준 최근 14일입니다.</p>
+                <a href="https://www.weather.go.kr/w/earthquake-volcano/search/korea.do" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-cwa">CWA</span> 대만 중앙기상서</h3>
+                <p>CWA가 발표한 유감지진 보고를 ExpTech 공개 API로 수신합니다. 발표된 최대진도도 함께 표시합니다.</p>
+                <a href="https://www.cwa.gov.tw/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-cenc">CENC</span> 중국지진대망센터</h3>
+                <p>CENC의 최신 지진 정보를 Wolfx 공개 API를 통해 수신합니다.</p>
+                <a href="https://www.cea.gov.cn/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-jma">JMA</span> 일본 기상청</h3>
+                <p>일본 전역의 지진 정보를 제공합니다.</p>
+                <a href="https://www.jma.go.jp/jma/index.html" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-emsc">EMSC</span> 유럽지중해지진센터</h3>
+                <p>전 세계 관측망을 통합하여 가장 빠른 실시간 지진 속보를 제공합니다.</p>
+                <a href="https://www.seismicportal.eu/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-usgs">USGS</span> 미국 지질조사국</h3>
+                <p>글로벌 주요 지진 관측(특히 규모 4.5 이상) 데이터를 제공합니다.</p>
+                <a href="https://earthquake.usgs.gov/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-ingv">INGV</span> 이탈리아 국립 연구소</h3>
+                <p>이탈리아 및 지중해 지역의 정밀한 지진 데이터를 제공합니다.</p>
+                <a href="https://webservices.ingv.it/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-ipgp">IPGP</span> 파리 지구물리연구소</h3>
+                <p>프랑스와 인도양 권역의 FDSN 지진 이벤트를 제공합니다.</p>
+                <a href="https://www.ipgp.fr/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-usp">USP</span> 상파울루 대학교(브라질)</h3>
+                <p>브라질 지진 네트워크(RSBR) 및 남아메리카 지역 지진 데이터를 제공합니다.</p>
+                <a href="http://sismologia.iag.usp.br/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-geonet">GeoNet</span> 뉴질랜드 관측망</h3>
+                <p>뉴질랜드 전역의 지진 및 화산 활동을 실시간으로 감시합니다.</p>
+                <a href="https://www.geonet.org.nz/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-gfz">GFZ</span> 독일 지구과학연구센터</h3>
+                <p>GEOFON 관측망을 통해 전 세계 지진 이벤트를 제공합니다.</p>
+                <a href="https://geofon.gfz-potsdam.de/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-ncedc">NCEDC</span> 북부 캘리포니아 지진 데이터센터</h3>
+                <p>북부 캘리포니아와 주변 지역의 FDSN 지진 이벤트를 제공합니다.</p>
+                <a href="https://service.ncedc.org/fdsnws/event/1/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-scedc">SCEDC</span> 남부 캘리포니아 지진 데이터센터</h3>
+                <p>남부 캘리포니아 관측망의 FDSN 지진 이벤트를 제공합니다.</p>
+                <a href="https://service.scedc.caltech.edu/fdsnws/event/1/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-noa">NOA</span> 아테네 국립천문대</h3>
+                <p>그리스와 에게해 주변 지역의 FDSN 지진 이벤트를 제공합니다.</p>
+                <a href="https://eida.gein.noa.gr/fdsnws/event/1/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-ga">GA</span> Geoscience Australia</h3>
+                <p>호주 및 주변 지역의 최근 지진 정보를 제공합니다.</p>
+                <a href="https://earthquakes.ga.gov.au/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-bgs">BGS</span> 영국 지질조사소</h3>
+                <p>영국 및 인근 지역의 최근 지진 정보를 GeoRSS로 제공합니다.</p>
+                <a href="https://earthquakes.bgs.ac.uk/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-phivolcs">PHIVOLCS</span> 필리핀 화산지진학연구소</h3>
+                <p>필리핀 지진 관측망에서 발표한 최근 지진 정보와 진앙·규모 데이터를 제공합니다.</p>
+                <a href="https://earthquake.phivolcs.dost.gov.ph/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-bmkg">BMKG</span> 인도네시아 기상기후지구물리청</h3>
+                <p>인도네시아 및 주변 해역의 최근 유감/주요 지진 정보를 JSON 피드로 제공합니다.</p>
+                <a href="https://data.bmkg.go.id/gempabumi/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-ssn">SSN</span> 멕시코 국립 지진 관측소(UNAM)</h3>
+                <p>멕시코 지진 카탈로그에서 SSN 발표분을 설정 없이 가져옵니다.</p>
+                <a href="http://www2.ssn.unam.mx:8080/catalogo/" target="_blank" rel="noopener noreferrer" class="source-link">공식 카탈로그 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-afad">AFAD</span> 튀르키예 재난긴급사태관리청</h3>
+                <p>튀르키예와 주변 지역의 최근 지진을 공개 JSON API로 제공합니다.</p>
+                <a href="https://deprem.afad.gov.tr/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-nrcan">NRCAN</span> 캐나다 천연자원부</h3>
+                <p>캐나다와 서부 해안 주변의 FDSN 지진 이벤트를 제공합니다.</p>
+                <a href="https://earthquakescanada.nrcan.gc.ca/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-ipma">IPMA</span> 포르투갈 해양대기연구소</h3>
+                <p>포르투갈 본토, 아조레스, 마데이라 주변의 최근 지진 정보를 제공합니다.</p>
+                <a href="https://www.ipma.pt/en/geofisica/sismologia/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-igp">IGP</span> 페루 지구물리연구소</h3>
+                <p>페루 전역의 최근 지진 정보를 제공합니다.</p>
+                <a href="https://www.igp.gob.pe/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-csn">CSN</span> 칠레 국립지진센터</h3>
+                <p>칠레의 최근 지진 정보입니다. 공개 중계 API(api.xor.cl)를 통해 받습니다.</p>
+                <a href="https://www.sismologia.cl/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-sgc">SGC</span> 콜롬비아 지질조사국</h3>
+                <p>콜롬비아와 주변의 FDSN 지진 이벤트를 제공합니다.</p>
+                <a href="https://www.sgc.gov.co/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-irsc">IRSC</span> 이란 지진센터</h3>
+                <p>테헤란대 지구물리연구소의 이란 지진 목록입니다. 공개 웹페이지의 표를 읽어 옵니다.</p>
+                <a href="http://irsc.ut.ac.ir/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
+            </div>
+            <div style="font-size:0.75rem; color:#666; text-align:center; padding:10px 0 20px 0;">
+                본 시스템은 각 기관의 공개 데이터를 활용합니다.
+            </div>
+                </section>
+            </div>
+        </div>
+    </div>
+
     <div id="sidebar">
         <div class="header">
             <h1>KSH QUAKE</h1>
-            <div class="source-info">
-                <span id="conn-status">로딩중...</span>
-            </div>
             <p id="degraded-notice" role="status" hidden>Cloudflare 무료 사용 한도를 넘어 임시로 기관에서 직접 받는 중입니다. 일부 기관은 느리거나 비어 있을 수 있고, 매일 오전 9시(한국 시간) 이후 자동으로 돌아옵니다.</p>
-            <div id="source-status-panel" role="dialog" aria-label="기관별 수신 상태" hidden>
-                <div class="source-status-head"><strong>기관별 수신 상태</strong><button type="button" class="source-status-close" aria-label="닫기">×</button></div>
-                <div class="source-status-summary"></div>
-                <div class="source-status-body"></div>
-            </div>
             <p class="delay-notice">참고용 정보입니다. 기관 발표·수집 과정에서 실제 발생보다 지연될 수 있으며, 재난 대응은 공식 기관의 안내를 따르세요.</p>
-            <div class="tabs">
-                <button class="tab-btn active" data-tab="history">실시간 목록</button>
-                <button class="tab-btn" data-tab="sources">데이터 출처</button>
-            </div>
         </div>
 
         <div id="history-tab" class="content-area active">
+            <section id="jma-alert-panel" aria-live="polite" aria-label="일본 쓰나미·장주기지진동 정보" hidden></section>
             <div id="eew-panel">
                 <div class="eew-title none">발표된 EEW 없음</div>
             </div>
@@ -104,155 +271,6 @@
 
             <div id="history-list"></div>
         </div>
-
-        <div id="sources-tab" class="content-area">
-            <div class="source-card">
-                <h3><span class="eq-source src-주의">주의</span>주의</h3>
-                <p>KSH QUAKE는 각 정부 기관과 기상청을 대표하지 않습니다.</p>
-                <p>KSH QUAKE는 민간 프로젝트이며 수집한 정보를 전달합니다.</p>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-jma">Wolfx</span> 긴급지진속보(EEW)</h3>
-                <p>일본, 대만, 중국의 긴급지진속보를 실시간으로 모니터링하여 지도에 예상되는 P파 및 S파 도달 범위를 시각화합니다.</p>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-jma">jpkreq</span> 한국·일본 실시간 지진계</h3>
-                <p>WebSocket으로 한국과 일본 관측소 데이터를 실시간 수신하여 지도에 표출합니다. 대만 지진계는 기존 데이터 연결을 유지합니다.</p>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-kma">KMA</span> 대한민국 기상청</h3>
-                <p>공개 기상청 지진 검색 결과를 브라우저에서 수신합니다. 조회 기간은 한국 시간 기준 최근 14일입니다.</p>
-                <a href="https://www.weather.go.kr/w/earthquake-volcano/search/korea.do" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-cwa">CWA</span> 대만 중앙기상서</h3>
-                <p>CWA가 발표한 유감지진 보고를 ExpTech 공개 API로 수신합니다. 발표된 최대진도도 함께 표시합니다.</p>
-                <a href="https://www.cwa.gov.tw/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-cenc">CENC</span> 중국지진대망센터</h3>
-                <p>CENC의 최신 지진 정보를 Wolfx 공개 API를 통해 수신합니다.</p>
-                <a href="https://www.cea.gov.cn/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-jma">JMA</span> 일본 기상청</h3>
-                <p>일본 전역의 지진 정보를 제공합니다.</p>
-                <a href="https://www.jma.go.jp/jma/index.html" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-emsc">EMSC</span> 유럽지중해지진센터</h3>
-                <p>전 세계 관측망을 통합하여 가장 빠른 실시간 지진 속보를 제공합니다.</p>
-                <a href="https://www.seismicportal.eu/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-usgs">USGS</span> 미국 지질조사국</h3>
-                <p>글로벌 주요 지진 관측(특히 규모 4.5 이상) 데이터를 제공합니다.</p>
-                <a href="https://earthquake.usgs.gov/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-ingv">INGV</span> 이탈리아 국립 연구소</h3>
-                <p>이탈리아 및 지중해 지역의 정밀한 지진 데이터를 제공합니다.</p>
-                <a href="https://webservices.ingv.it/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-ipgp">IPGP</span> 파리 지구물리연구소</h3>
-                <p>프랑스와 인도양 권역의 FDSN 지진 이벤트를 제공합니다.</p>
-                <a href="https://www.ipgp.fr/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-usp">USP</span> 상파울루 대학교(브라질)</h3>
-                <p>브라질 지진 네트워크(RSBR) 및 남아메리카 지역 지진 데이터를 제공합니다.</p>
-                <a href="http://sismologia.iag.usp.br/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-geonet">GeoNet</span> 뉴질랜드 관측망</h3>
-                <p>뉴질랜드 전역의 지진 및 화산 활동을 실시간으로 감시합니다.</p>
-                <a href="https://www.geonet.org.nz/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-gfz">GFZ</span> 독일 지구과학연구센터</h3>
-                <p>GEOFON 관측망을 통해 전 세계 지진 이벤트를 제공합니다.</p>
-                <a href="https://geofon.gfz-potsdam.de/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-ncedc">NCEDC</span> 북부 캘리포니아 지진 데이터센터</h3>
-                <p>북부 캘리포니아와 주변 지역의 FDSN 지진 이벤트를 제공합니다.</p>
-                <a href="https://service.ncedc.org/fdsnws/event/1/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-scedc">SCEDC</span> 남부 캘리포니아 지진 데이터센터</h3>
-                <p>남부 캘리포니아 관측망의 FDSN 지진 이벤트를 제공합니다.</p>
-                <a href="https://service.scedc.caltech.edu/fdsnws/event/1/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-noa">NOA</span> 아테네 국립천문대</h3>
-                <p>그리스와 에게해 주변 지역의 FDSN 지진 이벤트를 제공합니다.</p>
-                <a href="https://eida.gein.noa.gr/fdsnws/event/1/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-ga">GA</span> Geoscience Australia</h3>
-                <p>호주 및 주변 지역의 최근 지진 정보를 제공합니다.</p>
-                <a href="https://earthquakes.ga.gov.au/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-bgs">BGS</span> 영국 지질조사소</h3>
-                <p>영국 및 인근 지역의 최근 지진 정보를 GeoRSS로 제공합니다.</p>
-                <a href="https://earthquakes.bgs.ac.uk/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-phivolcs">PHIVOLCS</span> 필리핀 화산지진학연구소</h3>
-                <p>필리핀 지진 관측망에서 발표한 최근 지진 정보와 진앙·규모 데이터를 제공합니다.</p>
-                <a href="https://earthquake.phivolcs.dost.gov.ph/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-bmkg">BMKG</span> 인도네시아 기상기후지구물리청</h3>
-                <p>인도네시아 및 주변 해역의 최근 유감/주요 지진 정보를 JSON 피드로 제공합니다.</p>
-                <a href="https://data.bmkg.go.id/gempabumi/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-ssn">SSN</span> 멕시코 국립 지진 관측소(UNAM)</h3>
-                <p>멕시코 지진 카탈로그에서 SSN 발표분을 설정 없이 가져옵니다.</p>
-                <a href="http://www2.ssn.unam.mx:8080/catalogo/" target="_blank" rel="noopener noreferrer" class="source-link">공식 카탈로그 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-afad">AFAD</span> 튀르키예 재난긴급사태관리청</h3>
-                <p>튀르키예와 주변 지역의 최근 지진을 공개 JSON API로 제공합니다.</p>
-                <a href="https://deprem.afad.gov.tr/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-nrcan">NRCAN</span> 캐나다 천연자원부</h3>
-                <p>캐나다와 서부 해안 주변의 FDSN 지진 이벤트를 제공합니다.</p>
-                <a href="https://earthquakescanada.nrcan.gc.ca/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-ipma">IPMA</span> 포르투갈 해양대기연구소</h3>
-                <p>포르투갈 본토, 아조레스, 마데이라 주변의 최근 지진 정보를 제공합니다.</p>
-                <a href="https://www.ipma.pt/en/geofisica/sismologia/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-igp">IGP</span> 페루 지구물리연구소</h3>
-                <p>페루 전역의 최근 지진 정보를 제공합니다.</p>
-                <a href="https://www.igp.gob.pe/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-csn">CSN</span> 칠레 국립지진센터</h3>
-                <p>칠레의 최근 지진 정보입니다. 공개 중계 API(api.xor.cl)를 통해 받습니다.</p>
-                <a href="https://www.sismologia.cl/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-sgc">SGC</span> 콜롬비아 지질조사국</h3>
-                <p>콜롬비아와 주변의 FDSN 지진 이벤트를 제공합니다.</p>
-                <a href="https://www.sgc.gov.co/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div class="source-card">
-                <h3><span class="eq-source src-irsc">IRSC</span> 이란 지진센터</h3>
-                <p>테헤란대 지구물리연구소의 이란 지진 목록입니다. 공개 웹페이지의 표를 읽어 옵니다.</p>
-                <a href="http://irsc.ut.ac.ir/" target="_blank" rel="noopener noreferrer" class="source-link">공식 홈페이지 방문</a>
-            </div>
-            <div style="font-size:0.75rem; color:#666; text-align:center; padding:10px 0 20px 0;">
-                본 시스템은 각 기관의 공개 데이터를 활용합니다.
-            </div>
-        </div>
     </div>
     <div id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="지진 목록 너비 조절"></div>
     <div id="map"></div>
@@ -279,6 +297,7 @@
 <script src="public/js/utils.js?v=parity-1"></script>
 <script src="public/js/settings.js?v=alerts-simplified-1"></script>
 <script src="public/js/map.js?v=regional-2"></script>
+<script src="public/js/intensity-display.js?v=display-1"></script>
 <script src="public/js/jma-intensity.js?v=jma-intensity-4"></script>
 <script src="public/js/intensity-estimate.js?v=cenc-regional-1"></script>
 <script src="public/js/regional-intensity.js?v=regional-2"></script>
@@ -286,7 +305,9 @@
 <script src="public/js/ui.js?v=regional-2"></script>
 <script src="public/js/api.js?v=status-1"></script>
 <script src="public/js/cloudflare-earthquakes.js?v=status-1"></script>
-<script src="public/js/source-status.js?v=status-1"></script>
+<script src="public/js/source-status.js?v=status-2"></script>
+<script src="public/js/settings-dialog.js?v=dialog-1"></script>
+<script src="public/js/jma-alerts.js?v=alerts-1"></script>
 <script src="public/js/eew.js?v=monitor-tools-2"></script>
 <script src="public/js/kyoshin.js?v=station-badge-1"></script>
 <script src="public/js/main.js?v=eew-3s-1"></script>

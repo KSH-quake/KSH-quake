@@ -61,8 +61,10 @@
     const normalizeCounty = name => (regional() ? regional().normalizeTwCounty(name) : String(name ?? ''));
     const countyKorean = name => (regional() ? regional().twCountyKorean(name) : String(name ?? ''));
 
-    let mode = 'points';
-    try { if (localStorage.getItem(MODE_KEY) === 'county') mode = 'county'; } catch (error) { /* 저장소 사용 불가 */ }
+    // 표시 단위는 설정창(KSH_INTENSITY_DISPLAY)에서 일본·대만 공통으로 고른다. 대만에는 세분구역이 없어 시·현으로 보여 준다.
+    const display = window.KSH_INTENSITY_DISPLAY || null;
+    const modeFor = value => (value === 'points' ? 'points' : 'county');
+    let mode = modeFor(display ? display.get() : 'points');
 
     let layer = null;
     let controlElement = null;
@@ -89,27 +91,19 @@
         layer = null;
     }
 
+    // 위젯에는 범례만 남겼으므로 진행 상황은 콘솔에만 남긴다.
     function setStatus(text, isError = false) {
-        const element = controlElement && controlElement.querySelector('.jma-ctrl-status');
-        if (!element) return;
-        element.textContent = text;
-        element.classList.toggle('error', isError);
+        (isError ? console.warn : console.debug)('대만 진도:', text);
     }
 
     function setVisible(visible) {
-        if (!controlElement) return;
-        controlElement.hidden = !visible;
-        const credit = controlElement.querySelector('.jma-ctrl-credit');
-        if (credit) credit.hidden = mode !== 'county';
-        controlElement.querySelectorAll('[data-mode]').forEach(button => {
-            button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
-        });
+        if (display) display.setLegendVisible('tw', visible);
     }
 
     function circleIcon(level) {
         return L.divIcon({
             className: 'jma-intensity-icon',
-            html: `<div class="jma-circle" style="background:${level.color};color:${level.textColor}">${escapeText(level.text)}</div>`,
+            html: `<div class="jma-circle" style="background:${level.color};color:${level.textColor}">${escapeText(String(level.text).replace('약', '-').replace('강', '+'))}</div>`,
             iconSize: [0, 0]
         });
     }
@@ -204,39 +198,16 @@
     }
 
     function setMode(next) {
-        if (next === mode) return;
-        mode = next;
-        try { localStorage.setItem(MODE_KEY, mode); } catch (error) { /* 저장소 사용 불가 */ }
+        const resolved = modeFor(next);
+        if (resolved === mode) return;
+        mode = resolved;
         redraw();
     }
 
     function ensureControl() {
         if (control || !getMapInstance() || !window.L) return;
-        const legend = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(describe).filter(Boolean)
-            .map(level => `<span style="background:${level.color};color:${level.textColor}">${escapeText(level.text)}</span>`).join('');
-        const Control = L.Control.extend({
-            options: { position: 'topleft' },
-            onAdd() {
-                const element = L.DomUtil.create('div', 'jma-ctrl');
-                element.hidden = true;
-                element.innerHTML = `
-                    <div class="jma-ctrl-title">대만 진도 표시</div>
-                    <div class="jma-ctrl-modes" role="group" aria-label="진도 표시 방식">
-                        <button type="button" data-mode="points">관측점</button>
-                        <button type="button" data-mode="county">시·현</button>
-                    </div>
-                    <div class="jma-ctrl-legend" aria-hidden="true">${legend}</div>
-                    <div class="jma-ctrl-status" role="status"></div>
-                    <div class="jma-ctrl-credit" hidden>경계: 內政部國土測繪中心 縣市界線 · g0v/twgeojson</div>`;
-                L.DomEvent.disableClickPropagation(element);
-                L.DomEvent.disableScrollPropagation(element);
-                element.querySelectorAll('[data-mode]').forEach(button =>
-                    button.addEventListener('click', () => setMode(button.dataset.mode)));
-                controlElement = element;
-                return element;
-            }
-        });
-        control = new Control().addTo(getMapInstance());
+        control = true;
+        if (display) display.subscribe(setMode);
     }
 
     // map.js의 drawActiveData에서 지진을 선택할 때마다 호출한다.

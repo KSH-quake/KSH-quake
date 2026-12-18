@@ -26,40 +26,13 @@
         }
         updateMarkerVisibility();
     });
-    function switchTab(tabName) {
-        document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
-        document.querySelectorAll('.content-area').forEach(tab => tab.classList.remove('active'));
-        
-        if (tabName === 'history') {
-            document.querySelector('.tab-btn:nth-child(1)').classList.add('active');
-            document.getElementById('history-tab').classList.add('active');
-        } else {
-            document.querySelector('.tab-btn:nth-child(2)').classList.add('active');
-            document.getElementById('sources-tab').classList.add('active');
-        }
-    }
-
-    document.querySelectorAll('.tab-btn[data-tab]').forEach(button => {
-        button.addEventListener('click', () => switchTab(button.dataset.tab));
-    });
-
     // Space toggles a clean monitoring view. Do not intercept Space while a
     // user is operating a native control, where it has its normal behaviour.
     let isMinimalMonitorMode = false;
-    let tabBeforeMinimalMonitorMode = 'history';
 
     function setMinimalMonitorMode(enabled) {
         if (isMinimalMonitorMode === enabled) return;
         isMinimalMonitorMode = enabled;
-
-        if (enabled) {
-            tabBeforeMinimalMonitorMode = document.getElementById('sources-tab').classList.contains('active')
-                ? 'sources'
-                : 'history';
-            switchTab('history');
-        } else {
-            switchTab(tabBeforeMinimalMonitorMode);
-        }
 
         document.body.classList.toggle('minimal-monitor-mode', enabled);
         // The sidebar changes width/contents in this mode, so let Leaflet

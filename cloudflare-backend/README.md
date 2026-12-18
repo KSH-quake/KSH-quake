@@ -152,3 +152,7 @@ live.addEventListener('message', message => {
 - Durable Object는 활성 `jpkreq` 외부 WebSocket과 15초 알람으로 연결을 복구합니다. 비용·호출량은 Cloudflare 대시보드에서 관찰하세요.
 - Durable Object 저장소를 쓸 수 없는 `degraded` 상태에서는 `/api/earthquakes` 결과를 엣지 캐시에 30초간 공유해, 요청마다 전 기관을 다시 호출하지 않습니다.
 - 공개 데이터 제공처와 `jpkreq`의 사용 조건·가용성은 별도로 확인해야 합니다.
+
+## 일본 쓰나미·장주기지진동 (`/api/jma-alerts`)
+
+Durable Object 없이 Worker가 직접 받아 30초 동안 엣지에 캐시합니다. 쓰나미는 P2P지진정보(코드 552), 장주기지진동은 기상청 `eqvol_l.xml` 피드의 "長周期地震動に関する観測情報"를 읽습니다. 한쪽이 실패해도 다른 쪽은 응답하며, 실패한 쪽의 이유는 응답의 `errors`에 들어 있습니다.

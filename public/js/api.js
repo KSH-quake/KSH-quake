@@ -439,10 +439,16 @@
                 accept: 'text/plain,*/*', skipDirect: options.skipDirect,
                 timeoutMs: options.timeoutMs, deadlineMs: options.deadlineMs
             });
-            return parseFdsnText(text, sourceName, placeDefault, options.earthquakeOnly);
+            const items = parseFdsnText(text, sourceName, placeDefault, options.earthquakeOnly);
+            if (!options.earthquakeOnly && items.length === 0) {
+                // 줄은 있는데 한 건도 못 읽으면 빈 목록 대신 원인을 오류로 알린다.
+                const lines = String(text).split(/\r?\n/).filter(line => line.trim() && !line.trim().startsWith('#'));
+                if (lines.length > 0) throw new Error(`${sourceName} unexpected content (${lines.length} lines): ${lines[0].slice(0, 80)}`);
+            }
+            return items;
         } catch (e) {
             console.warn(`${sourceName} 수신 실패:`, e);
-            return [];
+            throw e;
         }
     }
 
@@ -513,7 +519,7 @@
     function requireParsed(source, input, items) {
         if (input.length > 0 && items.length === 0) {
             const first = input[0];
-            const keys = first && typeof first === 'object' ? Object.keys(first).slice(0, 12).join(',') : typeof first;
+            const keys = first && typeof first === 'object' ? Object.keys(first).slice(0, 30).join(',') : typeof first;
             throw new Error(`${source} response format not recognised (fields: ${keys})`);
         }
         return items;
@@ -525,16 +531,32 @@
         throw new Error(`unexpected response: ${String(JSON.stringify(data)).slice(0, 80)}`);
     }
 
+    // IGP는 UTC와 현지(UTC-5) 날짜·시각을 함께 준다. UTC가 있으면 그것을, 없으면 현지 시각을 변환해 쓴다. dd/mm/yyyy도 받는다.
+    function igpDate(value) {
+        const text = String(value ?? '').trim();
+        const dmy = /^(\d{2})[/-](\d{2})[/-](\d{4})/.exec(text);
+        if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+        return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : null;
+    }
+
+    function igpTime(item) {
+        const utcDate = igpDate(item.fecha_utc);
+        if (utcDate && item.hora_utc) return `${utcDate}T${item.hora_utc}`;
+        if (utcDate && String(item.fecha_utc).length > 10) return String(item.fecha_utc).replace(' ', 'T');
+        const localDate = igpDate(item.fecha_local);
+        return localDate && item.hora_local ? `${localDate}T${item.hora_local}-05:00` : null;
+    }
+
     function parseIGP(data) {
         const list = listFrom(data, 'data', 'sismos');
         return requireParsed('IGP', list, list.map(item => {
-            const time = item.fecha_utc && item.hora_utc ? `${item.fecha_utc}T${item.hora_utc}` : null;
+            const time = igpTime(item);
             const lat = item.latitud ?? item.lat;
             const lng = item.longitud ?? item.lon;
             const magnitude = Number.parseFloat(item.magnitud ?? item.magnitude);
             const depth = Number.parseFloat(item.profundidad ?? item.depth);
             return {
-                id: `IGP_${item.codigo || `${item.fecha_utc}T${item.hora_utc}_${lat}_${lng}`}`,
+                id: `IGP_${item.codigo || `${time}_${lat}_${lng}`}`,
                 source: 'IGP',
                 place: item.referencia || 'Perú',
                 time: parseDateValue(time, true),
@@ -554,16 +576,20 @@
         return parseIGP(await fetchJSONAny(`https://ultimosismo.igp.gob.pe/api/ultimo-sismo/ajaxb/${new Date().getUTCFullYear()}`));
     }
 
+    function csnTime(item) {
+        return item.utc_date ?? item.utc_time ?? item.utc ?? item.time ?? null;
+    }
+
     function parseCSN(data) {
         const list = listFrom(data, 'events', 'data');
         return requireParsed('CSN', list, list.map(item => {
             const magnitude = Number.parseFloat(item.magnitude?.value ?? item.magnitude);
             const depth = Number.parseFloat(item.depth);
             return {
-                id: `CSN_${item.id || `${item.utc_time}_${item.latitude}_${item.longitude}`}`,
+                id: `CSN_${item.id || `${csnTime(item)}_${item.latitude}_${item.longitude}`}`,
                 source: 'CSN',
                 place: item.geo_reference || 'Chile',
-                time: parseDateValue(item.utc_time, true),
+                time: parseDateValue(csnTime(item), true),
                 lat: parseFloat(item.latitude),
                 lng: parseFloat(item.longitude),
                 mag: Number.isFinite(magnitude) ? magnitude : null,
@@ -931,7 +957,7 @@
             return parseSsnCatalogCsv(await fetchTextAny(new URL(`json/${match[1]}`, pageUrl).toString(), { accept: 'application/json,*/*', timeoutMs: 15000, deadlineMs: 16000 }));
         } catch (e) {
             console.warn('SSN 수신 실패:', e);
-            return [];
+            throw e;
         }
     }
     window.KSH_parseSsnCatalogCsv = parseSsnCatalogCsv;

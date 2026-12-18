@@ -273,8 +273,18 @@ export const parseFdsnText = (body: string, source: string, placeDefault: string
   }).filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null);
 };
 
+// 줄은 있는데 한 건도 못 읽으면 주소나 형식이 다른 것이므로 빈 목록 대신 원인을 오류로 알린다(지진만 거르는 기관은 제외).
+const assertFdsnParsed = (body: string, reports: EarthquakeReport[], source: string, earthquakeOnly: boolean): EarthquakeReport[] => {
+  if (!earthquakeOnly && reports.length === 0) {
+    const lines = String(body).split(/\r?\n/).filter(line => line.trim() && !line.trim().startsWith('#'));
+    if (lines.length > 0) throw new Error(`${source} unexpected content (${lines.length} lines): ${lines[0].slice(0, 80)}`);
+  }
+  return reports;
+};
+
 const fetchFdsnText = async (url: string, source: string, placeDefault: string, earthquakeOnly = false): Promise<EarthquakeReport[]> =>
-  parseFdsnText(await fetchText(url, { accept: 'text/plain,*/*', allowEmpty: true }), source, placeDefault, earthquakeOnly);
+  fetchText(url, { accept: 'text/plain,*/*', allowEmpty: true })
+    .then(body => assertFdsnParsed(body, parseFdsnText(body, source, placeDefault, earthquakeOnly), source, earthquakeOnly));
 
 const fdsnStartDate = (days = 7) => dateDaysAgo(days);
 const fdsn = (
@@ -287,7 +297,7 @@ const fdsn = (
   const body = await fetchText(`${host}?format=text&starttime=${start}&limit=100&orderby=time${extra}`, {
     accept: 'text/plain,*/*', allowEmpty: true, ...fetchOptions
   });
-  return parseFdsnText(body, source, place, earthquakeOnly);
+  return assertFdsnParsed(body, parseFdsnText(body, source, place, earthquakeOnly), source, earthquakeOnly);
 };
 
 // eida2 answers quickly with the same NOAIG catalog; the main node (eida) often hangs, so it is the fallback.
@@ -390,7 +400,7 @@ const fetchIpma = async (): Promise<EarthquakeReport[]> =>
 // 응답이 비어 있지 않은데 한 건도 못 읽으면 형식이 바뀐 것이므로, 원인이 수신 상태 패널에 보이도록 오류로 알린다.
 const requireParsed = (source: string, input: unknown[], reports: EarthquakeReport[]): EarthquakeReport[] => {
   if (input.length > 0 && reports.length === 0) {
-    const keys = input[0] && typeof input[0] === 'object' ? Object.keys(input[0] as object).slice(0, 12).join(',') : typeof input[0];
+    const keys = input[0] && typeof input[0] === 'object' ? Object.keys(input[0] as object).slice(0, 30).join(',') : typeof input[0];
     throw new Error(`${source} response format not recognised (fields: ${keys})`);
   }
   return reports;
@@ -401,13 +411,28 @@ const listFrom = (data: unknown, ...names: string[]): unknown[] => {
   throw new Error(`unexpected response: ${JSON.stringify(data)?.slice(0, 80)}`);
 };
 
+// IGP gives UTC and local (UTC-5, no DST) date/time; use UTC when present, else convert the local one. dd/mm/yyyy is accepted too.
+const igpDate = (value: unknown): string | null => {
+  const text = String(value ?? '').trim();
+  const dmy = /^(\d{2})[/-](\d{2})[/-](\d{4})/.exec(text);
+  if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+  return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : null;
+};
+const igpTime = (item: any): string | null => {
+  const utcDate = igpDate(item.fecha_utc);
+  if (utcDate && item.hora_utc) return `${utcDate}T${item.hora_utc}`;
+  if (utcDate && String(item.fecha_utc).length > 10) return String(item.fecha_utc).replace(' ', 'T');
+  const localDate = igpDate(item.fecha_local);
+  return localDate && item.hora_local ? `${localDate}T${item.hora_local}-05:00` : null;
+};
+
 // Peru IGP: JSON list for the year, UTC date and time in separate fields.
 export const parseIgpReports = (data: unknown): EarthquakeReport[] => {
   const list = listFrom(data, 'data', 'sismos');
   return requireParsed('IGP', list, list
     .map((item: any) => makeReport({
-      id: `IGP_${item.codigo || `${item.fecha_utc}T${item.hora_utc}_${item.latitud ?? item.lat}_${item.longitud ?? item.lon}`}`,
-      source: 'IGP', time: item.fecha_utc && item.hora_utc ? `${item.fecha_utc}T${item.hora_utc}` : null, assumeUtc: true,
+      id: `IGP_${item.codigo || `${igpTime(item)}_${item.latitud ?? item.lat}_${item.longitud ?? item.lon}`}`,
+      source: 'IGP', time: igpTime(item), assumeUtc: true,
       lat: item.latitud ?? item.lat, lng: item.longitud ?? item.lon, mag: item.magnitud ?? item.magnitude, depth: item.profundidad ?? item.depth,
       place: item.referencia || 'Perú'
     }))
@@ -419,13 +444,15 @@ export const parseIgpReports = (data: unknown): EarthquakeReport[] => {
 const fetchIgp = async (): Promise<EarthquakeReport[]> =>
   parseIgpReports(await fetchJson(`https://ultimosismo.igp.gob.pe/api/ultimo-sismo/ajaxb/${new Date().getUTCFullYear()}`, { timeoutMs: 12_000, deadlineMs: 14_000 }));
 
+const csnTime = (item: any): unknown => item.utc_date ?? item.utc_time ?? item.utc ?? item.time ?? null;
+
 // Chile CSN, through the public api.xor.cl relay of the Centro Sismológico Nacional list.
 export const parseCsnReports = (data: unknown): EarthquakeReport[] => {
   const list = listFrom(data, 'events', 'data');
   return requireParsed('CSN', list, list
     .map((item: any) => makeReport({
-      id: `CSN_${item.id || `${item.utc_time}_${item.latitude}_${item.longitude}`}`,
-      source: 'CSN', time: item.utc_time, assumeUtc: true, lat: item.latitude, lng: item.longitude,
+      id: `CSN_${item.id || `${csnTime(item)}_${item.latitude}_${item.longitude}`}`,
+      source: 'CSN', time: csnTime(item), assumeUtc: true, lat: item.latitude, lng: item.longitude,
       mag: item.magnitude?.value ?? item.magnitude, depth: item.depth, place: item.geo_reference || 'Chile'
     }))
     .filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null)

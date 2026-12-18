@@ -17,7 +17,7 @@
     // 오류 문구는 길고 기술적이라 앞부분만 보여 주고, 전체는 마우스를 올리면 나온다.
     function shortError(message) {
         const text = String(message || '').replace(/\s+/g, ' ').trim();
-        return text.length > 70 ? `${text.slice(0, 70)}…` : text;
+        return text.length > 150 ? `${text.slice(0, 150)}…` : text;
     }
 
     function sortRows(rows) {

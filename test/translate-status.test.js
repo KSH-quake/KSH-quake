@@ -50,5 +50,5 @@ test('수신 상태 패널: 실패한 기관이 먼저, 시간 표기와 오류 
     assert.equal(ui.relativeTime(Date.now() - 5 * 60_000), '5분 전');
     assert.equal(ui.relativeTime(Date.now() - 3 * 3600_000), '3시간 전');
     assert.equal(ui.relativeTime(null), '-');
-    assert.ok(ui.shortError('x'.repeat(200)).length <= 71);
+    assert.ok(ui.shortError('x'.repeat(300)).length <= 151);
 });

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { parseFdsnText, parseIpmaReports, parseIgpReports, parseCsnReports } from '../src/sources.ts';
+import { parseFdsnText, parseIpmaReports, parseIgpReports, parseCsnReports, parseIrscHtml } from '../src/sources.ts';
 import { buildPruneStatements, buildRemovedSourcesStatement } from '../src/retention.ts';
 
 // NRCan sends 8 columns (shape and values taken from its live FDSN text output).
@@ -103,7 +103,7 @@ test('Peru IGP: UTC date and time fields; Worker and browser agree', () => {
   assert.equal(reports[0].id, 'IGP_2026-0101');
   assert.equal(reports[1].time, '2026-12-17T03:04:05.000Z');
   assert.equal(reports[1].depth, 45);
-  const browser = browserParse('function parseIGP', 'async function fetchIGP', 'parseIGP')(data)
+  const browser = browserParse('function requireParsed', 'async function fetchIGP', 'parseIGP')(data)
     .map(item => [item.id, item.time.toISOString(), item.mag, item.depth, item.place]);
   assert.deepEqual(normalize(browser), reports.map(item => [item.id, item.time, item.mag, item.depth, item.place]));
 });
@@ -116,7 +116,26 @@ test('Chile CSN: events list with nested magnitude; Worker and browser agree', (
   const reports = parseCsnReports(data);
   assert.equal(reports[0].id, 'CSN_a2');
   assert.equal(reports[1].mag, 3.4);
-  const browser = browserParse('function parseCSN', 'async function fetchCSN', 'parseCSN')(data)
+  const browser = browserParse('function requireParsed', 'async function fetchCSN', 'parseCSN')(data)
     .map(item => [item.id, item.time.toISOString(), item.mag, item.depth, item.place]);
   assert.deepEqual(normalize(browser), reports.map(item => [item.id, item.time, item.mag, item.depth, item.place]));
+});
+
+test('Iran IRSC: HTML bulletin rows; Worker and browser agree, bad pages raise a diagnosable error', () => {
+  const html = `<table><tr><th>Date</th><th>Time</th><th>Lat</th><th>Lon</th><th>Depth</th><th>Mag</th><th>Region</th></tr>
+    <tr><td>2026/12/17</td><td>03:04:05</td><td>34.12</td><td>47.55</td><td>10</td><td>ML 3.4</td><td>&nbsp;Kermanshah</td></tr>
+    <tr><td>2026-12-17 09:10:11</td><td>28.2</td><td>51.6</td><td>8.5</td><td>4.1</td><td>Bushehr</td></tr>
+    <tr><td colspan="7">footer</td></tr></table>`;
+  const reports = parseIrscHtml(html);
+  assert.equal(reports.length, 2);
+  assert.equal(reports[0].id, 'IRSC_20261217T09:10:11_28.2_51.6');
+  assert.equal(reports[1].time, '2026-12-17T03:04:05.000Z');
+  assert.equal(reports[1].mag, 3.4);
+  assert.equal(reports[1].place, 'Kermanshah');
+  const browser = browserParse('function parseIRSC', 'async function fetchIRSC', 'parseIRSC')(html)
+    .map(item => [item.id, item.time.toISOString(), item.mag, item.depth, item.place]);
+  assert.deepEqual(normalize(browser), reports.map(item => [item.id, item.time, item.mag, item.depth, item.place]));
+  assert.throws(() => parseIrscHtml('<table>' + '<tr><td>x</td></tr>'.repeat(5) + '</table>'), /not recognised/);
+  assert.throws(() => parseIgpReports({ nope: true }), /unexpected response/);
+  assert.throws(() => parseIgpReports([{ foo: 1 }]), /fields: foo/);
 });

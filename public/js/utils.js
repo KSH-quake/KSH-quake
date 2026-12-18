@@ -22,6 +22,7 @@
         ['IGP', [-18.5, 0.0, -81.5, -68.5]],
         ['CSN', [-56.0, -17.5, -76.0, -66.0]],
         ['SGC', [-4.5, 13.5, -79.5, -66.5]],
+        ['IRSC', [24.5, 40.0, 43.5, 63.5]],
         ['INGV', [35.5, 47.5, 6.5, 19.0]],
         ['SSN', [14.0, 33.5, -118.6, -86.0]],
         ['AFAD', [35.5, 42.5, 25.5, 45.0]],
@@ -80,6 +81,10 @@
         'océano pacífico': '태평양', 'oceano pacifico': '태평양', 'trinchera mesoamericana': '중앙아메리카 해구', 'mar caribe': '카리브해',
         'baja california sur': '바하칼리포르니아수르', 'baja california': '바하칼리포르니아', 'ciudad de méxico': '멕시코시티',
         'perú': '페루', 'arequipa': '아레키파', 'lima': '리마', 'tacna': '타크나', 'moquegua': '모케과', 'ica': '이카', 'cusco': '쿠스코', 'ayacucho': '아야쿠초', 'valparaíso': '발파라이소', 'valparaiso': '발파라이소', 'antofagasta': '안토파가스타', 'coquimbo': '코킴보', 'atacama': '아타카마', 'tarapacá': '타라파카', 'santiago': '산티아고', 'bogotá': '보고타', 'santander': '산탄데르', 'nariño': '나리뇨', 'cauca': '카우카', 'chocó': '초코',
+        'tehran': '테헤란', 'khorasan': '호라산', 'kerman': '케르만', 'kermanshah': '케르만샤', 'fars': '파르스', 'khuzestan': '쿠제스탄', 'bushehr': '부셰르', 'hormozgan': '호르모즈간',
+        'sistan and baluchestan': '시스탄발루체스탄', 'sistan': '시스탄', 'azarbaijan': '아제르바이잔', 'golestan': '골레스탄', 'mazandaran': '마잔다란', 'semnan': '셈난',
+        'yazd': '야즈드', 'isfahan': '이스파한', 'esfahan': '이스파한', 'tabriz': '타브리즈', 'mashhad': '마샤드', 'shiraz': '시라즈', 'persian gulf': '페르시아만',
+        'gulf of oman': '오만만', 'caspian sea': '카스피해', 'iraq': '이라크', 'turkmenistan': '투르크메니스탄', 'pakistan': '파키스탄',
         'guatemala': '과테말라', 'el salvador': '엘살바도르', 'honduras': '온두라스', 'nicaragua': '니카라과', 'costa rica': '코스타리카', 'panamá': '파나마',
         'costa': '해안', 'golfo': '만', 'sierra': '산악',
         // 포르투갈(IPMA)

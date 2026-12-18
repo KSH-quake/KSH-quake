@@ -37,7 +37,8 @@
         ipma: 'IPMA',
         igp: 'IGP',
         csn: 'CSN',
-        sgc: 'SGC'
+        sgc: 'SGC',
+        irsc: 'IRSC'
     };
 
     function getSelectedFilterSources() {
@@ -112,7 +113,8 @@
         ipma: { center: [37.5, -9.0], zoom: 5 },
         igp: { center: [-9.5, -75.0], zoom: 5 },
         csn: { center: [-33.0, -71.0], zoom: 4 },
-        sgc: { center: [4.5, -74.0], zoom: 5 }
+        sgc: { center: [4.5, -74.0], zoom: 5 },
+        irsc: { center: [32.5, 54.0], zoom: 5 }
     };
 
     const prefCoords = {

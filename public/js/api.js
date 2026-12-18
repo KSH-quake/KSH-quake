@@ -509,18 +509,37 @@
         return parseIPMA(await fetchJSONAny('https://api.ipma.pt/open-data/observation/seismic/7.json'));
     }
 
+    // 응답이 비어 있지 않은데 한 건도 못 읽으면 형식이 바뀐 것이므로, 원인이 수신 상태 패널에 보이도록 오류로 알린다.
+    function requireParsed(source, input, items) {
+        if (input.length > 0 && items.length === 0) {
+            const first = input[0];
+            const keys = first && typeof first === 'object' ? Object.keys(first).slice(0, 12).join(',') : typeof first;
+            throw new Error(`${source} response format not recognised (fields: ${keys})`);
+        }
+        return items;
+    }
+
+    function listFrom(data, ...names) {
+        if (Array.isArray(data)) return data;
+        for (const name of names) if (Array.isArray(data?.[name])) return data[name];
+        throw new Error(`unexpected response: ${String(JSON.stringify(data)).slice(0, 80)}`);
+    }
+
     function parseIGP(data) {
-        return (Array.isArray(data) ? data : []).map(item => {
+        const list = listFrom(data, 'data', 'sismos');
+        return requireParsed('IGP', list, list.map(item => {
             const time = item.fecha_utc && item.hora_utc ? `${item.fecha_utc}T${item.hora_utc}` : null;
-            const magnitude = Number.parseFloat(item.magnitud);
-            const depth = Number.parseFloat(item.profundidad);
+            const lat = item.latitud ?? item.lat;
+            const lng = item.longitud ?? item.lon;
+            const magnitude = Number.parseFloat(item.magnitud ?? item.magnitude);
+            const depth = Number.parseFloat(item.profundidad ?? item.depth);
             return {
-                id: `IGP_${item.codigo || `${item.fecha_utc}T${item.hora_utc}_${item.latitud}_${item.longitud}`}`,
+                id: `IGP_${item.codigo || `${item.fecha_utc}T${item.hora_utc}_${lat}_${lng}`}`,
                 source: 'IGP',
                 place: item.referencia || 'Perú',
                 time: parseDateValue(time, true),
-                lat: parseFloat(item.latitud),
-                lng: parseFloat(item.longitud),
+                lat: parseFloat(lat),
+                lng: parseFloat(lng),
                 mag: Number.isFinite(magnitude) ? magnitude : null,
                 depth: Number.isFinite(depth) ? Math.abs(depth) : '-',
                 rawIntensity: null
@@ -528,7 +547,7 @@
         }).filter(item => item.time instanceof Date && Number.isFinite(item.time.getTime())
             && Number.isFinite(item.lat) && Number.isFinite(item.lng))
             .sort((left, right) => right.time - left.time)
-            .slice(0, 100);
+            .slice(0, 100));
     }
 
     async function fetchIGP() {
@@ -536,7 +555,8 @@
     }
 
     function parseCSN(data) {
-        return (Array.isArray(data?.events) ? data.events : []).map(item => {
+        const list = listFrom(data, 'events', 'data');
+        return requireParsed('CSN', list, list.map(item => {
             const magnitude = Number.parseFloat(item.magnitude?.value ?? item.magnitude);
             const depth = Number.parseFloat(item.depth);
             return {
@@ -553,16 +573,54 @@
         }).filter(item => item.time instanceof Date && Number.isFinite(item.time.getTime())
             && Number.isFinite(item.lat) && Number.isFinite(item.lng))
             .sort((left, right) => right.time - left.time)
-            .slice(0, 100);
+            .slice(0, 100));
     }
 
     async function fetchCSN() {
         return parseCSN(await fetchJSONAny('https://api.xor.cl/sismo/recent'));
     }
 
+    // 이란 IRSC(테헤란대 지구물리연구소) 공개 지진 목록 페이지(HTML 표). 열 순서: 날짜, 시각(UTC), 위도, 경도, 깊이, 규모, 지역.
+    function parseIRSC(html) {
+        const rows = String(html).match(/<tr[\s\S]*?<\/tr>/gi) || [];
+        const items = [];
+        for (const row of rows) {
+            const cells = [...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)]
+                .map(cell => cell[1].replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim());
+            const dateIndex = cells.findIndex(cell => /^\d{4}[/-]\d{2}[/-]\d{2}/.test(cell));
+            if (dateIndex < 0) continue;
+            const dateMatch = /^(\d{4})[/-](\d{2})[/-](\d{2})(?:[ T]+(\d{2}:\d{2}:\d{2}))?/.exec(cells[dateIndex]);
+            let cursor = dateIndex + 1;
+            let clock = dateMatch[4];
+            if (!clock && /^\d{2}:\d{2}:\d{2}/.test(cells[cursor] || '')) clock = cells[cursor++].slice(0, 8);
+            if (!clock) continue;
+            const numbers = [];
+            let place = '';
+            for (; cursor < cells.length; cursor += 1) {
+                const value = Number.parseFloat((cells[cursor].match(/-?\d+(?:\.\d+)?/) || [''])[0]);
+                if (numbers.length < 4 && Number.isFinite(value)) numbers.push(value);
+                else if (cells[cursor] && !/^-?[\d.\s]+$/.test(cells[cursor])) place = cells[cursor];
+            }
+            if (numbers.length < 4) continue;
+            const [lat, lng, depth, mag] = numbers;
+            const time = parseDateValue(`${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}T${clock}`, true);
+            if (!(time instanceof Date) || !Number.isFinite(time.getTime()) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
+            items.push({
+                id: `IRSC_${dateMatch[1]}${dateMatch[2]}${dateMatch[3]}T${clock}_${lat}_${lng}`,
+                source: 'IRSC', place: place || 'Iran', time, lat, lng, mag, depth: Math.abs(depth), rawIntensity: null
+            });
+        }
+        if (rows.length > 3 && items.length === 0) throw new Error(`IRSC page format not recognised (${rows.length} table rows)`);
+        return items.sort((left, right) => right.time - left.time).slice(0, 100);
+    }
+
+    async function fetchIRSC() {
+        return parseIRSC(await fetchTextAny('http://irsc.ut.ac.ir/bulletin.php', { accept: 'text/html,*/*', timeoutMs: 12000, deadlineMs: 14000 }));
+    }
+
     async function fetchSGC() {
         const startDate = getHistoryLimitDateString(7);
-        return fetchFDSNText(`https://sismo.sgc.gov.co/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'SGC', 'Colombia 인근');
+        return fetchFDSNText(`https://sismo.sgc.gov.co/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'SGC', 'Colombia 인근', { timeoutMs: 12000, deadlineMs: 14000 });
     }
 
     async function fetchGA() {
@@ -903,6 +961,7 @@
         { code: 'IPMA', fetcher: fetchIPMA },
         { code: 'IGP', fetcher: fetchIGP },
         { code: 'CSN', fetcher: fetchCSN },
+        { code: 'IRSC', fetcher: fetchIRSC },
         { code: 'SGC', fetcher: fetchSGC }
     ];
 

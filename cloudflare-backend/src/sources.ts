@@ -387,24 +387,42 @@ export const parseIpmaReports = (data: unknown): EarthquakeReport[] =>
 const fetchIpma = async (): Promise<EarthquakeReport[]> =>
   parseIpmaReports(await fetchJson('https://api.ipma.pt/open-data/observation/seismic/7.json'));
 
+// 응답이 비어 있지 않은데 한 건도 못 읽으면 형식이 바뀐 것이므로, 원인이 수신 상태 패널에 보이도록 오류로 알린다.
+const requireParsed = (source: string, input: unknown[], reports: EarthquakeReport[]): EarthquakeReport[] => {
+  if (input.length > 0 && reports.length === 0) {
+    const keys = input[0] && typeof input[0] === 'object' ? Object.keys(input[0] as object).slice(0, 12).join(',') : typeof input[0];
+    throw new Error(`${source} response format not recognised (fields: ${keys})`);
+  }
+  return reports;
+};
+const listFrom = (data: unknown, ...names: string[]): unknown[] => {
+  if (Array.isArray(data)) return data;
+  for (const name of names) if (Array.isArray((data as any)?.[name])) return (data as any)[name];
+  throw new Error(`unexpected response: ${JSON.stringify(data)?.slice(0, 80)}`);
+};
+
 // Peru IGP: JSON list for the year, UTC date and time in separate fields.
-export const parseIgpReports = (data: unknown): EarthquakeReport[] =>
-  (Array.isArray(data) ? data : [])
+export const parseIgpReports = (data: unknown): EarthquakeReport[] => {
+  const list = listFrom(data, 'data', 'sismos');
+  return requireParsed('IGP', list, list
     .map((item: any) => makeReport({
-      id: `IGP_${item.codigo || `${item.fecha_utc}T${item.hora_utc}_${item.latitud}_${item.longitud}`}`,
+      id: `IGP_${item.codigo || `${item.fecha_utc}T${item.hora_utc}_${item.latitud ?? item.lat}_${item.longitud ?? item.lon}`}`,
       source: 'IGP', time: item.fecha_utc && item.hora_utc ? `${item.fecha_utc}T${item.hora_utc}` : null, assumeUtc: true,
-      lat: item.latitud, lng: item.longitud, mag: item.magnitud, depth: item.profundidad, place: item.referencia || 'Perú'
+      lat: item.latitud ?? item.lat, lng: item.longitud ?? item.lon, mag: item.magnitud ?? item.magnitude, depth: item.profundidad ?? item.depth,
+      place: item.referencia || 'Perú'
     }))
     .filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null)
     .sort((left: EarthquakeReport, right: EarthquakeReport) => right.timeMs - left.timeMs)
-    .slice(0, 100);
+    .slice(0, 100));
+};
 
 const fetchIgp = async (): Promise<EarthquakeReport[]> =>
-  parseIgpReports(await fetchJson(`https://ultimosismo.igp.gob.pe/api/ultimo-sismo/ajaxb/${new Date().getUTCFullYear()}`));
+  parseIgpReports(await fetchJson(`https://ultimosismo.igp.gob.pe/api/ultimo-sismo/ajaxb/${new Date().getUTCFullYear()}`, { timeoutMs: 12_000, deadlineMs: 14_000 }));
 
 // Chile CSN, through the public api.xor.cl relay of the Centro Sismológico Nacional list.
-export const parseCsnReports = (data: unknown): EarthquakeReport[] =>
-  (Array.isArray((data as any)?.events) ? (data as any).events : [])
+export const parseCsnReports = (data: unknown): EarthquakeReport[] => {
+  const list = listFrom(data, 'events', 'data');
+  return requireParsed('CSN', list, list
     .map((item: any) => makeReport({
       id: `CSN_${item.id || `${item.utc_time}_${item.latitude}_${item.longitude}`}`,
       source: 'CSN', time: item.utc_time, assumeUtc: true, lat: item.latitude, lng: item.longitude,
@@ -412,9 +430,51 @@ export const parseCsnReports = (data: unknown): EarthquakeReport[] =>
     }))
     .filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null)
     .sort((left: EarthquakeReport, right: EarthquakeReport) => right.timeMs - left.timeMs)
-    .slice(0, 100);
+    .slice(0, 100));
+};
 
-const fetchCsn = async (): Promise<EarthquakeReport[]> => parseCsnReports(await fetchJson('https://api.xor.cl/sismo/recent'));
+const fetchCsn = async (): Promise<EarthquakeReport[]> =>
+  parseCsnReports(await fetchJson('https://api.xor.cl/sismo/recent', { timeoutMs: 12_000, deadlineMs: 14_000 }));
+
+// Iran IRSC (Institute of Geophysics, University of Tehran): the public bulletin page is HTML, so read its table rows.
+// Row layout assumed: date, time (UTC), latitude, longitude, depth, magnitude, region.
+const htmlCells = (row: string): string[] =>
+  [...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)]
+    .map(cell => cell[1].replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim());
+
+export const parseIrscHtml = (html: string): EarthquakeReport[] => {
+  const rows = String(html).match(/<tr[\s\S]*?<\/tr>/gi) || [];
+  const reports: EarthquakeReport[] = [];
+  for (const row of rows) {
+    const cells = htmlCells(row);
+    const dateIndex = cells.findIndex(cell => /^\d{4}[/-]\d{2}[/-]\d{2}/.test(cell));
+    if (dateIndex < 0) continue;
+    const dateMatch = /^(\d{4})[/-](\d{2})[/-](\d{2})(?:[ T]+(\d{2}:\d{2}:\d{2}))?/.exec(cells[dateIndex])!;
+    let cursor = dateIndex + 1;
+    let clock = dateMatch[4];
+    if (!clock && /^\d{2}:\d{2}:\d{2}/.test(cells[cursor] || '')) clock = cells[cursor++].slice(0, 8);
+    if (!clock) continue;
+    const numbers: number[] = [];
+    let place = '';
+    for (; cursor < cells.length; cursor += 1) {
+      const value = Number.parseFloat((cells[cursor].match(/-?\d+(?:\.\d+)?/) || [''])[0]);
+      if (numbers.length < 4 && Number.isFinite(value)) numbers.push(value);
+      else if (cells[cursor] && !/^-?[\d.\s]+$/.test(cells[cursor])) place = cells[cursor];
+    }
+    if (numbers.length < 4) continue;
+    const [lat, lng, depth, mag] = numbers;
+    const report = makeReport({
+      id: `IRSC_${dateMatch[1]}${dateMatch[2]}${dateMatch[3]}T${clock}_${lat}_${lng}`, source: 'IRSC',
+      time: `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}T${clock}`, assumeUtc: true, lat, lng, mag, depth, place: place || 'Iran'
+    });
+    if (report) reports.push(report);
+  }
+  if (rows.length > 3 && reports.length === 0) throw new Error(`IRSC page format not recognised (${rows.length} table rows)`);
+  return reports.sort((left, right) => right.timeMs - left.timeMs).slice(0, 100);
+};
+
+const fetchIrsc = async (): Promise<EarthquakeReport[]> =>
+  parseIrscHtml(await fetchText('http://irsc.ut.ac.ir/bulletin.php', { accept: 'text/html,*/*', timeoutMs: 12_000, deadlineMs: 14_000 }));
 
 export const fetchSsnCatalog = () => fetchSsn((url, latin1, validate) => fetchText(url, { accept: 'text/html,application/json,*/*', latin1, validate, deadlineMs: 15_000, timeoutMs: 12_000 }));
 
@@ -637,5 +697,6 @@ export const earthquakeSources: EarthquakeSource[] = [
   { code: 'IPMA', cadence: 'regional', fetcher: fetchIpma },
   { code: 'IGP', cadence: 'regional', fetcher: fetchIgp },
   { code: 'CSN', cadence: 'regional', fetcher: fetchCsn },
-  { code: 'SGC', cadence: 'regional', fetcher: fdsn('SGC', 'https://sismo.sgc.gov.co/fdsnws/event/1/query', 'Colombia 인근') }
+  { code: 'IRSC', cadence: 'regional', fetcher: fetchIrsc },
+  { code: 'SGC', cadence: 'regional', fetcher: fdsn('SGC', 'https://sismo.sgc.gov.co/fdsnws/event/1/query', 'Colombia 인근', false, false, '', 7, { timeoutMs: 12_000, deadlineMs: 14_000 }) }
 ];

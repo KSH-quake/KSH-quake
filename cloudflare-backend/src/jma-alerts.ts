@@ -12,7 +12,7 @@ export type TsunamiArea = {
   condition: string | null;
   maxHeight: string | null;
 };
-export type TsunamiInfo = { issuedAt: string; area: TsunamiArea[]; maxGrade: TsunamiGrade };
+export type TsunamiInfo = { issuedAt: string; areas: TsunamiArea[]; maxGrade: TsunamiGrade };
 export type LongPeriodInfo = {
   id: string;
   reportedAt: string | null;

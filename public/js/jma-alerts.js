@@ -270,7 +270,7 @@
         let longPeriod = [];
         try {
             if (typeof fetchText !== 'function') throw new Error('수신 함수를 찾지 못했습니다.');
-            const options = { accept: 'application/xml,text/xml,*/*', timeoutMs: 12000, deadlineMs: 14000 };
+            const options = { accept: 'application/xml,text/xml,*/*', timeoutMs: 12000, deadlineMs: 30000 };
             const feed = await fetchText(JMA_FEED_URL, options);
             const tsunamiEntry = parseFeedEntries(feed, '津波警報・注意報・予報')[0];
             const longEntries = parseFeedEntries(feed, '長周期地震動に関する観測情報')

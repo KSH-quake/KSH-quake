@@ -1,7 +1,7 @@
     // A source is only useful when its complete request can finish within 7 seconds.
     // Keep a small margin for parsing and retry bookkeeping inside that budget.
-    const EARTHQUAKE_SOURCE_TIMEOUT_MS = 7000;
-    const EARTHQUAKE_POLL_TIMEOUT_MS = 6500;
+    const EARTHQUAKE_SOURCE_TIMEOUT_MS = 30000;
+    const EARTHQUAKE_POLL_TIMEOUT_MS = 10000;
     const EARTHQUAKE_HISTORY_DAYS = 7;
     const KMA_HISTORY_DAYS = 14;
     const EXTENDED_HISTORY_SOURCE_DAYS = 30;
@@ -92,8 +92,8 @@
             if (remainingMs <= 0) break;
 
             try {
-                // 첫 경로가 시간을 다 쓰지 않도록, 남은 시간을 남은 경로 수로 나눈 몫(최소 4초)까지만 기다린다.
-                const share = Math.max(4000, remainingMs / (attempts.length - index));
+                // 첫 경로가 시간을 다 쓰지 않도록, 남은 시간을 남은 경로 수로 나눈 몫(최소 10초)까지만 기다린다.
+                const share = Math.max(10000, remainingMs / (attempts.length - index));
                 const requestTimeout = Math.min(
                     options.timeoutMs || EARTHQUAKE_POLL_TIMEOUT_MS,
                     remainingMs,
@@ -474,7 +474,7 @@
 
     async function fetchGFZ() {
         const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
-        return fetchFDSNText(`https://geofon.gfz-potsdam.de/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'GFZ', 'GFZ region', { timeoutMs: 10000, deadlineMs: 20000 });
+        return fetchFDSNText(`https://geofon.gfz-potsdam.de/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'GFZ', 'GFZ region', { timeoutMs: 10000, deadlineMs: 30000 });
     }
 
     async function fetchNCEDC() {
@@ -493,7 +493,7 @@
         for (const node of ['https://eida2.gein.noa.gr', 'https://eida.gein.noa.gr']) { // eida2가 빠르고, 본 서버(eida)는 자주 멈춘다
             try {
                 const text = await fetchTextAny(`${node}/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, {
-                    accept: 'text/plain,*/*', timeoutMs: 10000, deadlineMs: 24000
+                    accept: 'text/plain,*/*', timeoutMs: 10000, deadlineMs: 30000
                 });
                 const reports = parseFdsnText(text, 'NOA', 'Greece region', true);
                 if (reports.length) return reports;
@@ -708,8 +708,8 @@
     async function fetchPHIVOLCS() {
         const html = await fetchTextAny('https://earthquake.phivolcs.dost.gov.ph/', {
             accept: 'text/html,application/xhtml+xml,*/*',
-            timeoutMs: 6500,
-            deadlineMs: 7000
+            timeoutMs: 10000,
+            deadlineMs: 30000
         });
         const doc = new DOMParser().parseFromString(html, 'text/html');
         const cutoff = Date.now() - EARTHQUAKE_HISTORY_DAYS * 24 * 60 * 60 * 1000;

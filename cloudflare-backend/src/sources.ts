@@ -3,7 +3,7 @@ import type { EarthquakeEvent, EarthquakeReport } from './types';
 
 // Match the original browser collector: a source that cannot answer inside
 // seven seconds must not hold up the whole merged earthquake response.
-const FETCH_TIMEOUT_MS = 6_500;
+const FETCH_TIMEOUT_MS = 10_000;
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
 export type EarthquakeSource = {
@@ -91,7 +91,7 @@ export const decodeBody = (bytes: ArrayBuffer, latin1 = false): string => {
 
 export const fetchText = async (url: string, options: FetchOptions = {}): Promise<string> => {
   const target = options.cacheBust ? withCacheBust(url) : url;
-  const deadline = Date.now() + (options.deadlineMs || 7_000);
+  const deadline = Date.now() + (options.deadlineMs || 30_000);
   let lastError: unknown = null;
   for (const attempt of proxyUrlsFor(target, options.skipDirect)) {
     const remaining = deadline - Date.now();
@@ -332,7 +332,7 @@ const fetchNoa = async (): Promise<EarthquakeReport[]> => {
   for (const node of NOA_NODES) {
     try {
       const body = await fetchText(`${node}/fdsnws/event/1/query?format=text&starttime=${fdsnStartDate()}&limit=100&orderby=time`, {
-        accept: 'text/plain,*/*', allowEmpty: true, timeoutMs: 12_000, deadlineMs: 14_000
+        accept: 'text/plain,*/*', allowEmpty: true, timeoutMs: 12_000, deadlineMs: 30_000
       });
       const reports = parseFdsnText(body, 'NOA', 'Greece region', true);
       if (reports.length) return reports;
@@ -347,7 +347,7 @@ const fetchNoa = async (): Promise<EarthquakeReport[]> => {
 // SCEDC is collected in the background poll, not on the browser request path.
 const fetchScedc = async (): Promise<EarthquakeReport[]> => {
   const url = `https://service.scedc.caltech.edu/fdsnws/event/1/query?format=text&starttime=${fdsnStartDate()}&limit=100&orderby=time`;
-  const body = await fetchText(url, { accept: 'text/plain,*/*', timeoutMs: 9_000, deadlineMs: 10_000, allowEmpty: true });
+  const body = await fetchText(url, { accept: 'text/plain,*/*', timeoutMs: 10_000, deadlineMs: 30_000, allowEmpty: true });
   return body.split(/\r?\n/).filter(line => line && !line.startsWith('#')).map(line => {
     const column = line.split('|').map(value => value.trim());
     if (column.length < 13) return null;
@@ -482,7 +482,7 @@ export const parseIgpReports = (data: unknown): EarthquakeReport[] => {
 };
 
 const fetchIgp = async (): Promise<EarthquakeReport[]> =>
-  parseIgpReports(await fetchJson(`https://ultimosismo.igp.gob.pe/api/ultimo-sismo/ajaxb/${new Date().getUTCFullYear()}`, { timeoutMs: 12_000, deadlineMs: 14_000 }));
+  parseIgpReports(await fetchJson(`https://ultimosismo.igp.gob.pe/api/ultimo-sismo/ajaxb/${new Date().getUTCFullYear()}`, { timeoutMs: 12_000, deadlineMs: 30_000 }));
 
 const csnTime = (item: any): unknown => item.utc_date ?? item.utc_time ?? item.utc ?? item.time ?? null;
 
@@ -501,7 +501,7 @@ export const parseCsnReports = (data: unknown): EarthquakeReport[] => {
 };
 
 const fetchCsn = async (): Promise<EarthquakeReport[]> =>
-  parseCsnReports(await fetchJson('https://api.xor.cl/sismo/recent', { timeoutMs: 12_000, deadlineMs: 14_000 }));
+  parseCsnReports(await fetchJson('https://api.xor.cl/sismo/recent', { timeoutMs: 12_000, deadlineMs: 30_000 }));
 
 // The remaining two providers below match the original browser collector.
 // They are kept on the server so selecting GA/BGS never relies on a browser
@@ -615,7 +615,7 @@ const fetchPhivolcs = async (): Promise<EarthquakeReport[]> => {
   const html = await fetchText('https://earthquake.phivolcs.dost.gov.ph/', {
     accept: 'text/html,application/xhtml+xml,*/*',
     timeoutMs: 15_000,
-    deadlineMs: 28_000,
+    deadlineMs: 30_000,
     validate: text => parsePhivolcsRows(text).length > 0
   });
   return parsePhivolcsRows(html);

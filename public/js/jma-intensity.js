@@ -297,11 +297,14 @@
         if (!detailPromise) {
             detailPromise = (async () => {
                 const base = String(window.KSH_API_BASE_URL || '').replace(/\/$/, '');
-                const urls = [...(base ? [`${base}/api/jp/quake`] : []), KR_EQK_URL];
+                const urls = [...(base ? [`${base}/api/jp/quake`] : []), KR_EQK_URL, 'proxy'];
                 let lastError = null;
                 for (const url of urls) {
                     try {
-                        const data = await fetchJsonWithTimeout(url, 12000);
+                        // 직접 요청이 CORS로 막히면 공개 프록시 경로(api.js)로 받는다.
+                        const data = url === 'proxy'
+                            ? JSON.parse(await window.KSH_fetchTextAny(KR_EQK_URL, { accept: 'application/json,*/*', timeoutMs: 15000, deadlineMs: 20000 }))
+                            : await fetchJsonWithTimeout(url, 12000);
                         if (Array.isArray(data?.items)) {
                             detailCache = { at: Date.now(), items: data.items };
                             return data.items;
@@ -485,7 +488,7 @@
         return count;
     }
 
-    function drawPoints(eq, detail) {
+    async function drawPoints(eq, detail, token) {
         const entries = collectEntries(detail, eq);
         const placed = entries.filter(entry => entry.lat !== null);
         if (placed.length) {
@@ -498,6 +501,32 @@
             setStatus(`관측점 ${placed.length}곳 · 최대 진도 ${top.korean}`);
             fitToPoints(placed.map(entry => [entry.lat, entry.lng]));
             return;
+        }
+        // 좌표가 없으면(P2P 대체 수신) 관측점이 속한 세분구역 중심에 구역별 최대진도를 표시한다.
+        if (entries.length) {
+            let data = null;
+            try { data = await loadAreaData(); } catch (error) { /* 도도부현으로 대체 */ }
+            if (token !== undefined && (token !== activeToken || mode !== 'points')) return;
+            if (data) {
+                const { result } = computeAreaMax(entries, data.stations, null);
+                const centers = [];
+                data.areas.features.forEach(feature => {
+                    const level = result.get(feature.properties.name);
+                    if (!level) return;
+                    const center = L.geoJSON(feature).getBounds().getCenter();
+                    centers.push({ name: feature.properties.name, level, lat: center.lat, lng: center.lng });
+                });
+                if (centers.length) {
+                    centers.sort((left, right) => left.level.rank - right.level.rank);
+                    centers.forEach(item => {
+                        L.marker([item.lat, item.lng], { icon: circleIcon(item.level), zIndexOffset: item.level.rank * 100, keyboard: false })
+                            .bindTooltip(`${escapeText(item.name)} · 최대진도 ${escapeText(item.level.korean)}`).addTo(layer);
+                    });
+                    setStatus(`관측점 좌표가 없어 세분구역 ${centers.length}곳의 최대진도를 구역 중심에 표시합니다.`);
+                    fitToPoints(centers.map(item => [item.lat, item.lng]));
+                    return;
+                }
+            }
         }
         const prefectureMax = computePrefectureMax(entries, detail, null);
         if (prefectureMax.size && drawPrefectureCircles(prefectureMax)) {
@@ -610,7 +639,7 @@
         setVisible(true);
         if (mode === 'prefecture') drawPrefectures(currentEq, currentDetail, activeToken);
         else if (mode === 'area') drawAreas(currentEq, currentDetail, activeToken);
-        else drawPoints(currentEq, currentDetail);
+        else drawPoints(currentEq, currentDetail, activeToken);
     }
 
     function setMode(next) {

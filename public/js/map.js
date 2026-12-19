@@ -138,4 +138,6 @@
         if (typeof window.showJmaIntensity === 'function') window.showJmaIntensity(eq);
         // 대만(CWA) 지진이면 관측소/시·현 진도를 그린다.
         if (typeof window.showTaiwanIntensity === 'function') window.showTaiwanIntensity(eq);
+        // 한국(KMA) 지진이 진도 Ⅱ 이상이면 진앙 인근 시·군·구를 진도색으로 칠한다.
+        if (typeof window.showKoreaIntensity === 'function') window.showKoreaIntensity(eq);
     }

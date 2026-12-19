@@ -130,7 +130,7 @@ export const fetchJson = async (url: string, options: FetchOptions = {}): Promis
 
 const fromGeoJson = (source: string, data: any, placeDefault: string, preferFlynnRegion = false): EarthquakeReport[] =>
   (data?.features || []).map((feature: any) => makeReport({
-    id: `${source}_${feature.id || feature.properties?.eventid || feature.properties?.id}`,
+    id: `${source}_${feature.id || feature.properties?.eventid || feature.properties?.eventId || feature.properties?.id || feature.properties?.publicID || `${feature.properties?.time || feature.properties?.Time}_${feature.geometry?.coordinates?.[1]}_${feature.geometry?.coordinates?.[0]}`}`,
     source,
     time: feature.properties?.time || feature.properties?.Time,
     assumeUtc: true,
@@ -731,20 +731,6 @@ export const earthquakeSources: EarthquakeSource[] = [
   { code: 'IPMA', cadence: 'regional', fetcher: fetchIpma },
   { code: 'IGP', cadence: 'regional', fetcher: fetchIgp },
   { code: 'CSN', cadence: 'regional', fetcher: fetchCsn },
-  { code: 'SGC', cadence: 'regional', fetcher: async () => {
-    // The SGC FDSN server is documented at http://sismo.sgc.gov.co:8080; try it first, then the plain https host.
-    let lastError: unknown = null;
-    for (const host of ['http://sismo.sgc.gov.co:8080', 'https://sismo.sgc.gov.co']) {
-      try {
-        const reports = await fdsn('SGC', `${host}/fdsnws/event/1/query`, 'Colombia 인근', false, false, '', 7, { timeoutMs: 10_000, deadlineMs: 12_000 })();
-        if (reports.length) return reports;
-      } catch (error) {
-        lastError = error;
-      }
-    }
-    if (lastError) throw lastError;
-    return [];
-  } },
   africaSource('SASN'),
   africaSource('DJI')
 ];

@@ -22,7 +22,7 @@
 | `GET /api/sources` | 이번 Durable Object 실행 중의 소스 상태 |
 | `GET /health` | 동작 점검 |
 
-수집 기관은 KMA, JMA, CWA(ExpTech 공개 API), CENC(Wolfx 공개 API), EMSC, USGS, INGV, IPGP, USP, GEONET, GFZ, NCEDC, SCEDC, NOA, GA, BGS, PHIVOLCS, BMKG, AFAD(튀르키예), NRCAN(캐나다), IPMA(포르투갈), IGP(페루), CSN(칠레, api.xor.cl 중계), SGC(콜롬비아), 그리고 EMSC 포털 아프리카 구역 자료에서 가려낸 SASN(남아공)입니다. 다른 아프리카 기관은 EMSC에 자기 이름으로 올라오지 않아 따로 나눌 수 없었고, 그 지진은 EMSC로 표시합니다. IGP·CSN·SGC는 공개 주소를 확인하기 전에 넣어 둔 기관이라, 수신 상태 패널에서 실패로 나오면 주소를 확인해야 합니다.
+수집 기관은 KMA, JMA, CWA(ExpTech 공개 API), CENC(Wolfx 공개 API), EMSC, USGS, INGV, IPGP, USP, GEONET, GFZ, NCEDC, SCEDC, NOA, GA, BGS, PHIVOLCS, BMKG, AFAD(튀르키예), NRCAN(캐나다), IPMA(포르투갈), IGP(페루), CSN(칠레, api.xor.cl 중계), 그리고 EMSC 포털 아프리카 구역 자료에서 가려낸 SASN(남아공)입니다. 다른 아프리카 기관은 EMSC에 자기 이름으로 올라오지 않아 따로 나눌 수 없었고, 그 지진은 EMSC로 표시합니다. IGP·CSN은 공개 주소를 확인하기 전에 넣어 둔 기관이라, 수신 상태 패널에서 실패로 나오면 주소를 확인해야 합니다.
 
 ## 배포 순서
 

@@ -5,7 +5,7 @@ const DAY_MS = 24 * 60 * 60 * 1_000;
 
 export const HISTORY_DAYS_DEFAULT = 7;
 // Agencies that are no longer collected: events reported only by them are deleted.
-export const REMOVED_SOURCES = ['ETHZ', 'NIEP', 'KNMI', 'SSN', 'IRSC'];
+export const REMOVED_SOURCES = ['ETHZ', 'NIEP', 'KNMI', 'SSN', 'IRSC', 'SGC'];
 
 export const HISTORY_DAYS_BY_SOURCE: Record<string, number> = { KMA: 14, BGS: 30, CWA: 30, BMKG: 30, INGV: 30, SASN: 30 };
 

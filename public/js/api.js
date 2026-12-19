@@ -371,7 +371,8 @@
         try {
             const data = await fetchJSONAny(url);
             return (data.features || []).map(f => ({
-                id: `${sourceName}_${f.id || f.properties?.eventid || f.properties?.id}`,
+                // INGV GeoJSON에는 id가 없고 eventId(대문자 I)로 오기 때문에, 모두 같은 id가 되어 1건만 남던 문제가 있었다.
+                id: `${sourceName}_${f.id || f.properties?.eventid || f.properties?.eventId || f.properties?.id || f.properties?.publicID || `${f.properties?.time || f.properties?.Time}_${f.geometry?.coordinates?.[1]}_${f.geometry?.coordinates?.[0]}`}`,
                 source: sourceName,
                 place: f.properties?.place || f.properties?.flynn_region || f.properties?.eventLocationName || placeDefault,
                 time: parseDateValue(f.properties?.time || f.properties?.Time, true),
@@ -631,22 +632,6 @@
 
     async function fetchCSN() {
         return parseCSN(await fetchJSONAny('https://api.xor.cl/sismo/recent'));
-    }
-
-    // SGC의 FDSN 서버는 학술 문서에 http://sismo.sgc.gov.co:8080 으로 안내되어 있어, 8080 주소와 기본 https 주소를 차례로 시도한다.
-    async function fetchSGC() {
-        const startDate = getHistoryLimitDateString(7);
-        let lastError = null;
-        for (const host of ['http://sismo.sgc.gov.co:8080', 'https://sismo.sgc.gov.co']) {
-            try {
-                const reports = await fetchFDSNText(`${host}/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'SGC', 'Colombia 인근', { timeoutMs: 10000, deadlineMs: 20000 });
-                if (reports.length) return reports;
-            } catch (error) {
-                lastError = error;
-            }
-        }
-        if (lastError) throw lastError;
-        return [];
     }
 
     async function fetchGA() {
@@ -919,7 +904,6 @@
         { code: 'IPMA', fetcher: fetchIPMA },
         { code: 'IGP', fetcher: fetchIGP },
         { code: 'CSN', fetcher: fetchCSN },
-        { code: 'SGC', fetcher: fetchSGC },
         { code: 'SASN', fetcher: africaFetcher('SASN') }
     ];
 

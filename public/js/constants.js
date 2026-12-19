@@ -1,5 +1,5 @@
 // 앱 버전. CHANGELOG.md 맨 위 항목과 같아야 한다(test/version.test.js가 확인).
-window.KSH_VERSION = '0.21.1';
+window.KSH_VERSION = '0.21.2';
     let currentFilter = 'all';
     // Empty means the unified feed. Otherwise these keys are ORed together.
     const selectedFilterKeys = new Set();
@@ -38,7 +38,6 @@ window.KSH_VERSION = '0.21.1';
         ipma: 'IPMA',
         igp: 'IGP',
         csn: 'CSN',
-        sgc: 'SGC',
         southafrica: 'SASN'
     };
 
@@ -113,7 +112,6 @@ window.KSH_VERSION = '0.21.1';
         ipma: { center: [37.5, -9.0], zoom: 5 },
         igp: { center: [-9.5, -75.0], zoom: 5 },
         csn: { center: [-33.0, -71.0], zoom: 4 },
-        sgc: { center: [4.5, -74.0], zoom: 5 },
         southafrica: { center: [-29.0, 24.0], zoom: 5 }
     };
 

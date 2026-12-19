@@ -77,7 +77,7 @@ test('events reported only by a removed agency are deleted on prune', () => {
   const removal = buildRemovedSourcesStatement();
   assert.ok(removal.sql.includes('NOT IN'));
   assert.ok(!buildPruneStatements(Date.now()).some(statement => statement.sql.includes('NOT IN')), 'the purge is not part of the periodic cycle');
-  assert.deepEqual(removal.bindings, ['ETHZ', 'NIEP', 'KNMI', 'SSN', 'IRSC']);
+  assert.deepEqual(removal.bindings, ['ETHZ', 'NIEP', 'KNMI', 'SSN', 'IRSC', 'SGC']);
 });
 
 const parityContext = () => vm.createContext({

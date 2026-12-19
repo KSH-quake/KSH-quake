@@ -177,9 +177,11 @@
         return `
             ${buildIntensitySummaryHtml(eq, headline)}
             ${buildRegionalPlaceholderHtml(eq)}
-            <div class="record-detail-title">기관별 발표 내역 <span>${reports.length}개 기관</span></div>
             ${estimateNote}
-            <div class="agency-report-list">${reportHtml}</div>
+            <details class="agency-fold">
+                <summary class="record-detail-title">기관별 발표 내역 <span>${reports.length}개 기관</span></summary>
+                <div class="agency-report-list">${reportHtml}</div>
+            </details>
         `;
     }
 

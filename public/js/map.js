@@ -39,8 +39,11 @@
         let firstTileLoaded = false;
         baseMapLayer = L.tileLayer(source.url, {
             ...source.options,
-            updateWhenIdle: true,
-            keepBuffer: 2
+            // 이동·확대 중에도 타일을 바로 받는다(updateWhenIdle=true면 움직임이 끝난 뒤에야 받아 지도가 비어 보인다).
+            // 확대 애니메이션 중간 단계 타일은 받지 않아 낭비를 줄인다.
+            updateWhenIdle: false,
+            updateWhenZooming: false,
+            keepBuffer: 3
         }).addTo(map);
 
         baseMapLayer.on('tileload', () => {
@@ -106,7 +109,10 @@
         
         if (eq.lat && eq.lng) {
             const selectedSourceCount = getSelectedFilterSources().length;
-            map.flyTo([eq.lat, eq.lng], selectedSourceCount === 1 ? 7 : 6, { duration: 1.2 });
+            const targetZoom = selectedSourceCount === 1 ? 7 : 6;
+            // 자동 선택(첫 로딩·새 지진)은 애니메이션 없이 바로 이동해 타일 요청이 한 번에 끝나게 한다.
+            if (options.auto) map.setView([eq.lat, eq.lng], targetZoom, { animate: false });
+            else map.flyTo([eq.lat, eq.lng], targetZoom, { duration: 0.9 });
             drawActiveData(eq); 
         }
     }

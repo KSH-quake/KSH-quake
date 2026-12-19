@@ -326,6 +326,38 @@
         .agency-fold[open] > summary { margin-bottom: 7px; }
         .agency-fold[open] > summary::before { content: '▾'; }
 
+        /* 카드 사이 간격 없이 붙이고, 카드 안 위아래 여백도 최소로 */
+        .eq-item { min-height: 40px; margin-bottom: 0; border-radius: 0; border-width: 0 0 1px 0; }
+        .eq-item.has-intensity { grid-template-columns: 44px 36px minmax(0, 1fr); }
+        .eq-item { grid-template-columns: 44px minmax(0, 1fr); }
+        .eq-item .record-magnitude, .eq-item .record-intensity-box { min-height: 40px; }
+        .eq-item .record-magnitude strong { font-size: 1.1rem; }
+        .eq-item .record-intensity-box strong { font-size: 1.05rem; }
+        .eq-item .record-main { padding: 2px 8px 2px 9px; gap: 0; }
+        .eq-item .eq-place { font-size: 0.8rem; line-height: 1.2; }
+        .eq-item .eq-time { font-size: 0.64rem; }
+        .record-subline { gap: 2px 4px; }
+        #history-list { gap: 0; }
+
+        /* EEW 카드: 일반 지진 카드와 같은 모양 */
+        #eew-panel { margin: 8px 14px 0; padding: 0; overflow: hidden; border-radius: 8px; }
+        #eew-panel.active { background: rgba(204, 0, 0, 0.14); }
+        .eew-card { display: grid; grid-template-columns: 44px minmax(0, 1fr); min-height: 44px; }
+        .eew-card.has-intensity { grid-template-columns: 44px 40px minmax(0, 1fr); }
+        .eew-card .record-magnitude { min-height: 44px; background: #d62828; color: #fff; }
+        .eew-card .record-magnitude span { font-size: 0.5rem; letter-spacing: 0.04em; margin-bottom: 2px; }
+        .eew-card .record-magnitude strong { font-size: 1.1rem; }
+        .eew-card .record-intensity-box { min-height: 44px; background: #ffb703; color: #1f1500; }
+        .eew-card .record-intensity-box span { font-size: 0.5rem; margin-bottom: 3px; }
+        .eew-card .record-intensity-box strong { font-size: 1.05rem; }
+        .eew-card .record-main { padding: 3px 8px 3px 9px; gap: 1px; }
+        .eew-card .eq-place { font-size: 0.8rem; line-height: 1.2; -webkit-line-clamp: 1; }
+        .eew-card .eew-tag { padding: 1px 5px; font-size: 0.6rem; }
+        .eew-revision-wrap { padding: 4px 9px; border-top: 1px solid rgba(255,255,255,0.12); }
+        .eew-revision-wrap > summary { cursor: pointer; list-style: none; font-weight: 700; }
+        .eew-revision-wrap > summary::-webkit-details-marker { display: none; }
+        .eew-title.none { padding: 8px 12px; }
+
         /* 규모·시간 필터 */
         .list-filter { display: flex; align-items: flex-end; gap: 8px; margin: 8px 14px 0; flex-shrink: 0; }
         .list-filter label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 0.68rem; font-weight: 600; }

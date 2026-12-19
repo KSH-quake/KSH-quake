@@ -118,6 +118,7 @@
             panel.innerHTML = `<div class="eew-title none">발표된 EEW 없음</div>`;
             clearWaves();
             lastEewKey = null;
+            eewFollowing = false;
             return;
         }
 
@@ -129,46 +130,50 @@
         if (currentEventKey !== lastEewKey) {
             lastEewKey = currentEventKey;
             
-            // 알림음 재생 로직 (데이터가 수정/업데이트 될 때마다 재생됨)
-            if (typeof isSoundEnabled !== 'undefined' && isSoundEnabled && typeof alertSound !== 'undefined') {
-                alertSound.currentTime = 0;
-                alertSound.play().catch(e => console.log("알림음 대기"));
+            // 일반 지진과 같은 알림(토스트+소리)은 알림이 켜져 있을 때만, 진앙으로 이동은 새 EEW 때 항상.
+            const isNewEvent = eewZoomEventId !== String(eew.id);
+            if (typeof isSoundEnabled !== 'undefined' && isSoundEnabled) {
+                showEewToast(eew);
+                if (typeof alertSound !== 'undefined') {
+                    alertSound.currentTime = 0;
+                    alertSound.play().catch(e => console.log("알림음 대기"));
+                }
             }
+            if (isNewEvent) startEewFollow(eew);
         }
 
         panel.className = 'active';
 
-        // 💡 변경점: N보 배지 표시 로직 개선
-        let reportBadge = eew.isFinal ? 
-            `<span style="color:#ffeb3b; font-size:0.85rem; margin-left:6px;">[최종보]</span>` : 
-            `<span style="color:#aaa; font-size:0.85rem; margin-left:6px;">[제 ${eew.reportNum}보]</span>`;
-            
-        let intensityText = eew.maxInt ? ` | <strong style="color:#ff8800;">최대진도: ${eew.maxInt}</strong>` : '';
+        const magNumber = String(eew.mag).replace(/^M\s*/, '');
+        const reportLabel = eew.isFinal ? '최종보' : `제 ${eew.reportNum}보`;
         const revisionsHtml = revisions.map((revision, index) => {
             const label = revision.isFinal ? '최종보' : `제 ${revision.reportNum}보`;
             const latestClass = index === revisions.length - 1 ? ' latest' : '';
             return `<li class="eew-revision${latestClass}"><span>${label}</span><span>${escapeEEWText(revision.mag)} · ${escapeEEWText(revision.depth)}</span><small>${escapeEEWText(revision.place)}</small></li>`;
         }).join('');
+        const intensityBox = eew.maxInt
+            ? `<div class="record-intensity-box eew-int"><span>예상진도</span><strong>${escapeEEWText(eew.maxInt)}</strong></div>`
+            : '';
 
-        // 💡 변경점: UI 업데이트 내용
+        // 일반 지진 카드와 같은 구조(규모·진도는 왼쪽, 장소·시각은 가운데).
         panel.innerHTML = `
-            <div class="eew-title">
-                <span>⚠️ 긴급지진속보 (${eew.source}) ${reportBadge}</span>
-                <span class="eew-tag">발령중</span>
+            <div class="eew-card${eew.maxInt ? ' has-intensity' : ''}">
+                <div class="record-magnitude eew-mag"><span>EEW</span><strong>${escapeEEWText(magNumber)}</strong></div>
+                ${intensityBox}
+                <div class="record-main">
+                    <div class="eq-place">${escapeEEWText(eew.place)}</div>
+                    <div class="record-subline">
+                        <time class="eq-time">${eew.time.toLocaleTimeString('ko-KR', { hour12: false })}</time>
+                        <span class="eq-source src-jma">${escapeEEWText(eew.source)}</span>
+                        <span class="eew-tag">${reportLabel} · 발령중</span>
+                        <span class="eq-time">깊이 ${escapeEEWText(eew.depth)}</span>
+                    </div>
+                </div>
             </div>
-            <div class="eew-info">
-                <strong>진앙:</strong> ${eew.place}<br>
-                <strong>규모:</strong> ${eew.mag} | <strong>깊이:</strong> ${eew.depth}${intensityText}<br>
-                <strong>발생시각:</strong> ${eew.time.toLocaleTimeString('ko-KR')}
-            </div>
-            <div class="eew-revision-wrap">
-                <strong>발표 변경 이력</strong>
+            <details class="eew-revision-wrap">
+                <summary>발표 변경 이력 · P파 <i style="color:#4dabf7">●</i> S파 <i style="color:#ff4444">●</i></summary>
                 <ol class="eew-revision-list">${revisionsHtml}</ol>
-            </div>
-            <div class="eew-legend">
-                <span style="color:#4dabf7; margin-right: 10px;">🔵 P파 도달 예상</span>
-                <span style="color:#ff4444;">🔴 S파 도달 예상</span>
-            </div>
+            </details>
         `;
 
         if (!pWaveCircle) {
@@ -190,6 +195,52 @@
         }
     }
 
+    // ---- 진앙으로 이동하고, 동심원이 커지는 만큼 천천히 줌아웃한다(사용자가 지도를 직접 움직이면 멈춘다).
+    let eewZoomEventId = null;
+    let eewFollowing = false;
+    let eewLastFit = 0;
+
+    function showEewToast(eew) {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+        const toast = document.createElement('div');
+        toast.className = 'toast';
+        toast.style.borderLeftColor = '#ff4444';
+        toast.innerHTML = `
+            <div style="font-weight:bold; margin-bottom:6px; color:#ff6b6b;">🚨 긴급지진속보 (${escapeEEWText(eew.source)})</div>
+            <div style="color:#ddd; margin-bottom:4px; font-size:0.95rem;">${escapeEEWText(eew.place)}</div>
+            <div style="font-size:0.8rem; color:#aaa;">규모 ${escapeEEWText(eew.mag)} | 깊이 ${escapeEEWText(eew.depth)}${eew.maxInt ? ' | 예상진도 ' + escapeEEWText(eew.maxInt) : ''}</div>`;
+        container.appendChild(toast);
+        setTimeout(() => { if (container.contains(toast)) toast.remove(); }, 8000);
+    }
+
+    function startEewFollow(eew) {
+        eewZoomEventId = String(eew.id);
+        eewFollowing = Number.isFinite(eew.lat) && Number.isFinite(eew.lng) && !(eew.lat === 0 && eew.lng === 0);
+        eewLastFit = 0;
+        if (eewFollowing) map.flyTo([eew.lat, eew.lng], 8, { duration: 1.2 });
+    }
+
+    ['mousedown', 'touchstart', 'wheel'].forEach(name => {
+        const container = document.getElementById('map');
+        if (container) container.addEventListener(name, () => { eewFollowing = false; }, { passive: true });
+    });
+
+    function followWaves() {
+        if (!eewFollowing || !pWaveCircle || !eewActiveEvent) return;
+        const nowMs = performance.now();
+        if (nowMs - eewLastFit < 2500) return;
+        const radius = pWaveCircle.getRadius();
+        if (radius < 20000) return;
+        // 지도에 P파 원의 80% 정도가 들어오는 줌을 구한다. 줌아웃만 한다(최소 줌 4).
+        const bounds = pWaveCircle.getBounds();
+        const fitZoom = Math.max(4, map.getBoundsZoom(bounds.pad(0.25), false));
+        if (fitZoom < map.getZoom() - 0.2) {
+            eewLastFit = nowMs;
+            map.setView([eewActiveEvent.lat, eewActiveEvent.lng], Math.floor(fitZoom * 2) / 2, { animate: true, duration: 2.5 });
+        }
+    }
+
     function animateWaves() {
         if (!eewActiveEvent) {
             clearWaves();
@@ -205,6 +256,7 @@
 
             if (pWaveCircle) pWaveCircle.setRadius(pRadius);
             if (sWaveCircle) sWaveCircle.setRadius(sRadius);
+            followWaves();
         }
 
         eewAnimationId = requestAnimationFrame(animateWaves);

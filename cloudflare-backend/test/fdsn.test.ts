@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { parseFdsnText, parseIpmaReports, parseIgpReports, parseCsnReports, parseIrscHtml } from '../src/sources.ts';
+import { parseFdsnText, parseIpmaReports, parseAfricaReports, parseIgpReports, parseCsnReports } from '../src/sources.ts';
 import { buildPruneStatements, buildRemovedSourcesStatement } from '../src/retention.ts';
 
 // NRCan sends 8 columns (shape and values taken from its live FDSN text output).
@@ -77,7 +77,7 @@ test('events reported only by a removed agency are deleted on prune', () => {
   const removal = buildRemovedSourcesStatement();
   assert.ok(removal.sql.includes('NOT IN'));
   assert.ok(!buildPruneStatements(Date.now()).some(statement => statement.sql.includes('NOT IN')), 'the purge is not part of the periodic cycle');
-  assert.deepEqual(removal.bindings, ['ETHZ', 'NIEP', 'KNMI']);
+  assert.deepEqual(removal.bindings, ['ETHZ', 'NIEP', 'KNMI', 'SSN', 'IRSC']);
 });
 
 const parityContext = () => vm.createContext({
@@ -122,6 +122,28 @@ test('Peru IGP: timestamp-style date and time fields (1970 epoch-day clock)', ()
   assert.equal(browser[0].time.toISOString(), reports[0].time);
 });
 
+test('Africa agencies: EMSC features split by auth; Worker and browser agree', () => {
+  const data = { features: [
+    { id: '1', geometry: { coordinates: [3.1, 36.7, -10] }, properties: { auth: 'CRAAG', time: '2026-12-17T01:02:03.0Z', mag: 3.4, depth: 10, flynn_region: 'NORTHERN ALGERIA' } },
+    { id: '2', geometry: { coordinates: [31.2, 30.0, -12] }, properties: { auth: 'NRIAG', time: '2026-12-17T05:00:00.0Z', mag: 2.9, depth: 12, flynn_region: 'EGYPT' } },
+    { id: '3', geometry: { coordinates: [10, 10, -5] }, properties: { auth: 'GFZ', time: '2026-12-17T06:00:00.0Z', mag: 4.0, depth: 5, flynn_region: 'OTHER' } }
+  ] };
+  const algeria = parseAfricaReports(data, 'CRAAG');
+  assert.equal(algeria.length, 1);
+  assert.equal(algeria[0].id, 'CRAAG_1');
+  assert.equal(algeria[0].depth, 10);
+  assert.equal(parseAfricaReports(data, 'NRIAG')[0].place, 'EGYPT');
+  assert.equal(parseAfricaReports(data, 'DJI').length, 0);
+  const context = parityContext();
+  context.numberOrZero = (value: unknown) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+  const start = apiText.indexOf('const AFRICA_DEFAULT_PLACE');
+  const end = apiText.indexOf('    window.KSH_parseAfricaFeed');
+  vm.runInContext(`${apiText.slice(start, end)}; this.parse = parseAfricaFeed;`, context);
+  const browser = (context.parse as (features: any[], code: string) => any[])(data.features, 'CRAAG');
+  assert.deepEqual([browser[0].id, browser[0].time.toISOString(), browser[0].mag, browser[0].depth, browser[0].place],
+    [algeria[0].id, algeria[0].time, algeria[0].mag, algeria[0].depth, algeria[0].place]);
+});
+
 test('Chile CSN: events list with nested magnitude; Worker and browser agree', () => {
   const data = { events: [
     { id: 'a1', utc_date: '2026-12-17 01:02:03', latitude: -33.1, longitude: -71.6, depth: 30, magnitude: { value: 3.4, measure_unit: 'Ml' }, geo_reference: '12 km al NO de Valparaíso' },
@@ -135,21 +157,3 @@ test('Chile CSN: events list with nested magnitude; Worker and browser agree', (
   assert.deepEqual(normalize(browser), reports.map(item => [item.id, item.time, item.mag, item.depth, item.place]));
 });
 
-test('Iran IRSC: HTML bulletin rows; Worker and browser agree, bad pages raise a diagnosable error', () => {
-  const html = `<table><tr><th>Date</th><th>Time</th><th>Lat</th><th>Lon</th><th>Depth</th><th>Mag</th><th>Region</th></tr>
-    <tr><td>2026/12/17</td><td>03:04:05</td><td>34.12</td><td>47.55</td><td>10</td><td>ML 3.4</td><td>&nbsp;Kermanshah</td></tr>
-    <tr><td>2026-12-17 09:10:11</td><td>28.2</td><td>51.6</td><td>8.5</td><td>4.1</td><td>Bushehr</td></tr>
-    <tr><td colspan="7">footer</td></tr></table>`;
-  const reports = parseIrscHtml(html);
-  assert.equal(reports.length, 2);
-  assert.equal(reports[0].id, 'IRSC_20261217T09:10:11_28.2_51.6');
-  assert.equal(reports[1].time, '2026-12-17T03:04:05.000Z');
-  assert.equal(reports[1].mag, 3.4);
-  assert.equal(reports[1].place, 'Kermanshah');
-  const browser = browserParse('function parseIRSC', 'async function fetchIRSC', 'parseIRSC')(html)
-    .map(item => [item.id, item.time.toISOString(), item.mag, item.depth, item.place]);
-  assert.deepEqual(normalize(browser), reports.map(item => [item.id, item.time, item.mag, item.depth, item.place]));
-  assert.throws(() => parseIrscHtml('<table>' + '<tr><td>x</td></tr>'.repeat(5) + '</table>'), /not recognised/);
-  assert.throws(() => parseIgpReports({ nope: true }), /unexpected response/);
-  assert.throws(() => parseIgpReports([{ foo: 1 }]), /fields: foo/);
-});

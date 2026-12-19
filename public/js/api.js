@@ -36,7 +36,7 @@
 
     function getSourceHistoryDays(sourceCode) {
         if (sourceCode === 'KMA') return KMA_HISTORY_DAYS;
-        if (sourceCode === 'BGS' || sourceCode === 'CWA' || sourceCode === 'BMKG' || sourceCode === 'INGV') return EXTENDED_HISTORY_SOURCE_DAYS;
+        if (sourceCode === 'BGS' || sourceCode === 'CWA' || sourceCode === 'BMKG' || sourceCode === 'INGV' || ['CNRST', 'CRAAG', 'INMT', 'NRIAG', 'SASN', 'IOGA', 'DJI'].includes(sourceCode)) return EXTENDED_HISTORY_SOURCE_DAYS;
         return EARTHQUAKE_HISTORY_DAYS;
     }
 
@@ -625,47 +625,20 @@
         return parseCSN(await fetchJSONAny('https://api.xor.cl/sismo/recent'));
     }
 
-    // 이란 IRSC(테헤란대 지구물리연구소) 공개 지진 목록 페이지(HTML 표). 열 순서: 날짜, 시각(UTC), 위도, 경도, 깊이, 규모, 지역.
-    function parseIRSC(html) {
-        const rows = String(html).match(/<tr[\s\S]*?<\/tr>/gi) || [];
-        const items = [];
-        for (const row of rows) {
-            const cells = [...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)]
-                .map(cell => cell[1].replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim());
-            const dateIndex = cells.findIndex(cell => /^\d{4}[/-]\d{2}[/-]\d{2}/.test(cell));
-            if (dateIndex < 0) continue;
-            const dateMatch = /^(\d{4})[/-](\d{2})[/-](\d{2})(?:[ T]+(\d{2}:\d{2}:\d{2}))?/.exec(cells[dateIndex]);
-            let cursor = dateIndex + 1;
-            let clock = dateMatch[4];
-            if (!clock && /^\d{2}:\d{2}:\d{2}/.test(cells[cursor] || '')) clock = cells[cursor++].slice(0, 8);
-            if (!clock) continue;
-            const numbers = [];
-            let place = '';
-            for (; cursor < cells.length; cursor += 1) {
-                const value = Number.parseFloat((cells[cursor].match(/-?\d+(?:\.\d+)?/) || [''])[0]);
-                if (numbers.length < 4 && Number.isFinite(value)) numbers.push(value);
-                else if (cells[cursor] && !/^-?[\d.\s]+$/.test(cells[cursor])) place = cells[cursor];
-            }
-            if (numbers.length < 4) continue;
-            const [lat, lng, depth, mag] = numbers;
-            const time = parseDateValue(`${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}T${clock}`, true);
-            if (!(time instanceof Date) || !Number.isFinite(time.getTime()) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
-            items.push({
-                id: `IRSC_${dateMatch[1]}${dateMatch[2]}${dateMatch[3]}T${clock}_${lat}_${lng}`,
-                source: 'IRSC', place: place || 'Iran', time, lat, lng, mag, depth: Math.abs(depth), rawIntensity: null
-            });
-        }
-        if (rows.length > 3 && items.length === 0) throw new Error(`IRSC page format not recognised (${rows.length} table rows)`);
-        return items.sort((left, right) => right.time - left.time).slice(0, 100);
-    }
-
-    async function fetchIRSC() {
-        return parseIRSC(await fetchTextAny('http://irsc.ut.ac.ir/bulletin.php', { accept: 'text/html,*/*', timeoutMs: 10000, deadlineMs: 24000 }));
-    }
-
+    // SGC의 FDSN 서버는 학술 문서에 http://sismo.sgc.gov.co:8080 으로 안내되어 있어, 8080 주소와 기본 https 주소를 차례로 시도한다.
     async function fetchSGC() {
         const startDate = getHistoryLimitDateString(7);
-        return fetchFDSNText(`https://sismo.sgc.gov.co/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'SGC', 'Colombia 인근', { timeoutMs: 10000, deadlineMs: 24000 });
+        let lastError = null;
+        for (const host of ['http://sismo.sgc.gov.co:8080', 'https://sismo.sgc.gov.co']) {
+            try {
+                const reports = await fetchFDSNText(`${host}/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'SGC', 'Colombia 인근', { timeoutMs: 10000, deadlineMs: 20000 });
+                if (reports.length) return reports;
+            } catch (error) {
+                lastError = error;
+            }
+        }
+        if (lastError) throw lastError;
+        return [];
     }
 
     async function fetchGA() {
@@ -882,111 +855,36 @@
         }
     }
 
-    // 멕시코 SSN(UNAM) 카탈로그(rows.json 또는 CSV). CSV 열: Fecha,Hora,Magnitud,Latitud,Longitud,Profundidad,Referencia de localizacion,Fecha UTC,Hora UTC,Estatus
-    function parseCsvLine(line) {
-        const cells = [];
-        let current = '';
-        let quoted = false;
-        for (let index = 0; index < line.length; index += 1) {
-            const char = line[index];
-            if (quoted) {
-                if (char === '"' && line[index + 1] === '"') { current += '"'; index += 1; }
-                else if (char === '"') quoted = false;
-                else current += char;
-            } else if (char === '"') quoted = true;
-            else if (char === ',') { cells.push(current); current = ''; }
-            else current += char;
-        }
-        cells.push(current);
-        return cells.map(cell => cell.trim());
+    // 아프리카 기관은 EMSC(seismicportal)가 모아 주는 자료에서 발표 기관(auth)별로 나눈다. 한 번 받은 목록을 1분 동안 함께 쓴다.
+    const AFRICA_FEED_URL = () => `https://www.seismicportal.eu/fdsnws/event/1/query?format=json&start=${getHistoryLimitDateString(EXTENDED_HISTORY_SOURCE_DAYS)}&limit=500&minlatitude=-36&maxlatitude=38&minlongitude=-20&maxlongitude=53&orderby=time`;
+    const AFRICA_DEFAULT_PLACE = { CNRST: '모로코 인근', CRAAG: '알제리 인근', INMT: '튀니지 인근', NRIAG: '이집트 인근', SASN: '남아프리카공화국 인근', IOGA: '마다가스카르 인근', DJI: '지부티 인근' };
+    let africaFeed = null;
+
+    function loadAfricaFeed() {
+        if (africaFeed && Date.now() - africaFeed.at < 60 * 1000) return africaFeed.promise;
+        const promise = fetchJSONAny(AFRICA_FEED_URL()).then(data => (Array.isArray(data?.features) ? data.features : []));
+        promise.catch(() => { if (africaFeed && africaFeed.promise === promise) africaFeed = null; });
+        africaFeed = { at: Date.now(), promise };
+        return promise;
     }
 
-    function parseSsnRowsJson(text) {
-        const rows = JSON.parse(text);
-        if (!Array.isArray(rows)) throw new Error('SSN rows JSON 형식이 아닙니다.');
-        return rows.map(row => {
-            const stamp = /(\d{4}-\d{2}-\d{2})\D+(\d{2}:\d{2}:\d{2})/.exec(String((row && row.datetimeutc) || ''));
-            const lat = Number(row && row.latitude);
-            const lng = Number(row && row.longitude);
-            if (!stamp || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-            const time = new Date(`${stamp[1]}T${stamp[2]}Z`);
-            if (Number.isNaN(time.getTime())) return null;
-            const magRaw = row.magnitude && row.magnitude.value;
-            const depthRaw = row.depth && row.depth.value;
-            const mag = magRaw === '' || magRaw == null ? NaN : Number(magRaw);
-            const depth = depthRaw === '' || depthRaw == null ? NaN : Number(depthRaw);
-            return {
-                id: `SSN_${stamp[1]}T${stamp[2]}_${lat}_${lng}`,
-                source: 'SSN',
-                place: String((row.location && row.location.value) || 'México').trim(),
-                time, lat, lng,
-                mag: Number.isFinite(mag) ? mag : null,
-                depth: Number.isFinite(depth) ? Math.abs(depth) : '-',
-                rawIntensity: null
-            };
-        }).filter(Boolean).sort((left, right) => right.time - left.time).slice(0, SOURCE_REPORT_LIMIT);
+    function parseAfricaFeed(features, code) {
+        return features.filter(f => String(f.properties?.auth || '').toUpperCase() === code).map(f => ({
+            id: `${code}_${f.id || f.properties?.unid || f.properties?.source_id}`,
+            source: code,
+            place: f.properties?.flynn_region || AFRICA_DEFAULT_PLACE[code],
+            time: parseDateValue(f.properties?.time, true),
+            lat: f.geometry?.coordinates?.[1],
+            lng: f.geometry?.coordinates?.[0],
+            mag: f.properties?.mag,
+            depth: Math.abs(numberOrZero(f.properties?.depth ?? f.geometry?.coordinates?.[2])),
+            rawIntensity: null
+        })).filter(item => item.time instanceof Date && Number.isFinite(item.time.getTime())
+            && Number.isFinite(Number(item.lat)) && Number.isFinite(Number(item.lng)));
     }
 
-    function parseSsnCatalogCsv(text) {
-        if (String(text).replace(/^\uFEFF/, '').trimStart().startsWith('[')) return parseSsnRowsJson(text);
-        const strip = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-        const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim() !== '');
-        const headerIndex = lines.findIndex(line => strip(line).startsWith('fecha,') && strip(line).includes('magnitud'));
-        if (headerIndex < 0) throw new Error('SSN 카탈로그 머리글을 찾지 못했습니다.');
-        const header = parseCsvLine(lines[headerIndex]).map(strip);
-        const at = name => header.indexOf(name);
-        const col = { mag: at('magnitud'), lat: at('latitud'), lng: at('longitud'), depth: at('profundidad'), place: at('referencia de localizacion'), date: at('fecha utc'), time: at('hora utc') };
-        if (Object.values(col).some(index => index < 0)) throw new Error('SSN 카탈로그 열 구성이 바뀌었습니다.');
-        return lines.slice(headerIndex + 1).map(line => {
-            const cells = parseCsvLine(line);
-            const time = new Date(`${cells[col.date]}T${cells[col.time]}Z`);
-            const lat = parseFloat(cells[col.lat]);
-            const lng = parseFloat(cells[col.lng]);
-            if (Number.isNaN(time.getTime()) || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-            const mag = parseFloat(cells[col.mag]);
-            const depth = parseFloat(cells[col.depth]);
-            return {
-                id: `SSN_${cells[col.date]}T${cells[col.time]}_${lat}_${lng}`,
-                source: 'SSN',
-                place: cells[col.place] || 'México',
-                time, lat, lng,
-                mag: Number.isFinite(mag) ? mag : null,
-                depth: Number.isFinite(depth) ? Math.abs(depth) : '-',
-                rawIntensity: null
-            };
-        }).filter(Boolean).sort((left, right) => right.time - left.time).slice(0, SOURCE_REPORT_LIMIT);
-    }
-
-    // 카탈로그 페이지 스크립트에 조회마다 새로 만들어지는 rows 파일 이름이 들어 있어, 페이지에서 이름을 읽은 뒤 그 파일을 받는다.
-    const SSN_PAGE_URL = 'http://www2.ssn.unam.mx:8080/catalogo/';
-    async function fetchSSN() {
-        try {
-            const base = String(window.KSH_API_BASE_URL || '').replace(/\/$/, '');
-            if (base) {
-                try { // Worker가 파싱해 둔 최신 보고를 먼저 받는다(공개 프록시가 8080 포트나 700 kB 응답을 막는 경우가 많다).
-                    const data = JSON.parse(await fetchTextAny(`${base}/api/ssn`, { accept: 'application/json', proxy: false, timeoutMs: 10000, deadlineMs: 26000 }));
-                    const relayed = (Array.isArray(data && data.reports) ? data.reports : []).map(item => ({
-                        id: item.id, source: 'SSN', place: item.place || 'México', time: new Date(item.time),
-                        lat: item.lat, lng: item.lng, mag: item.mag, depth: item.depth === null ? '-' : item.depth, rawIntensity: null
-                    })).filter(item => !Number.isNaN(item.time.getTime()));
-                    if (relayed.length) return relayed;
-                } catch (relayError) {
-                    console.warn('SSN 중계 수신 실패, 직접 수신으로 전환:', relayError);
-                }
-            }
-            const pageUrl = String(window.KSH_SSN_PAGE_URL || '').trim() || SSN_PAGE_URL;
-            // 파일 이름은 14자리 날짜·시각 + 무작위 문자다. 주소를 '+'로 이어 붙인 스크립트에서도 찾도록 이름만 찾는다.
-            const rowsName = text => /(\d{8,}[A-Za-z0-9]*_rows\.json)/.exec(text);
-            const page = await fetchTextAny(pageUrl, { accept: 'text/html,*/*', latin1: true, timeoutMs: 10000, deadlineMs: 26000, validate: text => rowsName(text) !== null });
-            const match = rowsName(page);
-            if (!match) throw new Error('SSN rows 파일 이름을 찾지 못했습니다.');
-            return parseSsnCatalogCsv(await fetchTextAny(new URL(`json/${match[1]}`, pageUrl).toString(), { accept: 'application/json,*/*', timeoutMs: 10000, deadlineMs: 26000 }));
-        } catch (e) {
-            console.warn('SSN 수신 실패:', e);
-            throw e;
-        }
-    }
-    window.KSH_parseSsnCatalogCsv = parseSsnCatalogCsv;
+    window.KSH_parseAfricaFeed = parseAfricaFeed;
+    const africaFetcher = code => async () => parseAfricaFeed(await loadAfricaFeed(), code);
 
     const EARTHQUAKE_SOURCE_FETCHERS = [
         { code: 'KMA', fetcher: fetchKMA },
@@ -1007,14 +905,19 @@
         { code: 'BMKG', fetcher: fetchBMKG },
         { code: 'CWA', fetcher: fetchCWA },
         { code: 'CENC', fetcher: fetchCENC },
-        { code: 'SSN', fetcher: fetchSSN },
         { code: 'AFAD', fetcher: fetchAFAD },
         { code: 'NRCAN', fetcher: fetchNRCAN },
         { code: 'IPMA', fetcher: fetchIPMA },
         { code: 'IGP', fetcher: fetchIGP },
         { code: 'CSN', fetcher: fetchCSN },
-        { code: 'IRSC', fetcher: fetchIRSC },
-        { code: 'SGC', fetcher: fetchSGC }
+        { code: 'SGC', fetcher: fetchSGC },
+        { code: 'CNRST', fetcher: africaFetcher('CNRST') },
+        { code: 'CRAAG', fetcher: africaFetcher('CRAAG') },
+        { code: 'INMT', fetcher: africaFetcher('INMT') },
+        { code: 'NRIAG', fetcher: africaFetcher('NRIAG') },
+        { code: 'SASN', fetcher: africaFetcher('SASN') },
+        { code: 'IOGA', fetcher: africaFetcher('IOGA') },
+        { code: 'DJI', fetcher: africaFetcher('DJI') }
     ];
 
     function getSourceRefreshInterval(code) {

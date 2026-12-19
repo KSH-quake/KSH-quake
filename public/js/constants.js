@@ -1,5 +1,5 @@
 // 앱 버전. CHANGELOG.md 맨 위 항목과 같아야 한다(test/version.test.js가 확인).
-window.KSH_VERSION = '0.20.1';
+window.KSH_VERSION = '0.21.0';
     let currentFilter = 'all';
     // Empty means the unified feed. Otherwise these keys are ORed together.
     const selectedFilterKeys = new Set();
@@ -33,14 +33,19 @@ window.KSH_VERSION = '0.20.1';
         bgs: 'BGS',
         phivolcs: 'PHIVOLCS',
         bmkg: 'BMKG',
-        ssn: 'SSN',
         afad: 'AFAD',
         nrcan: 'NRCAN',
         ipma: 'IPMA',
         igp: 'IGP',
         csn: 'CSN',
         sgc: 'SGC',
-        irsc: 'IRSC'
+        morocco: 'CNRST',
+        algeria: 'CRAAG',
+        tunisia: 'INMT',
+        egypt: 'NRIAG',
+        southafrica: 'SASN',
+        madagascar: 'IOGA',
+        djibouti: 'DJI'
     };
 
     function getSelectedFilterSources() {
@@ -109,14 +114,19 @@ window.KSH_VERSION = '0.20.1';
         bgs: { center: [54.5, -3.0], zoom: 5 },
         phivolcs: { center: [12.8, 122.8], zoom: 5 },
         bmkg: { center: [-2.5, 118.0], zoom: 5 },
-        ssn: { center: [23.0, -102.0], zoom: 5 },
         afad: { center: [39.0, 35.0], zoom: 6 },
         nrcan: { center: [56.0, -100.0], zoom: 3 },
         ipma: { center: [37.5, -9.0], zoom: 5 },
         igp: { center: [-9.5, -75.0], zoom: 5 },
         csn: { center: [-33.0, -71.0], zoom: 4 },
         sgc: { center: [4.5, -74.0], zoom: 5 },
-        irsc: { center: [32.5, 54.0], zoom: 5 }
+        morocco: { center: [32.0, -6.0], zoom: 5 },
+        algeria: { center: [28.0, 3.0], zoom: 5 },
+        tunisia: { center: [34.0, 9.5], zoom: 6 },
+        egypt: { center: [27.0, 30.5], zoom: 5 },
+        southafrica: { center: [-29.0, 24.0], zoom: 5 },
+        madagascar: { center: [-19.0, 47.0], zoom: 5 },
+        djibouti: { center: [11.6, 42.6], zoom: 7 }
     };
 
     const prefCoords = {

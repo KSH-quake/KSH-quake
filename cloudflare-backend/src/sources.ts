@@ -1,4 +1,3 @@
-import { fetchSsn } from './ssn.ts';
 import { historyDaysFor } from './retention.ts';
 import type { EarthquakeEvent, EarthquakeReport } from './types';
 
@@ -300,6 +299,32 @@ const fdsn = (
   return assertFdsnParsed(body, parseFdsnText(body, source, place, earthquakeOnly), source, earthquakeOnly);
 };
 
+// African agencies come from the EMSC portal, split by the contributing agency (`auth`). One request is shared by all of them for a minute.
+export const AFRICA_AGENCIES = ['CNRST', 'CRAAG', 'INMT', 'NRIAG', 'SASN', 'IOGA', 'DJI'] as const;
+const AFRICA_DEFAULT_PLACE: Record<string, string> = { CNRST: '모로코 인근', CRAAG: '알제리 인근', INMT: '튀니지 인근', NRIAG: '이집트 인근', SASN: '남아프리카공화국 인근', IOGA: '마다가스카르 인근', DJI: '지부티 인근' };
+export const parseAfricaReports = (data: any, code: string): EarthquakeReport[] =>
+  (Array.isArray(data?.features) ? data.features : [])
+    .filter((feature: any) => String(feature?.properties?.auth || '').toUpperCase() === code)
+    .map((feature: any) => makeReport({
+      id: `${code}_${feature.id || feature.properties?.unid || feature.properties?.source_id}`, source: code,
+      time: feature.properties?.time, assumeUtc: true,
+      lat: feature.geometry?.coordinates?.[1], lng: feature.geometry?.coordinates?.[0], mag: feature.properties?.mag,
+      depth: feature.properties?.depth ?? feature.geometry?.coordinates?.[2],
+      place: feature.properties?.flynn_region || AFRICA_DEFAULT_PLACE[code]
+    }))
+    .filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null);
+
+let africaFeed: { at: number; promise: Promise<any> } | null = null;
+const loadAfricaFeed = (): Promise<any> => {
+  if (africaFeed && Date.now() - africaFeed.at < 60_000) return africaFeed.promise;
+  const url = `https://www.seismicportal.eu/fdsnws/event/1/query?format=json&start=${fdsnStartDate(historyDaysFor('CNRST'))}&limit=500&minlatitude=-36&maxlatitude=38&minlongitude=-20&maxlongitude=53&orderby=time`;
+  const promise = fetchJson(url);
+  promise.catch(() => { if (africaFeed && africaFeed.promise === promise) africaFeed = null; });
+  africaFeed = { at: Date.now(), promise };
+  return promise;
+};
+const africaSource = (code: string) => ({ code, cadence: 'regional' as const, fetcher: async () => parseAfricaReports(await loadAfricaFeed(), code) });
+
 // eida2 answers quickly with the same NOAIG catalog; the main node (eida) often hangs, so it is the fallback.
 const NOA_NODES = ['https://eida2.gein.noa.gr', 'https://eida.gein.noa.gr'];
 const fetchNoa = async (): Promise<EarthquakeReport[]> => {
@@ -477,48 +502,6 @@ export const parseCsnReports = (data: unknown): EarthquakeReport[] => {
 
 const fetchCsn = async (): Promise<EarthquakeReport[]> =>
   parseCsnReports(await fetchJson('https://api.xor.cl/sismo/recent', { timeoutMs: 12_000, deadlineMs: 14_000 }));
-
-// Iran IRSC (Institute of Geophysics, University of Tehran): the public bulletin page is HTML, so read its table rows.
-// Row layout assumed: date, time (UTC), latitude, longitude, depth, magnitude, region.
-const htmlCells = (row: string): string[] =>
-  [...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)]
-    .map(cell => cell[1].replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim());
-
-export const parseIrscHtml = (html: string): EarthquakeReport[] => {
-  const rows = String(html).match(/<tr[\s\S]*?<\/tr>/gi) || [];
-  const reports: EarthquakeReport[] = [];
-  for (const row of rows) {
-    const cells = htmlCells(row);
-    const dateIndex = cells.findIndex(cell => /^\d{4}[/-]\d{2}[/-]\d{2}/.test(cell));
-    if (dateIndex < 0) continue;
-    const dateMatch = /^(\d{4})[/-](\d{2})[/-](\d{2})(?:[ T]+(\d{2}:\d{2}:\d{2}))?/.exec(cells[dateIndex])!;
-    let cursor = dateIndex + 1;
-    let clock = dateMatch[4];
-    if (!clock && /^\d{2}:\d{2}:\d{2}/.test(cells[cursor] || '')) clock = cells[cursor++].slice(0, 8);
-    if (!clock) continue;
-    const numbers: number[] = [];
-    let place = '';
-    for (; cursor < cells.length; cursor += 1) {
-      const value = Number.parseFloat((cells[cursor].match(/-?\d+(?:\.\d+)?/) || [''])[0]);
-      if (numbers.length < 4 && Number.isFinite(value)) numbers.push(value);
-      else if (cells[cursor] && !/^-?[\d.\s]+$/.test(cells[cursor])) place = cells[cursor];
-    }
-    if (numbers.length < 4) continue;
-    const [lat, lng, depth, mag] = numbers;
-    const report = makeReport({
-      id: `IRSC_${dateMatch[1]}${dateMatch[2]}${dateMatch[3]}T${clock}_${lat}_${lng}`, source: 'IRSC',
-      time: `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}T${clock}`, assumeUtc: true, lat, lng, mag, depth, place: place || 'Iran'
-    });
-    if (report) reports.push(report);
-  }
-  if (rows.length > 3 && reports.length === 0) throw new Error(`IRSC page format not recognised (${rows.length} table rows)`);
-  return reports.sort((left, right) => right.timeMs - left.timeMs).slice(0, 100);
-};
-
-const fetchIrsc = async (): Promise<EarthquakeReport[]> =>
-  parseIrscHtml(await fetchText('http://irsc.ut.ac.ir/bulletin.php', { accept: 'text/html,*/*', timeoutMs: 12_000, deadlineMs: 14_000 }));
-
-export const fetchSsnCatalog = () => fetchSsn((url, latin1, validate) => fetchText(url, { accept: 'text/html,application/json,*/*', latin1, validate, deadlineMs: 15_000, timeoutMs: 12_000 }));
 
 // The remaining two providers below match the original browser collector.
 // They are kept on the server so selecting GA/BGS never relies on a browser
@@ -733,12 +716,30 @@ export const earthquakeSources: EarthquakeSource[] = [
   { code: 'BGS', cadence: 'regional', fetcher: fetchBgs },
   { code: 'PHIVOLCS', cadence: 'regional', fetcher: fetchPhivolcs },
   { code: 'BMKG', cadence: 'regional', fetcher: fetchBmkg },
-  { code: 'SSN', cadence: 'regional', fetcher: fetchSsnCatalog },
   { code: 'AFAD', cadence: 'regional', fetcher: fetchAfad },
   { code: 'NRCAN', cadence: 'regional', fetcher: fdsn('NRCAN', 'https://earthquakescanada.nrcan.gc.ca/fdsnws/event/1/query', 'Canada region') },
   { code: 'IPMA', cadence: 'regional', fetcher: fetchIpma },
   { code: 'IGP', cadence: 'regional', fetcher: fetchIgp },
   { code: 'CSN', cadence: 'regional', fetcher: fetchCsn },
-  { code: 'IRSC', cadence: 'regional', fetcher: fetchIrsc },
-  { code: 'SGC', cadence: 'regional', fetcher: fdsn('SGC', 'https://sismo.sgc.gov.co/fdsnws/event/1/query', 'Colombia 인근', false, false, '', 7, { timeoutMs: 12_000, deadlineMs: 14_000 }) }
+  { code: 'SGC', cadence: 'regional', fetcher: async () => {
+    // The SGC FDSN server is documented at http://sismo.sgc.gov.co:8080; try it first, then the plain https host.
+    let lastError: unknown = null;
+    for (const host of ['http://sismo.sgc.gov.co:8080', 'https://sismo.sgc.gov.co']) {
+      try {
+        const reports = await fdsn('SGC', `${host}/fdsnws/event/1/query`, 'Colombia 인근', false, false, '', 7, { timeoutMs: 10_000, deadlineMs: 12_000 })();
+        if (reports.length) return reports;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (lastError) throw lastError;
+    return [];
+  } },
+  africaSource('CNRST'),
+  africaSource('CRAAG'),
+  africaSource('INMT'),
+  africaSource('NRIAG'),
+  africaSource('SASN'),
+  africaSource('IOGA'),
+  africaSource('DJI')
 ];

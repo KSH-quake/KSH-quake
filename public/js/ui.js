@@ -589,9 +589,6 @@
             item.setAttribute('tabindex', '0');
             item.setAttribute('aria-expanded', 'false');
             item.innerHTML = `
-                <div class="record-depth" aria-label="깊이 ${depthDisplay} 킬로미터">
-                    <span>깊이</span><strong>${depthDisplay}</strong><small>km</small>
-                </div>
                 <div class="record-magnitude" aria-label="규모 ${magDisplay}">
                     <span>M</span><strong>${magDisplay}</strong>
                 </div>
@@ -603,6 +600,7 @@
                         <span class="eq-sources-wrap">${sourceBadges}</span>
                     </div>
                 </div>
+                <div class="record-depth" aria-label="깊이 ${depthDisplay} 킬로미터">${depthDisplay === '-' ? '-' : `${depthDisplay}KM`}</div>
                 <div class="record-detail" hidden></div>
             `;
             

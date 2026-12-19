@@ -22,7 +22,7 @@
 | `GET /api/sources` | 이번 Durable Object 실행 중의 소스 상태 |
 | `GET /health` | 동작 점검 |
 
-수집 기관은 KMA, JMA, CWA(ExpTech 공개 API), CENC(Wolfx 공개 API), EMSC, USGS, INGV, IPGP, USP, GEONET, GFZ, NCEDC, SCEDC, NOA, GA, BGS, PHIVOLCS, BMKG, AFAD(튀르키예), NRCAN(캐나다), SSN(멕시코), IPMA(포르투갈), IGP(페루), CSN(칠레, api.xor.cl 중계), SGC(콜롬비아)입니다. IGP·CSN·SGC는 공개 주소를 확인하기 전에 넣어 둔 기관이라, 수신 상태 패널에서 실패로 나오면 주소를 확인해야 합니다.
+수집 기관은 KMA, JMA, CWA(ExpTech 공개 API), CENC(Wolfx 공개 API), EMSC, USGS, INGV, IPGP, USP, GEONET, GFZ, NCEDC, SCEDC, NOA, GA, BGS, PHIVOLCS, BMKG, AFAD(튀르키예), NRCAN(캐나다), IPMA(포르투갈), IGP(페루), CSN(칠레, api.xor.cl 중계), SGC(콜롬비아), 그리고 EMSC 포털을 발표 기관별로 나눈 아프리카 7곳(CNRST 모로코, CRAAG 알제리, INMT 튀니지, NRIAG 이집트, SASN 남아공, IOGA 마다가스카르, DJI 지부티)입니다. 아프리카 기관은 각 기관의 주소가 아니라 EMSC를 거치며, 응답 형식은 확인하지 못한 채 넣었습니다. IGP·CSN·SGC는 공개 주소를 확인하기 전에 넣어 둔 기관이라, 수신 상태 패널에서 실패로 나오면 주소를 확인해야 합니다.
 
 ## 배포 순서
 
@@ -89,18 +89,6 @@
 - `GET /api/cwa/report?id=<보고서 ID>`: ExpTech 지진 보고서 상세(`list`: 현·시별 진도)를 중계합니다.
 
 두 경로가 응답하지 않으면 브라우저가 같은 주소로 직접 받습니다. 일본(JMA)은 기존 `/api/jp/quake`, 중국(CENC)은 최대진도만 발표하므로 지역 목록이 없습니다.
-
-### 멕시코 SSN
-
-SSN(UNAM)은 공식 REST/JSON API를 공개하지 않습니다. 대신 카탈로그 페이지(`http://www2.ssn.unam.mx:8080/catalogo/`)가 열릴 때마다 서버가 `json/<날짜시각+무작위>_rows.json` 파일을 만들고, 그 이름이 페이지 스크립트에 들어 있습니다(실제 페이지로 확인). 기본 조회는 이번 달 1일부터 현재까지이며 오래된 순입니다. 그래서 **별도 설정 없이** 다음 순서로 받습니다.
-
-1. 카탈로그 페이지(ISO-8859-1)를 받아 `json/…_rows.json` 이름을 찾습니다.
-2. 그 파일(JSON)을 받아 UTC 시각, 규모, 위도·경도, 깊이, 위치를 읽습니다. 규모가 "no calculable"이면 규모 없음, `depth.options.sortValue`는 정렬용이라 쓰지 않습니다.
-3. 페이지 구조가 바뀌어 이름을 못 찾으면 오류를 내고 SSN만 건너뜁니다(다른 기관에는 영향 없음).
-
-주소를 바꿔야 하면 `wrangler.toml`의 `SSN_PAGE_URL`(브라우저는 `window.KSH_SSN_PAGE_URL`)에 페이지 주소를 넣습니다. 비워 두면 위 공식 주소를 씁니다. 한 번에 약 700 kB를 받으므로 5분 주기로만 갱신합니다.
-
-SSN 보고는 `source: 'SSN'`으로만 만들어지고 다른 기관 자료와 섞이지 않습니다. 같은 지진(3분·1.5° 이내)은 기존 규칙대로 묶이되 SSN 보고는 별도 보고로 남습니다. 카탈로그는 검토를 거친 자료 중심이라 최신 지진 반영이 늦을 수 있고, 규모가 "no calculable"이면 규모 없음으로 표시합니다.
 
 ### 이력 보관 기간
 

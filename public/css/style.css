@@ -311,8 +311,8 @@
         .record-estimate-note { margin: 0 0 8px; padding: 7px 9px; border-radius: 5px; background: rgba(255, 221, 114, 0.08); border: 1px solid rgba(255, 221, 114, 0.28); color: #d9c47a; font-size: 0.66rem; line-height: 1.5; }
 
         /* 접힌 지진 카드: 카드 안에 규모·진도가 둥근 칩으로 들어간 모양. 카드끼리는 간격 없이 붙인다. */
-        .eq-item { min-height: 60px; margin: 0; border-radius: 0; border-width: 0 0 1px 0; align-items: center; column-gap: 8px; padding: 6px 8px; box-sizing: border-box; grid-template-columns: 38px 48px minmax(0, 1fr); }
-        .eq-item.has-intensity { grid-template-columns: 38px 48px 44px minmax(0, 1fr); }
+        .eq-item { min-height: 60px; margin: 0; border-radius: 0; border-width: 0 0 1px 0; align-items: center; column-gap: 8px; padding: 6px 8px; box-sizing: border-box; grid-template-columns: 48px minmax(0, 1fr) auto; }
+        .eq-item.has-intensity { grid-template-columns: 48px 44px minmax(0, 1fr) auto; }
         .eq-item .record-magnitude, .eq-item .record-intensity-box { min-height: 0; height: 48px; border: 0; border-radius: 5px; box-shadow: none; overflow: hidden; }
         .eq-item .record-magnitude span { margin-bottom: 2px; font-size: 0.54rem; }
         .eq-item .record-magnitude strong { font-size: 1.3rem; }
@@ -321,10 +321,7 @@
         .eq-item .record-main { padding: 0 2px; gap: 3px; }
         .eq-item .eq-place { font-size: 0.86rem; line-height: 1.2; -webkit-line-clamp: 1; }
         .eq-item .record-detail { margin: 6px -8px -6px; }
-        .eq-item .record-depth { min-height: 0; height: 48px; padding: 0 2px; border: 0; border-radius: 5px; background: rgba(0, 0, 0, 0.32); }
-        .eq-item .record-depth > span { margin-bottom: 3px; font-size: 0.5rem; }
-        .eq-item .record-depth strong { font-size: 1rem; font-weight: 700; }
-        .eq-item .record-depth small { font-size: 0.5rem; }
+        .eq-item .record-depth { min-height: 0; padding: 0 2px 0 4px; border: 0; background: none; display: block; color: #cfd8e3; font-size: 0.78rem; font-weight: 600; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
         .eq-item { background: color-mix(in srgb, var(--record-scale) 13%, var(--raised)); }
         .eq-item:hover, .eq-item.active { background: color-mix(in srgb, var(--record-scale) 22%, var(--raised)); }
         #history-list { gap: 0; }
@@ -408,14 +405,19 @@
         .src-bgs { color: #a29bfe; background: rgba(162, 155, 254, 0.15); }
         .src-phivolcs { color: #f6c667; background: rgba(246, 198, 103, 0.16); }
         .src-bmkg { color: #ffb142; background: rgba(255, 177, 66, 0.16); }
-        .src-ssn { color: #a29bfe; background: rgba(162, 155, 254, 0.16); }
         .src-afad { color: #ff7675; background: rgba(255, 118, 117, 0.16); }
         .src-nrcan { color: #fd79a8; background: rgba(253, 121, 168, 0.16); }
         .src-ipma { color: #55efc4; background: rgba(85, 239, 196, 0.15); }
         .src-igp { color: #ff6b6b; background: rgba(255, 107, 107, 0.15); }
         .src-csn { color: #4dabf7; background: rgba(77, 171, 247, 0.15); }
-        .src-irsc { color: #63e6be; background: rgba(99, 230, 190, 0.15); }
         .src-sgc { color: #ffd43b; background: rgba(255, 212, 59, 0.15); }
+        .src-morocco { color: #ffa94d; background: #ffa94d26; }
+        .src-algeria { color: #74c0fc; background: #74c0fc26; }
+        .src-tunisia { color: #ff8787; background: #ff878726; }
+        .src-egypt { color: #e599f7; background: #e599f726; }
+        .src-southafrica { color: #8ce99a; background: #8ce99a26; }
+        .src-madagascar { color: #ffd8a8; background: #ffd8a826; }
+        .src-djibouti { color: #a5d8ff; background: #a5d8ff26; }
         .src-cwa { color: #a8e573; background: rgba(168, 229, 115, 0.16); }
         .src-cenc { color: #ff8a80; background: rgba(255, 138, 128, 0.16); }
         .src-주의 { color: #ff5d5d; background: rgba(255, 93, 93, 0.15); }

@@ -53,6 +53,4 @@ export interface Env {
   QUAKE_HUB: DurableObjectNamespace;
   ALLOWED_ORIGINS?: string;
   JPKREQ_WS_URL?: string;
-  // SSN (Mexico) catalog page override. Empty = the official default page.
-  SSN_PAGE_URL?: string;
 }

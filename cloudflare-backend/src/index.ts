@@ -1,8 +1,7 @@
 import { QuakeHub } from './quake-hub';
-import { configureSsn } from './ssn.ts';
 import { earthquakeSources, limitEventsAcrossSources, limitReportsPerSource, mergeReportsLikeBrowser } from './sources';
 import { buildCorsHeaders, RateLimiter } from './http';
-import { cwaReportResponse, jmaAlertsResponse, kmaIntensityResponse, ssnReportsResponse } from './relay';
+import { cwaReportResponse, jmaAlertsResponse, kmaIntensityResponse } from './relay';
 import type { Env } from './types';
 
 export { QuakeHub };
@@ -148,7 +147,6 @@ const degradedResponse = async (request: Request, env: Env, reason: unknown) => 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
-    configureSsn(env.SSN_PAGE_URL);
     const cors = corsHeaders(request, env);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (!url.pathname.startsWith('/api/') && url.pathname !== '/health') return json({ error: 'Not found' }, 404, cors);
@@ -162,7 +160,6 @@ export default {
     if (url.pathname === '/api/jp/quake' && request.method === 'GET') return jpQuakeResponse(request, env, ctx);
     if (url.pathname === '/api/kma/intensity' && request.method === 'GET') return kmaIntensityResponse(request, ctx, cors);
     if (url.pathname === '/api/cwa/report' && request.method === 'GET') return cwaReportResponse(request, ctx, cors);
-    if (url.pathname === '/api/ssn' && request.method === 'GET') return ssnReportsResponse(request, ctx, cors);
     if (url.pathname === '/api/jma-alerts' && request.method === 'GET') return jmaAlertsResponse(request, ctx, cors);
     const id = env.QUAKE_HUB.idFromName('global-ksh-quake-hub');
     try {

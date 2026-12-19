@@ -348,6 +348,23 @@
         return items;
     }
 
+    // 최근 60건 밖의 지진(여진이 많이 쌓인 큰 지진 등)은 더 긴 목록을 한 번 더 받아 찾는다. 서버가 거절하면 다음 크기로 넘어간다.
+    const deepCache = new Map();
+    async function loadDeepItems(limit) {
+        const hit = deepCache.get(limit);
+        if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.items;
+        const url = KR_EQK_URL.replace(/limit=\d+/, `limit=${limit}`);
+        let data;
+        try {
+            data = await fetchJsonWithTimeout(url, 20000);
+        } catch (error) {
+            data = JSON.parse(await window.KSH_fetchTextAny(url, { accept: 'application/json,*/*', timeoutMs: 20000, deadlineMs: 25000 }));
+        }
+        const items = Array.isArray(data?.items) ? data.items : [];
+        deepCache.set(limit, { at: Date.now(), items });
+        return items;
+    }
+
     async function loadDetailFor(eq) {
         let detail = null;
         let error = null;
@@ -355,6 +372,14 @@
             detail = matchDetail(eq, await loadDetailItems());
         } catch (caught) {
             error = caught;
+        }
+        if (!detail && !error) {
+            for (const limit of [200, 100]) {
+                try {
+                    detail = matchDetail(eq, await loadDeepItems(limit));
+                    if (detail) break;
+                } catch (caught) { /* 다음 크기로 */ }
+            }
         }
         if (detail && collectEntries(detail, eq).length) return { detail, error: null };
         try {

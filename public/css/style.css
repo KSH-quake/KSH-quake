@@ -312,7 +312,7 @@
         /* 접힌 지진 카드: 카드 안에 규모·진도가 둥근 칩으로 들어간 모양. 카드끼리는 간격 없이 붙인다. */
         .eq-item { min-height: 60px; margin: 0; border-radius: 0; border-width: 0 0 1px 0; align-items: center; column-gap: 8px; padding: 6px 8px; box-sizing: border-box; grid-template-columns: 48px minmax(0, 1fr); }
         .eq-item.has-intensity { grid-template-columns: 48px 44px minmax(0, 1fr); }
-        .eq-item .record-magnitude, .eq-item .record-intensity-box { min-height: 0; height: 48px; border: 0; border-radius: 12px; box-shadow: none; overflow: hidden; }
+        .eq-item .record-magnitude, .eq-item .record-intensity-box { min-height: 0; height: 48px; border: 0; border-radius: 5px; box-shadow: none; overflow: hidden; }
         .eq-item .record-magnitude span { margin-bottom: 2px; font-size: 0.54rem; }
         .eq-item .record-magnitude strong { font-size: 1.3rem; }
         .eq-item .record-intensity-box span { margin-bottom: 3px; font-size: 0.5rem; }

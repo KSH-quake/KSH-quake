@@ -179,6 +179,7 @@
         const resolved = jma && typeof jma.prefectureKorean === 'function' ? jma.prefectureKorean(text) : null;
         if (resolved) { prefix = resolved.korean; text = text.slice(resolved.consumed); }
         AREA_TOKENS.forEach(([from, to]) => { text = text.split(from).join(to); });
+        if (typeof translateRegion === 'function') text = translateRegion(text) || text;
         return `${prefix}${prefix && text ? ' ' : ''}${text}`.replace(/\s+/g, ' ').trim();
     }
 

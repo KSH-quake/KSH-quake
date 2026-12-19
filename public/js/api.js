@@ -36,7 +36,7 @@
 
     function getSourceHistoryDays(sourceCode) {
         if (sourceCode === 'KMA') return KMA_HISTORY_DAYS;
-        if (sourceCode === 'BGS' || sourceCode === 'CWA' || sourceCode === 'BMKG' || sourceCode === 'INGV' || ['CNRST', 'CRAAG', 'INMT', 'NRIAG', 'SASN', 'IOGA', 'DJI'].includes(sourceCode)) return EXTENDED_HISTORY_SOURCE_DAYS;
+        if (sourceCode === 'BGS' || sourceCode === 'CWA' || sourceCode === 'BMKG' || sourceCode === 'INGV' || sourceCode === 'SASN') return EXTENDED_HISTORY_SOURCE_DAYS;
         return EARTHQUAKE_HISTORY_DAYS;
     }
 
@@ -322,7 +322,15 @@
         try {
             const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
             const data = await fetchJSONAny(`https://www.seismicportal.eu/fdsnws/event/1/query?format=json&start=${startDate}&limit=500`);
-            return (data.features || []).map(f => ({
+            // 전 세계 최근 500건에는 아프리카의 작은 지진이 거의 안 들어와서, 아프리카 구역 자료의 나머지도 EMSC로 합친다(남아공 SASN 발표분은 따로 표시).
+            let africa = [];
+            try {
+                africa = (await loadAfricaFeed()).filter(f => String(f.properties?.auth || '').toUpperCase() !== 'SASN');
+            } catch (africaError) {
+                console.warn('EMSC 아프리카 구역 수신 실패:', africaError);
+            }
+            const seen = new Set();
+            return [...(data.features || []), ...africa].filter(f => !seen.has(f.id) && seen.add(f.id)).map(f => ({
                 id: `EMSC_${f.id}`,
                 source: 'EMSC',
                 place: f.properties?.flynn_region || f.properties?.place || 'EMSC region',
@@ -465,7 +473,7 @@
 
     async function fetchGFZ() {
         const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
-        return fetchFDSNText(`https://geofon.gfz-potsdam.de/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'GFZ', 'GFZ region');
+        return fetchFDSNText(`https://geofon.gfz-potsdam.de/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'GFZ', 'GFZ region', { timeoutMs: 10000, deadlineMs: 20000 });
     }
 
     async function fetchNCEDC() {
@@ -855,9 +863,10 @@
         }
     }
 
-    // 아프리카 기관은 EMSC(seismicportal)가 모아 주는 자료에서 발표 기관(auth)별로 나눈다. 한 번 받은 목록을 1분 동안 함께 쓴다.
+    // 남아공(SASN)은 EMSC(seismicportal)의 아프리카 구역 자료에서 발표 기관(auth)으로 가려낸다. 다른 아프리카 기관은 EMSC에서 자기 이름(auth)으로 올라오지 않아 이 방식으로는 나눌 수 없었다.
+    // 대신 같은 자료의 나머지 사건은 EMSC로 표시한다. 한 번 받은 목록을 1분 동안 함께 쓴다.
     const AFRICA_FEED_URL = () => `https://www.seismicportal.eu/fdsnws/event/1/query?format=json&start=${getHistoryLimitDateString(EXTENDED_HISTORY_SOURCE_DAYS)}&limit=500&minlatitude=-36&maxlatitude=38&minlongitude=-20&maxlongitude=53&orderby=time`;
-    const AFRICA_DEFAULT_PLACE = { CNRST: '모로코 인근', CRAAG: '알제리 인근', INMT: '튀니지 인근', NRIAG: '이집트 인근', SASN: '남아프리카공화국 인근', IOGA: '마다가스카르 인근', DJI: '지부티 인근' };
+    const AFRICA_DEFAULT_PLACE = { SASN: '남아프리카공화국 인근' };
     let africaFeed = null;
 
     function loadAfricaFeed() {
@@ -911,13 +920,7 @@
         { code: 'IGP', fetcher: fetchIGP },
         { code: 'CSN', fetcher: fetchCSN },
         { code: 'SGC', fetcher: fetchSGC },
-        { code: 'CNRST', fetcher: africaFetcher('CNRST') },
-        { code: 'CRAAG', fetcher: africaFetcher('CRAAG') },
-        { code: 'INMT', fetcher: africaFetcher('INMT') },
-        { code: 'NRIAG', fetcher: africaFetcher('NRIAG') },
-        { code: 'SASN', fetcher: africaFetcher('SASN') },
-        { code: 'IOGA', fetcher: africaFetcher('IOGA') },
-        { code: 'DJI', fetcher: africaFetcher('DJI') }
+        { code: 'SASN', fetcher: africaFetcher('SASN') }
     ];
 
     function getSourceRefreshInterval(code) {

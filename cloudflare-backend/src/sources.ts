@@ -299,9 +299,9 @@ const fdsn = (
   return assertFdsnParsed(body, parseFdsnText(body, source, place, earthquakeOnly), source, earthquakeOnly);
 };
 
-// African agencies come from the EMSC portal, split by the contributing agency (`auth`). One request is shared by all of them for a minute.
-export const AFRICA_AGENCIES = ['CNRST', 'CRAAG', 'INMT', 'NRIAG', 'SASN', 'IOGA', 'DJI'] as const;
-const AFRICA_DEFAULT_PLACE: Record<string, string> = { CNRST: '모로코 인근', CRAAG: '알제리 인근', INMT: '튀니지 인근', NRIAG: '이집트 인근', SASN: '남아프리카공화국 인근', IOGA: '마다가스카르 인근', DJI: '지부티 인근' };
+// South Africa's SASN is picked out of the EMSC Africa-area feed by its `auth` field; the other African events are added to EMSC. EMSC does not list the other African agencies under their own names. One request is shared for a minute.
+export const AFRICA_AGENCIES = ['SASN'] as const;
+const AFRICA_DEFAULT_PLACE: Record<string, string> = { SASN: '남아프리카공화국 인근' };
 export const parseAfricaReports = (data: any, code: string): EarthquakeReport[] =>
   (Array.isArray(data?.features) ? data.features : [])
     .filter((feature: any) => String(feature?.properties?.auth || '').toUpperCase() === code)
@@ -702,7 +702,17 @@ export const earthquakeSources: EarthquakeSource[] = [
   { code: 'JMA', cadence: 'fast', fetcher: fetchJma },
   { code: 'CWA', cadence: 'fast', fetcher: fetchCwa },
   { code: 'CENC', cadence: 'fast', fetcher: fetchCenc },
-  { code: 'EMSC', cadence: 'fast', fetcher: async () => fromGeoJson('EMSC', await fetchJson(`https://www.seismicportal.eu/fdsnws/event/1/query?format=json&start=${fdsnStartDate()}&limit=100&orderby=time`), 'EMSC region', true) },
+  { code: 'EMSC', cadence: 'fast', fetcher: async () => {
+    const global = fromGeoJson('EMSC', await fetchJson(`https://www.seismicportal.eu/fdsnws/event/1/query?format=json&start=${fdsnStartDate()}&limit=100&orderby=time`), 'EMSC region', true);
+    // The global newest-100 rarely contains small African events; add the rest of the Africa-area feed (SASN has its own source).
+    let africa: EarthquakeReport[] = [];
+    try {
+      const feed = await loadAfricaFeed();
+      africa = fromGeoJson('EMSC', { features: (feed?.features || []).filter((f: any) => String(f?.properties?.auth || '').toUpperCase() !== 'SASN') }, 'EMSC region', true);
+    } catch { /* the global list alone is still valid */ }
+    const seen = new Set(global.map(report => report.id));
+    return [...global, ...africa.filter(report => !seen.has(report.id))];
+  } },
   { code: 'USGS', cadence: 'fast', fetcher: async () => fromGeoJson('USGS', await fetchJson('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_week.geojson'), 'USGS region') },
   { code: 'INGV', cadence: 'regional', fetcher: async () => fromGeoJson('INGV', await fetchJson(`https://webservices.ingv.it/fdsnws/event/1/query?format=geojson&starttime=${fdsnStartDate(historyDaysFor('INGV'))}&limit=300&orderby=time`), '이탈리아 인근') },
   { code: 'IPGP', cadence: 'regional', fetcher: fdsn('IPGP', 'https://ws.ipgp.fr/fdsnws/event/1/query', '프랑스 및 인도양 인근', true, true) },
@@ -735,11 +745,6 @@ export const earthquakeSources: EarthquakeSource[] = [
     if (lastError) throw lastError;
     return [];
   } },
-  africaSource('CNRST'),
-  africaSource('CRAAG'),
-  africaSource('INMT'),
-  africaSource('NRIAG'),
   africaSource('SASN'),
-  africaSource('IOGA'),
   africaSource('DJI')
 ];

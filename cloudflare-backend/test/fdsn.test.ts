@@ -124,22 +124,22 @@ test('Peru IGP: timestamp-style date and time fields (1970 epoch-day clock)', ()
 
 test('Africa agencies: EMSC features split by auth; Worker and browser agree', () => {
   const data = { features: [
-    { id: '1', geometry: { coordinates: [3.1, 36.7, -10] }, properties: { auth: 'CRAAG', time: '2026-12-17T01:02:03.0Z', mag: 3.4, depth: 10, flynn_region: 'NORTHERN ALGERIA' } },
-    { id: '2', geometry: { coordinates: [31.2, 30.0, -12] }, properties: { auth: 'NRIAG', time: '2026-12-17T05:00:00.0Z', mag: 2.9, depth: 12, flynn_region: 'EGYPT' } },
+    { id: '1', geometry: { coordinates: [3.1, 36.7, -10] }, properties: { auth: 'SASN', time: '2026-12-17T01:02:03.0Z', mag: 3.4, depth: 10, flynn_region: 'NORTHERN ALGERIA' } },
+    { id: '2', geometry: { coordinates: [31.2, 30.0, -12] }, properties: { auth: 'MAD', time: '2026-12-17T05:00:00.0Z', mag: 2.9, depth: 12, flynn_region: 'EGYPT' } },
     { id: '3', geometry: { coordinates: [10, 10, -5] }, properties: { auth: 'GFZ', time: '2026-12-17T06:00:00.0Z', mag: 4.0, depth: 5, flynn_region: 'OTHER' } }
   ] };
-  const algeria = parseAfricaReports(data, 'CRAAG');
+  const algeria = parseAfricaReports(data, 'SASN');
   assert.equal(algeria.length, 1);
-  assert.equal(algeria[0].id, 'CRAAG_1');
+  assert.equal(algeria[0].id, 'SASN_1');
   assert.equal(algeria[0].depth, 10);
-  assert.equal(parseAfricaReports(data, 'NRIAG')[0].place, 'EGYPT');
-  assert.equal(parseAfricaReports(data, 'DJI').length, 0);
+  assert.equal(parseAfricaReports(data, 'MAD')[0].place, 'EGYPT');
+  assert.equal(parseAfricaReports(data, 'CRAAG').length, 0);
   const context = parityContext();
   context.numberOrZero = (value: unknown) => (Number.isFinite(Number(value)) ? Number(value) : 0);
   const start = apiText.indexOf('const AFRICA_DEFAULT_PLACE');
   const end = apiText.indexOf('    window.KSH_parseAfricaFeed');
   vm.runInContext(`${apiText.slice(start, end)}; this.parse = parseAfricaFeed;`, context);
-  const browser = (context.parse as (features: any[], code: string) => any[])(data.features, 'CRAAG');
+  const browser = (context.parse as (features: any[], code: string) => any[])(data.features, 'SASN');
   assert.deepEqual([browser[0].id, browser[0].time.toISOString(), browser[0].mag, browser[0].depth, browser[0].place],
     [algeria[0].id, algeria[0].time, algeria[0].mag, algeria[0].depth, algeria[0].place]);
 });

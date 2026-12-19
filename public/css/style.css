@@ -358,6 +358,22 @@
         .eew-revision-wrap > summary::-webkit-details-marker { display: none; }
         .eew-title.none { padding: 8px 12px; }
 
+        /* 한 줄형 초납작 카드: [규모][진도] 장소 ··· 시각·기관 */
+        .eq-item { min-height: 30px; }
+        .eq-item, .eq-item.has-intensity { grid-template-columns: 40px minmax(0, 1fr); }
+        .eq-item.has-intensity { grid-template-columns: 40px 30px minmax(0, 1fr); }
+        .eq-item .record-magnitude, .eq-item .record-intensity-box { min-height: 30px; flex-direction: row; gap: 2px; align-items: baseline; justify-content: center; }
+        .eq-item .record-magnitude span, .eq-item .record-intensity-box span { display: none; }
+        .eq-item .record-magnitude strong { font-size: 0.95rem; }
+        .eq-item .record-intensity-box strong { font-size: 0.95rem; }
+        .eq-item .record-main { flex-direction: row; align-items: center; gap: 8px; padding: 0 8px; min-height: 30px; }
+        .eq-item .eq-place { flex: 1 1 auto; min-width: 0; font-size: 0.78rem; white-space: nowrap; display: block; overflow: hidden; text-overflow: ellipsis; }
+        .eq-item .record-subline { flex: 0 0 auto; flex-wrap: nowrap; gap: 4px; }
+        .eq-item .eq-sources-wrap { flex-wrap: nowrap; }
+        .eq-item .eq-source { padding: 2px 4px; font-size: 0.54rem; }
+        .eq-item .record-detail { padding: 6px 8px; }
+        .eq-item .record-main { grid-column: auto; }
+
         /* 규모·시간 필터 */
         .list-filter { display: flex; align-items: flex-end; gap: 8px; margin: 8px 14px 0; flex-shrink: 0; }
         .list-filter label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 0.68rem; font-weight: 600; }

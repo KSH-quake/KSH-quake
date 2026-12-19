@@ -374,6 +374,34 @@
         .eq-item .record-detail { padding: 6px 8px; }
         .eq-item .record-main { grid-column: auto; }
 
+        /* 최종 카드 모양(참고 사진): 왼쪽 위 작은 줄 "시각 · 기관", 아래 굵은 장소 / 오른쪽 규모와 큰 진도. 간격 없이 붙임 */
+        .eq-item, .eq-item.has-intensity {
+            min-height: 54px; margin: 0; border-radius: 0; border-width: 0 0 1px 0; border-color: rgba(255,255,255,0.08);
+            grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 0;
+        }
+        .eq-item.int-hi { background: color-mix(in srgb, var(--int-bg) 16%, var(--raised)); }
+        .eq-item .record-main { grid-column: 1; grid-row: 1; order: 0; flex-direction: column-reverse; align-items: stretch; justify-content: center; gap: 1px; padding: 6px 8px 6px 12px; min-height: 0; }
+        .eq-item .eq-place { flex: none; font-size: 0.95rem; font-weight: 800; line-height: 1.25; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; }
+        .eq-item .record-subline { flex: none; flex-wrap: wrap; gap: 2px 5px; }
+        .eq-item .eq-time { font-size: 0.7rem; }
+        .eq-item .eq-source { background: transparent; padding: 0; font-size: 0.7rem; font-weight: 500; opacity: 0.85; }
+        .eq-item .record-magnitude {
+            grid-column: 2; grid-row: 1; min-height: 0; background: none; color: var(--text); flex-direction: row; align-items: baseline;
+            justify-content: flex-end; gap: 0; padding: 0 8px; font-size: 0.95rem; font-weight: 700; opacity: 0.95;
+        }
+        .eq-item .record-magnitude span { display: inline; margin: 0; font-size: 0.95rem; letter-spacing: 0; opacity: 1; }
+        .eq-item .record-magnitude strong { font-size: 0.95rem; letter-spacing: 0; }
+        .eq-item .record-intensity-box {
+            grid-column: 3; grid-row: 1; width: 42px; height: 42px; min-height: 0; margin: 0 10px 0 2px; border: 0; border-radius: 8px;
+            background: none; color: #fff; justify-content: center; align-items: center; flex-direction: row;
+        }
+        .eq-item .record-intensity-box span { display: none; }
+        .eq-item .record-intensity-box strong { font-size: 1.7rem; font-weight: 500; letter-spacing: 0; }
+        .eq-item.int-hi .record-intensity-box { background: var(--int-bg); color: var(--int-fg); }
+        .eq-item.int-hi .record-intensity-box strong { font-weight: 800; }
+        .eq-item .record-intensity-box.estimated { background-image: none; box-shadow: none; }
+        .eq-item .record-detail { grid-column: 1 / -1; grid-row: 2; }
+
         /* 규모·시간 필터 */
         .list-filter { display: flex; align-items: flex-end; gap: 8px; margin: 8px 14px 0; flex-shrink: 0; }
         .list-filter label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 0.68rem; font-weight: 600; }

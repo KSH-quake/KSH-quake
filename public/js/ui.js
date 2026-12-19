@@ -578,7 +578,8 @@
                 : '';
 
             const item = document.createElement('div');
-            item.className = `eq-item sc-${eq.scaleInfo.class}${headline ? ' has-intensity' : ''}`;
+            item.className = `eq-item sc-${eq.scaleInfo.class}${headline ? ' has-intensity' : ''}${headline && parseFloat(headline.text) >= 2 ? ' int-hi' : ''}`;
+            if (headline) item.style.setProperty('--int-bg', headline.color);
             item.style.setProperty('--record-scale', eq.scaleInfo.color);
             item.dataset.eventKey = eq.eventKey || eq.id;
             item.setAttribute('role', 'button');

@@ -171,6 +171,7 @@
         .settings-modal[hidden] { display: none; }
         .settings-dialog { width: min(560px, 100%); max-height: min(720px, calc(100vh - 36px)); display: flex; flex-direction: column; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: 14px; background: #121a21; box-shadow: 0 24px 60px rgba(0,0,0,0.55); overflow: hidden; }
         .settings-header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px 12px; border-bottom: 1px solid var(--border); }
+        .app-version { margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #9fb3c6; font-size: 0.68rem; font-weight: 600; vertical-align: middle; }
         .settings-header h2 { margin: 0; font-size: 1.05rem; color: #eaf4ff; }
         .settings-close { width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 1.3rem; line-height: 1; cursor: pointer; }
         .settings-close:hover { background: rgba(255,255,255,0.08); color: #fff; }
@@ -310,8 +311,8 @@
         .record-estimate-note { margin: 0 0 8px; padding: 7px 9px; border-radius: 5px; background: rgba(255, 221, 114, 0.08); border: 1px solid rgba(255, 221, 114, 0.28); color: #d9c47a; font-size: 0.66rem; line-height: 1.5; }
 
         /* 접힌 지진 카드: 카드 안에 규모·진도가 둥근 칩으로 들어간 모양. 카드끼리는 간격 없이 붙인다. */
-        .eq-item { min-height: 60px; margin: 0; border-radius: 0; border-width: 0 0 1px 0; align-items: center; column-gap: 8px; padding: 6px 8px; box-sizing: border-box; grid-template-columns: 48px minmax(0, 1fr); }
-        .eq-item.has-intensity { grid-template-columns: 48px 44px minmax(0, 1fr); }
+        .eq-item { min-height: 60px; margin: 0; border-radius: 0; border-width: 0 0 1px 0; align-items: center; column-gap: 8px; padding: 6px 8px; box-sizing: border-box; grid-template-columns: 38px 48px minmax(0, 1fr); }
+        .eq-item.has-intensity { grid-template-columns: 38px 48px 44px minmax(0, 1fr); }
         .eq-item .record-magnitude, .eq-item .record-intensity-box { min-height: 0; height: 48px; border: 0; border-radius: 5px; box-shadow: none; overflow: hidden; }
         .eq-item .record-magnitude span { margin-bottom: 2px; font-size: 0.54rem; }
         .eq-item .record-magnitude strong { font-size: 1.3rem; }
@@ -320,7 +321,10 @@
         .eq-item .record-main { padding: 0 2px; gap: 3px; }
         .eq-item .eq-place { font-size: 0.86rem; line-height: 1.2; -webkit-line-clamp: 1; }
         .eq-item .record-detail { margin: 6px -8px -6px; }
-        .eq-item .record-depth { display: none; }
+        .eq-item .record-depth { min-height: 0; height: 48px; padding: 0 2px; border: 0; border-radius: 5px; background: rgba(0, 0, 0, 0.32); }
+        .eq-item .record-depth > span { margin-bottom: 3px; font-size: 0.5rem; }
+        .eq-item .record-depth strong { font-size: 1rem; font-weight: 700; }
+        .eq-item .record-depth small { font-size: 0.5rem; }
         .eq-item { background: color-mix(in srgb, var(--record-scale) 13%, var(--raised)); }
         .eq-item:hover, .eq-item.active { background: color-mix(in srgb, var(--record-scale) 22%, var(--raised)); }
         #history-list { gap: 0; }

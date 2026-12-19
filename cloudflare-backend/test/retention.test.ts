@@ -5,12 +5,14 @@ import { buildPruneStatements, eventHistoryDays, historyDaysFor } from '../src/r
 
 const DAY = 24 * 60 * 60 * 1000;
 
-test('history windows match the browser: KMA 14 days, BGS 30, everything else 7', () => {
+test('history windows match the browser: KMA 14 days, BGS/CWA/BMKG/INGV 30, everything else 7', () => {
   assert.equal(historyDaysFor('KMA'), 14);
   assert.equal(historyDaysFor('bgs'), 30);
   assert.equal(historyDaysFor('NIEP'), 7); // no longer collected
   assert.equal(historyDaysFor('USGS'), 7);
-  assert.equal(historyDaysFor('CWA'), 7);
+  assert.equal(historyDaysFor('CWA'), 30);
+  assert.equal(historyDaysFor('BMKG'), 30);
+  assert.equal(historyDaysFor('INGV'), 30);
   assert.equal(eventHistoryDays(['USGS', 'KMA']), 14);
   assert.equal(eventHistoryDays([]), 7);
 });

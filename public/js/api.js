@@ -29,10 +29,14 @@
     };
     // 기관별로 보관하는 최대 건수(Worker의 limitReportsPerSource와 같다).
     const SOURCE_REPORT_LIMIT = 100;
+    // 대만·인도네시아·이탈리아는 30일치, 최대 300건까지 모은다.
+    const DEEP_SOURCES = new Set(['CWA', 'BMKG', 'INGV']);
+    const DEEP_REPORT_LIMIT = 300;
+    const sourceReportLimit = code => (DEEP_SOURCES.has(code) ? DEEP_REPORT_LIMIT : SOURCE_REPORT_LIMIT);
 
     function getSourceHistoryDays(sourceCode) {
         if (sourceCode === 'KMA') return KMA_HISTORY_DAYS;
-        if (sourceCode === 'BGS') return EXTENDED_HISTORY_SOURCE_DAYS;
+        if (sourceCode === 'BGS' || sourceCode === 'CWA' || sourceCode === 'BMKG' || sourceCode === 'INGV') return EXTENDED_HISTORY_SOURCE_DAYS;
         return EARTHQUAKE_HISTORY_DAYS;
     }
 
@@ -57,6 +61,9 @@
             if (latin1) return new TextDecoder('iso-8859-1').decode(bytes); // SSN 카탈로그 페이지는 ISO-8859-1
             const utf8 = new TextDecoder('utf-8').decode(bytes);
             return utf8.includes('\uFFFD') ? new TextDecoder('euc-kr').decode(bytes) : utf8;
+        } catch (error) {
+            if (error && error.name === 'AbortError') throw new Error(`응답 시간 초과 (${Math.round(timeoutMs / 1000)}초)`);
+            throw error;
         } finally {
             clearTimeout(timer);
         }
@@ -79,14 +86,18 @@
 
         let lastError = null;
         const deadline = Date.now() + (options.deadlineMs || EARTHQUAKE_SOURCE_TIMEOUT_MS);
-        for (const attemptUrl of attempts) {
+        for (let index = 0; index < attempts.length; index += 1) {
+            const attemptUrl = attempts[index];
             const remainingMs = deadline - Date.now();
             if (remainingMs <= 0) break;
 
             try {
+                // 첫 경로가 시간을 다 쓰지 않도록, 남은 시간을 남은 경로 수로 나눈 몫(최소 4초)까지만 기다린다.
+                const share = Math.max(4000, remainingMs / (attempts.length - index));
                 const requestTimeout = Math.min(
                     options.timeoutMs || EARTHQUAKE_POLL_TIMEOUT_MS,
-                    remainingMs
+                    remainingMs,
+                    share
                 );
                 const text = await fetchTextWithTimeout(attemptUrl, { headers }, requestTimeout, options.latin1);
                 if (text && text.trim()) {
@@ -369,8 +380,8 @@
     }
 
     async function fetchINGV() {
-        const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
-        return fetchFDSNWS(`https://webservices.ingv.it/fdsnws/event/1/query?format=geojson&starttime=${startDate}&limit=100&orderby=time`, 'INGV', '이탈리아 인근');
+        const startDate = getHistoryLimitDateString(EXTENDED_HISTORY_SOURCE_DAYS);
+        return fetchFDSNWS(`https://webservices.ingv.it/fdsnws/event/1/query?format=geojson&starttime=${startDate}&limit=300&orderby=time`, 'INGV', '이탈리아 인근');
     }
 
     async function fetchIPGP() {
@@ -473,7 +484,7 @@
         for (const node of ['https://eida2.gein.noa.gr', 'https://eida.gein.noa.gr']) { // eida2가 빠르고, 본 서버(eida)는 자주 멈춘다
             try {
                 const text = await fetchTextAny(`${node}/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, {
-                    accept: 'text/plain,*/*', timeoutMs: 12000, deadlineMs: 14000
+                    accept: 'text/plain,*/*', timeoutMs: 10000, deadlineMs: 24000
                 });
                 const reports = parseFdsnText(text, 'NOA', 'Greece region', true);
                 if (reports.length) return reports;
@@ -539,12 +550,20 @@
         return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : null;
     }
 
+    // 시각 칸은 "13:11:49"일 수도, "1970-01-01T13:11:49.000000Z"처럼 날짜가 붙어 있을 수도 있어 시:분:초만 뽑는다.
+    function igpClock(value) {
+        const match = /(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(String(value ?? ''));
+        return match ? `${match[1].padStart(2, '0')}:${match[2]}:${match[3] || '00'}` : null;
+    }
+
     function igpTime(item) {
         const utcDate = igpDate(item.fecha_utc);
-        if (utcDate && item.hora_utc) return `${utcDate}T${item.hora_utc}`;
+        const utcClock = igpClock(item.hora_utc);
+        if (utcDate && utcClock) return `${utcDate}T${utcClock}`;
         if (utcDate && String(item.fecha_utc).length > 10) return String(item.fecha_utc).replace(' ', 'T');
         const localDate = igpDate(item.fecha_local);
-        return localDate && item.hora_local ? `${localDate}T${item.hora_local}-05:00` : null;
+        const localClock = igpClock(item.hora_local);
+        return localDate && localClock ? `${localDate}T${localClock}-05:00` : null;
     }
 
     function parseIGP(data) {
@@ -641,12 +660,12 @@
     }
 
     async function fetchIRSC() {
-        return parseIRSC(await fetchTextAny('http://irsc.ut.ac.ir/bulletin.php', { accept: 'text/html,*/*', timeoutMs: 12000, deadlineMs: 14000 }));
+        return parseIRSC(await fetchTextAny('http://irsc.ut.ac.ir/bulletin.php', { accept: 'text/html,*/*', timeoutMs: 10000, deadlineMs: 24000 }));
     }
 
     async function fetchSGC() {
         const startDate = getHistoryLimitDateString(7);
-        return fetchFDSNText(`https://sismo.sgc.gov.co/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'SGC', 'Colombia 인근', { timeoutMs: 12000, deadlineMs: 14000 });
+        return fetchFDSNText(`https://sismo.sgc.gov.co/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'SGC', 'Colombia 인근', { timeoutMs: 10000, deadlineMs: 24000 });
     }
 
     async function fetchGA() {
@@ -760,8 +779,15 @@
 
     async function fetchBMKG() {
         try {
-            const data = await fetchJSONAny('https://data.bmkg.go.id/DataMKG/TEWS/gempaterkini.json');
-            const rows = data?.Infogempa?.gempa || [];
+            // 규모 5 이상 목록, 유감(느낀) 지진 목록, 최신 1건을 합친다. 하나만 받아져도 쓴다.
+            const feeds = await Promise.allSettled(['gempaterkini', 'gempadirasakan', 'autogempa']
+                .map(name => fetchJSONAny(`https://data.bmkg.go.id/DataMKG/TEWS/${name}.json`)));
+            if (feeds.every(feed => feed.status === 'rejected')) throw feeds[0].reason;
+            const rows = feeds.flatMap(feed => {
+                if (feed.status !== 'fulfilled') return [];
+                const gempa = feed.value?.Infogempa?.gempa;
+                return Array.isArray(gempa) ? gempa : (gempa ? [gempa] : []);
+            });
             return rows.map((eq, index) => {
                 const coords = String(eq.Coordinates || '').split(',').map(v => parseFloat(v.trim()));
                 const lat = Number.isFinite(coords[0]) ? coords[0] : parseBMKGCoordinate(eq.Lintang);
@@ -788,7 +814,7 @@
 
     async function fetchCWA() {
         try {
-            const rows = await fetchJSONAny('https://api.core.exptech.dev/api/v2/eq/report?limit=100');
+            const rows = await fetchJSONAny('https://api.core.exptech.dev/api/v2/eq/report?limit=300');
             return (Array.isArray(rows) ? rows : []).filter(eq => eq && eq.id).map(eq => ({
                 id: `CWA_${eq.id}`,
                 source: 'CWA',
@@ -938,7 +964,7 @@
             const base = String(window.KSH_API_BASE_URL || '').replace(/\/$/, '');
             if (base) {
                 try { // Worker가 파싱해 둔 최신 보고를 먼저 받는다(공개 프록시가 8080 포트나 700 kB 응답을 막는 경우가 많다).
-                    const data = JSON.parse(await fetchTextAny(`${base}/api/ssn`, { accept: 'application/json', proxy: false, timeoutMs: 15000, deadlineMs: 16000 }));
+                    const data = JSON.parse(await fetchTextAny(`${base}/api/ssn`, { accept: 'application/json', proxy: false, timeoutMs: 10000, deadlineMs: 26000 }));
                     const relayed = (Array.isArray(data && data.reports) ? data.reports : []).map(item => ({
                         id: item.id, source: 'SSN', place: item.place || 'México', time: new Date(item.time),
                         lat: item.lat, lng: item.lng, mag: item.mag, depth: item.depth === null ? '-' : item.depth, rawIntensity: null
@@ -951,10 +977,10 @@
             const pageUrl = String(window.KSH_SSN_PAGE_URL || '').trim() || SSN_PAGE_URL;
             // 파일 이름은 14자리 날짜·시각 + 무작위 문자다. 주소를 '+'로 이어 붙인 스크립트에서도 찾도록 이름만 찾는다.
             const rowsName = text => /(\d{8,}[A-Za-z0-9]*_rows\.json)/.exec(text);
-            const page = await fetchTextAny(pageUrl, { accept: 'text/html,*/*', latin1: true, timeoutMs: 15000, deadlineMs: 16000, validate: text => rowsName(text) !== null });
+            const page = await fetchTextAny(pageUrl, { accept: 'text/html,*/*', latin1: true, timeoutMs: 10000, deadlineMs: 26000, validate: text => rowsName(text) !== null });
             const match = rowsName(page);
             if (!match) throw new Error('SSN rows 파일 이름을 찾지 못했습니다.');
-            return parseSsnCatalogCsv(await fetchTextAny(new URL(`json/${match[1]}`, pageUrl).toString(), { accept: 'application/json,*/*', timeoutMs: 15000, deadlineMs: 16000 }));
+            return parseSsnCatalogCsv(await fetchTextAny(new URL(`json/${match[1]}`, pageUrl).toString(), { accept: 'application/json,*/*', timeoutMs: 10000, deadlineMs: 26000 }));
         } catch (e) {
             console.warn('SSN 수신 실패:', e);
             throw e;
@@ -1024,7 +1050,7 @@
                         const rightTime = right.time instanceof Date ? right.time.getTime() : parseDateValue(right.time).getTime();
                         return rightTime - leftTime;
                     })
-                    .slice(0, SOURCE_REPORT_LIMIT);
+                    .slice(0, sourceReportLimit(sourceConfig.code));
             }
             return {
                 code: sourceConfig.code,

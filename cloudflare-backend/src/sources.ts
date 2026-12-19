@@ -221,7 +221,7 @@ export const parseCwaReports = (data: unknown): EarthquakeReport[] =>
   })).filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null);
 
 const fetchCwa = async (): Promise<EarthquakeReport[]> =>
-  parseCwaReports(await fetchJson('https://api.core.exptech.dev/api/v2/eq/report?limit=100'));
+  parseCwaReports(await fetchJson('https://api.core.exptech.dev/api/v2/eq/report?limit=300'));
 
 const chinaStandardTime = (value: unknown) => {
   const text = String(value ?? '').trim().replace(' ', 'T');
@@ -341,14 +341,22 @@ const fetchGeoNet = async (): Promise<EarthquakeReport[]> => {
 };
 
 const fetchBmkg = async (): Promise<EarthquakeReport[]> => {
-  const data = await fetchJson('https://data.bmkg.go.id/DataMKG/TEWS/gempaterkini.json');
+  // M5+ list, felt-earthquake list and the latest single event, merged; one feed alone is enough.
+  const feeds = await Promise.allSettled(['gempaterkini', 'gempadirasakan', 'autogempa']
+    .map(name => fetchJson(`https://data.bmkg.go.id/DataMKG/TEWS/${name}.json`)));
+  if (feeds.every(feed => feed.status === 'rejected')) throw (feeds[0] as PromiseRejectedResult).reason;
+  const records = feeds.flatMap((feed: any) => {
+    if (feed.status !== 'fulfilled') return [];
+    const gempa = feed.value?.Infogempa?.gempa;
+    return Array.isArray(gempa) ? gempa : (gempa ? [gempa] : []);
+  });
   const parseBmkgCoordinate = (value: unknown) => {
     const text = String(value || '').trim();
     const number = Number.parseFloat(text.replace(',', '.'));
     if (!Number.isFinite(number)) return null;
     return /\b(LS|S|BB|W)\b/i.test(text) ? -Math.abs(number) : Math.abs(number);
   };
-  return (data?.Infogempa?.gempa || []).map((record: any, index: number) => {
+  return records.map((record: any, index: number) => {
     const coord = String(record.Coordinates || '').split(',').map(numberOrNull);
     const lat = coord[0] ?? parseBmkgCoordinate(record.Lintang);
     const lng = coord[1] ?? parseBmkgCoordinate(record.Bujur);
@@ -418,12 +426,19 @@ const igpDate = (value: unknown): string | null => {
   if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
   return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : null;
 };
+// The time field is either "13:11:49" or a full timestamp like "1970-01-01T13:11:49.000000Z"; keep only h:m:s.
+const igpClock = (value: unknown): string | null => {
+  const match = /(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(String(value ?? ''));
+  return match ? `${match[1].padStart(2, '0')}:${match[2]}:${match[3] || '00'}` : null;
+};
 const igpTime = (item: any): string | null => {
   const utcDate = igpDate(item.fecha_utc);
-  if (utcDate && item.hora_utc) return `${utcDate}T${item.hora_utc}`;
+  const utcClock = igpClock(item.hora_utc);
+  if (utcDate && utcClock) return `${utcDate}T${utcClock}`;
   if (utcDate && String(item.fecha_utc).length > 10) return String(item.fecha_utc).replace(' ', 'T');
   const localDate = igpDate(item.fecha_local);
-  return localDate && item.hora_local ? `${localDate}T${item.hora_local}-05:00` : null;
+  const localClock = igpClock(item.hora_local);
+  return localDate && localClock ? `${localDate}T${localClock}-05:00` : null;
 };
 
 // Peru IGP: JSON list for the year, UTC date and time in separate fields.
@@ -706,7 +721,7 @@ export const earthquakeSources: EarthquakeSource[] = [
   { code: 'CENC', cadence: 'fast', fetcher: fetchCenc },
   { code: 'EMSC', cadence: 'fast', fetcher: async () => fromGeoJson('EMSC', await fetchJson(`https://www.seismicportal.eu/fdsnws/event/1/query?format=json&start=${fdsnStartDate()}&limit=100&orderby=time`), 'EMSC region', true) },
   { code: 'USGS', cadence: 'fast', fetcher: async () => fromGeoJson('USGS', await fetchJson('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_week.geojson'), 'USGS region') },
-  { code: 'INGV', cadence: 'regional', fetcher: async () => fromGeoJson('INGV', await fetchJson(`https://webservices.ingv.it/fdsnws/event/1/query?format=geojson&starttime=${fdsnStartDate()}&limit=100&orderby=time`), '이탈리아 인근') },
+  { code: 'INGV', cadence: 'regional', fetcher: async () => fromGeoJson('INGV', await fetchJson(`https://webservices.ingv.it/fdsnws/event/1/query?format=geojson&starttime=${fdsnStartDate(historyDaysFor('INGV'))}&limit=300&orderby=time`), '이탈리아 인근') },
   { code: 'IPGP', cadence: 'regional', fetcher: fdsn('IPGP', 'https://ws.ipgp.fr/fdsnws/event/1/query', '프랑스 및 인도양 인근', true, true) },
   { code: 'USP', cadence: 'regional', fetcher: fdsn('USP', 'https://moho.iag.usp.br/fdsnws/event/1/query', '브라질 인근', false, true) },
   { code: 'GEONET', cadence: 'regional', fetcher: fetchGeoNet },

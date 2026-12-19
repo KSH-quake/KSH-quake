@@ -110,6 +110,18 @@ test('Peru IGP: UTC date and time fields; Worker and browser agree', () => {
   assert.deepEqual(normalize(browser), reports.map(item => [item.id, item.time, item.mag, item.depth, item.place]));
 });
 
+test('Peru IGP: timestamp-style date and time fields (1970 epoch-day clock)', () => {
+  const data = [
+    { codigo: 'x1', idlistasismos: 1, fecha_local: '2026-12-17T00:00:00.000000Z', hora_local: '1970-01-01T22:04:05.000000Z',
+      fecha_utc: '2026-12-18T00:00:00.000000Z', hora_utc: '1970-01-01T03:04:05.000000Z', latitud: -15.2, longitud: -72.1, magnitud: 4.1, profundidad: 45, referencia: 'Chala' }
+  ];
+  const reports = parseIgpReports(data);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].time, '2026-12-18T03:04:05.000Z');
+  const browser = browserParse('function requireParsed', 'async function fetchIGP', 'parseIGP')(data);
+  assert.equal(browser[0].time.toISOString(), reports[0].time);
+});
+
 test('Chile CSN: events list with nested magnitude; Worker and browser agree', () => {
   const data = { events: [
     { id: 'a1', utc_date: '2026-12-17 01:02:03', latitude: -33.1, longitude: -71.6, depth: 30, magnitude: { value: 3.4, measure_unit: 'Ml' }, geo_reference: '12 km al NO de Valparaíso' },

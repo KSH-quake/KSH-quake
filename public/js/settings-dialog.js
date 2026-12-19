@@ -9,6 +9,8 @@
         if (!modal || !openButton || !closeButton) return;
         const display = window.KSH_INTENSITY_DISPLAY;
         let opener = null;
+        const versionLabel = document.getElementById('app-version');
+        if (versionLabel && window.KSH_VERSION) versionLabel.textContent = `v${window.KSH_VERSION}`;
 
         const radios = [...modal.querySelectorAll('input[name="intensity-display"]')];
         const syncRadios = () => radios.forEach(radio => { radio.checked = display ? radio.value === display.get() : radio.value === 'points'; });

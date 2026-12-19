@@ -119,7 +119,7 @@
         // 한국·대만·일본은 규모 옆에 최대진도(발표값 또는 추정)를 함께 붙인다.
         const headline = window.KSH_INTENSITY_ESTIMATE ? window.KSH_INTENSITY_ESTIMATE.getHeadlineIntensity(eq) : null;
         const headlineHtml = headline
-            ? `<span class="badge-intensity" style="background:${headline.color};color:${headline.textColor}">${headline.estimated ? '추정 ' : ''}진도 ${escapeHtml(headline.text)}</span>`
+            ? `<span class="badge-intensity" style="background:${headline.color};color:${headline.textColor}">${headline.estimated ? '추정 ' : ''}진도 ${escapeHtml(window.KSH_signedIntensity ? window.KSH_signedIntensity(headline.text) : headline.text)}</span>`
             : '';
         const badgeIcon = L.divIcon({ className: 'badge', html: `<div class="intensity-badge" style="background:${eq.scaleInfo.color}; margin:35px auto 0; width:max-content;">M ${magnitude}${headlineHtml}</div>`, iconSize: [180, 30], iconAnchor: [90, 15] });
 

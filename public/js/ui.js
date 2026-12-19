@@ -63,6 +63,10 @@
             : unknownLabel;
     }
 
+    // 일본 진도 표기: 5강/5약 → 5+/5-
+    const signedIntensity = text => String(text ?? '').replace(/약/g, '-').replace(/강/g, '+');
+    window.KSH_signedIntensity = signedIntensity;
+
     function showToast(rawEq) {
         const eq = presentEvent(rawEq, getSelectedFilterSources());
         const container = document.getElementById('toast-container');
@@ -191,7 +195,7 @@
         const depth = Number.isFinite(Number(eq.depth)) && eq.depth !== '-' ? `${eq.depth}km` : '-';
         const box = headline
             ? `<div class="int-box${headline.estimated ? ' estimated' : ''}" style="--int-bg:${headline.color};--int-fg:${headline.textColor}">
-                    <span>${headline.estimated ? '추정진도' : '최대진도'}</span><strong>${escapeHtml(headline.text)}</strong>
+                    <span>${headline.estimated ? '추정진도' : '최대진도'}</span><strong>${escapeHtml(signedIntensity(headline.text))}</strong>
                </div>`
             : `<div class="int-box none"><span>최대진도</span><strong>진도정보<br>없음</strong></div>`;
         const caption = headline
@@ -267,8 +271,8 @@
             return `
             <div class="regional-group">
                 <div class="regional-group-head">
-                    <i class="regional-swatch" style="background:${escapeHtml(group.color)};color:${escapeHtml(group.textColor)}">${escapeHtml(group.text)}</i>
-                    <span>진도 ${escapeHtml(group.text)} 지역</span><small>${group.areas.length}곳</small>
+                    <i class="regional-swatch" style="background:${escapeHtml(group.color)};color:${escapeHtml(group.textColor)}">${escapeHtml(signedIntensity(group.text))}</i>
+                    <span>진도 ${escapeHtml(signedIntensity(group.text))} 지역</span><small>${group.areas.length}곳</small>
                 </div>
                 ${list}
             </div>`;
@@ -572,8 +576,8 @@
             // 한국·대만·일본은 규모 옆에 최대진도를 크게 보여준다(한국·대만은 발표값이 없으면 추정).
             const headline = getHeadlineIntensityFor(eq);
             const intensityBoxHtml = headline
-                ? `<div class="record-intensity-box${headline.estimated ? ' estimated' : ''}" style="--int-bg:${headline.color};--int-fg:${headline.textColor}" aria-label="${headline.estimated ? '추정 ' : ''}${headline.agency} 최대진도 ${escapeHtml(headline.text)}" title="${headline.estimated ? '규모·깊이로 계산한 추정 진도입니다' : headline.agency + ' 발표 최대진도'}">
-                    <span>${headline.country} ${headline.estimated ? '추정' : '진도'}</span><strong>${escapeHtml(headline.text)}</strong>
+                ? `<div class="record-intensity-box${headline.estimated ? ' estimated' : ''}" style="--int-bg:${headline.color};--int-fg:${headline.textColor}" aria-label="${headline.estimated ? '추정 ' : ''}${headline.agency} 최대진도 ${escapeHtml(signedIntensity(headline.text))}" title="${headline.estimated ? '규모·깊이로 계산한 추정 진도입니다' : headline.agency + ' 발표 최대진도'}">
+                    <span>${headline.country} ${headline.estimated ? '추정' : '진도'}</span><strong>${escapeHtml(signedIntensity(headline.text))}</strong>
                 </div>`
                 : '';
 

@@ -19,6 +19,8 @@ export type LongPeriodInfo = {
   originTime: string | null;
   hypocenter: string | null;
   magnitude: number | null;
+  lat: number | null;
+  lng: number | null;
   maxLgInt: number;
   areas: Array<{ name: string; lgInt: number }>;
 };
@@ -75,15 +77,50 @@ const tag = (xml: string, name: string): string | null => {
   return match ? match[1].trim() : null;
 };
 
-// Atom feed: newest-first entries titled 長周期地震動に関する観測情報 → their XML urls.
-export const parseLongPeriodFeed = (xml: string): Array<{ url: string; updated: string | null }> =>
+// Atom feed: newest-first entries whose title starts with the given text → their XML urls.
+export const parseFeedEntries = (xml: string, titlePrefix: string): Array<{ url: string; updated: string | null }> =>
   [...String(xml).matchAll(/<entry>([\s\S]*?)<\/entry>/g)]
-    .filter(entry => /<title>\s*長周期地震動に関する観測情報/.test(entry[1]))
+    .filter(entry => (tag(entry[1], 'title') || '').startsWith(titlePrefix))
     .map(entry => ({
       url: /<link[^>]*href="([^"]+)"/.exec(entry[1])?.[1] || tag(entry[1], 'id') || '',
       updated: tag(entry[1], 'updated')
     }))
     .filter(entry => /^https?:\/\//.test(entry.url));
+
+export const parseLongPeriodFeed = (xml: string) => parseFeedEntries(xml, '長周期地震動に関する観測情報');
+export const parseTsunamiFeed = (xml: string) => parseFeedEntries(xml, '津波警報・注意報・予報');
+
+// 津波警報・注意報・予報 (VTSE41). Kind names decide the grade; "津波なし" and cancellations are not active.
+export const parseTsunamiXml = (xml: string, now = Date.now()): TsunamiInfo | null => {
+  const head = /<Head>([\s\S]*?)<\/Head>/.exec(xml)?.[1] || '';
+  const title = tag(head, 'Title') || '';
+  const reportedAt = tag(head, 'ReportDateTime');
+  if (/解除|取消/.test(title) || tag(head, 'InfoType') === '取消') return null;
+  const time = Date.parse(reportedAt || '');
+  if (!Number.isFinite(time) || now - time > TSUNAMI_MAX_AGE_MS) return null;
+  const areas: TsunamiArea[] = [...xml.matchAll(/<Item>([\s\S]*?)<\/Item>/g)].flatMap(item => {
+    const body = item[1];
+    const name = tag(/<Area>([\s\S]*?)<\/Area>/.exec(body)?.[1] || '', 'Name');
+    const kind = /<Kind>\s*<Name>([^<]*)<\/Name>/.exec(body)?.[1] || '';
+    const grade: TsunamiGrade | null = kind.includes('大津波警報') ? 'MajorWarning'
+      : kind.includes('津波警報') ? 'Warning' : kind.includes('津波注意報') ? 'Watch' : kind.includes('津波予報') ? 'Unknown' : null;
+    if (!name || !grade) return [];
+    const condition = tag(body, 'Condition');
+    return [{
+      name, grade,
+      immediate: Boolean(condition && condition.includes('ただちに')),
+      arrival: tag(body, 'ArrivalTime'),
+      condition,
+      maxHeight: /<(?:[\w-]+:)?TsunamiHeight[^>]*description="([^"]*)"/.exec(body)?.[1] || null
+    }];
+  }).sort((left, right) => GRADE_RANK[right.grade] - GRADE_RANK[left.grade]);
+  if (!areas.length) return null;
+  return {
+    issuedAt: reportedAt || '',
+    areas,
+    maxGrade: areas.reduce((top: TsunamiGrade, area: TsunamiArea) => (GRADE_RANK[area.grade] > GRADE_RANK[top] ? area.grade : top), 'Unknown' as TsunamiGrade)
+  };
+};
 
 export const parseLongPeriodXml = (xml: string, id: string): LongPeriodInfo | null => {
   const intensity = /<Intensity>([\s\S]*?)<\/Intensity>/.exec(xml)?.[1];
@@ -97,8 +134,11 @@ export const parseLongPeriodXml = (xml: string, id: string): LongPeriodInfo | nu
   if (!Number.isFinite(top) || top < 1) return null;
   const earthquake = /<Earthquake>([\s\S]*?)<\/Earthquake>/.exec(xml)?.[1] || '';
   const magnitude = Number.parseFloat(tag(earthquake, 'Magnitude') || '');
+  const coordinate = /^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)/.exec(tag(earthquake, 'Coordinate') || '');
   return {
     id,
+    lat: coordinate ? Number.parseFloat(coordinate[1]) : null,
+    lng: coordinate ? Number.parseFloat(coordinate[2]) : null,
     reportedAt: tag(xml, 'ReportDateTime'),
     originTime: tag(earthquake, 'OriginTime'),
     hypocenter: tag(/<Hypocenter>([\s\S]*?)<\/Hypocenter>/.exec(earthquake)?.[1] || '', 'Name'),
@@ -108,24 +148,36 @@ export const parseLongPeriodXml = (xml: string, id: string): LongPeriodInfo | nu
   };
 };
 
-const fetchLongPeriod = async (now: number): Promise<LongPeriodInfo[]> => {
-  const feed = parseLongPeriodFeed(await fetchText(JMA_LONG_FEED_URL, { accept: 'application/xml,text/xml,*/*', timeoutMs: 10_000, deadlineMs: 12_000 }));
-  const recent = feed
+const FEED_OPTIONS = { accept: 'application/xml,text/xml,*/*', timeoutMs: 10_000, deadlineMs: 12_000 };
+
+const fetchFromFeed = async (now: number): Promise<{ tsunami: TsunamiInfo | null; longPeriod: LongPeriodInfo[] }> => {
+  const feed = await fetchText(JMA_LONG_FEED_URL, FEED_OPTIONS);
+  const tsunamiEntry = parseTsunamiFeed(feed)[0];
+  const longEntries = parseLongPeriodFeed(feed)
     .filter(entry => !entry.updated || now - Date.parse(entry.updated) <= LONG_PERIOD_MAX_AGE_MS)
     .slice(0, 3);
-  const settled = await Promise.allSettled(recent.map(async entry =>
-    parseLongPeriodXml(await fetchText(entry.url, { accept: 'application/xml,text/xml,*/*', timeoutMs: 10_000, deadlineMs: 12_000 }), entry.url)));
-  return settled.flatMap(result => (result.status === 'fulfilled' && result.value ? [result.value] : []));
+  const [tsunami, longPeriod] = await Promise.all([
+    tsunamiEntry ? fetchText(tsunamiEntry.url, FEED_OPTIONS).then(xml => parseTsunamiXml(xml, now)) : Promise.resolve(null),
+    Promise.allSettled(longEntries.map(async entry => parseLongPeriodXml(await fetchText(entry.url, FEED_OPTIONS), entry.url)))
+      .then(results => results.flatMap(result => (result.status === 'fulfilled' && result.value ? [result.value] : [])))
+  ]);
+  return { tsunami, longPeriod };
 };
 
+// The JMA feed is the source of truth (it also carries 津波予報). P2P is only a fallback when the feed cannot be read.
 export const fetchJmaAlerts = async (now = Date.now()): Promise<JmaAlerts> => {
   const errors: JmaAlerts['errors'] = {};
-  const [tsunami, longPeriod] = await Promise.all([
-    fetchJson(P2P_TSUNAMI_URL, { timeoutMs: 9_000, deadlineMs: 11_000 })
-      .then(history => parseTsunamiHistory(history, now))
-      .catch(error => { errors.tsunami = error instanceof Error ? error.message : String(error); return null; }),
-    fetchLongPeriod(now)
-      .catch(error => { errors.longPeriod = error instanceof Error ? error.message : String(error); return [] as LongPeriodInfo[]; })
-  ]);
+  let tsunami: TsunamiInfo | null = null;
+  let longPeriod: LongPeriodInfo[] = [];
+  try {
+    ({ tsunami, longPeriod } = await fetchFromFeed(now));
+  } catch (error) {
+    errors.longPeriod = error instanceof Error ? error.message : String(error);
+    try {
+      tsunami = parseTsunamiHistory(await fetchJson(P2P_TSUNAMI_URL, { timeoutMs: 9_000, deadlineMs: 11_000 }), now);
+    } catch (fallbackError) {
+      errors.tsunami = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
+    }
+  }
   return { tsunami, longPeriod, errors, fetchedAt: new Date(now).toISOString() };
 };

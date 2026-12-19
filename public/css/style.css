@@ -516,6 +516,9 @@
         .int-sub { font-size: 0.72rem; color: #c4c4c4; font-variant-numeric: tabular-nums; }
         .int-caption { font-size: 0.62rem; color: #8e8e8e; }
 
+        .lg-chip { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; padding: 2px 8px 2px 2px; border-radius: 999px; background: #262626; font-size: 0.64rem; color: #d6d6d6; }
+        .lg-chip b { padding: 2px 7px; border-radius: 999px; background: var(--lg-bg); color: var(--lg-fg); font-weight: 800; }
+        .lg-title { margin-top: 10px; }
         .regional { margin: 0 0 10px; }
         .regional-title { margin: 0 0 6px; padding-bottom: 5px; border-bottom: 1px solid #3a3a3a; font-size: 0.72rem; font-weight: 800; color: #d6d6d6; }
         .regional-note { margin: 0; padding: 7px 2px; font-size: 0.68rem; line-height: 1.5; color: #9a9a9a; }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { parseTsunamiHistory, parseLongPeriodFeed, parseLongPeriodXml } from '../src/jma-alerts.ts';
+import { parseTsunamiHistory, parseLongPeriodFeed, parseLongPeriodXml, parseTsunamiFeed, parseTsunamiXml } from '../src/jma-alerts.ts';
 
 const NOW = Date.parse('2026-12-18T14:00:00Z'); // 23:00 JST
 
@@ -44,7 +44,7 @@ test('장주기지진동: 피드에서 해당 제목만 골라낸다', () => {
 });
 
 const XML = `<Report><Head><ReportDateTime>2026-12-18T22:50:00+09:00</ReportDateTime></Head><Body>
-<Earthquake><OriginTime>2026-12-18T22:38:00+09:00</OriginTime><Hypocenter><Area><Name>三陸沖</Name></Area></Hypocenter><jmx_eb:Magnitude type="Mj" description="M7.0">7.0</jmx_eb:Magnitude></Earthquake>
+<Earthquake><OriginTime>2026-12-18T22:38:00+09:00</OriginTime><Hypocenter><Area><Name>三陸沖</Name></Area></Hypocenter><jmx_eb:Coordinate description="北緯４３．７度　東経１４７．０度　深さ　４０ｋｍ" datum="日本測地系">+43.7+147.0-40000/</jmx_eb:Coordinate><jmx_eb:Magnitude type="Mj" description="M7.0">7.0</jmx_eb:Magnitude></Earthquake>
 <Intensity><Observation><MaxInt>5-</MaxInt><MaxLgInt>3</MaxLgInt>
 <Pref><Name>岩手県</Name><MaxLgInt>3</MaxLgInt><Area><Name>岩手県沿岸北部</Name><MaxLgInt>3</MaxLgInt></Area><Area><Name>岩手県内陸</Name><MaxLgInt>2</MaxLgInt></Area></Pref>
 <Pref><Name>東京都</Name><MaxLgInt>1</MaxLgInt><Area><Name>東京都２３区</Name><MaxLgInt>1</MaxLgInt></Area></Pref>
@@ -55,6 +55,8 @@ test('장주기지진동: 최대 계급·진앙·세분구역별 계급을 읽�
   assert.equal(info.maxLgInt, 3);
   assert.equal(info.hypocenter, '三陸沖');
   assert.equal(info.magnitude, 7);
+  assert.equal(info.lat, 43.7);
+  assert.equal(info.lng, 147);
   assert.deepEqual(info.areas.map(area => [area.name, area.lgInt]), [['岩手県沿岸北部', 3], ['岩手県内陸', 2], ['東京都２３区', 1]]);
   assert.equal(parseLongPeriodXml('<Report></Report>', 'b'), null);
 });
@@ -92,4 +94,24 @@ test('표시용 한국어: 높이, 도달 상태, 도도부현 이름', () => {
   context.window.KSH_JMA_INTENSITY = { prefectureKorean: (name: string) => (name.startsWith('青森県') ? { korean: '아오모리현', consumed: 3 } : null) };
   vm.runInContext(readFileSync(new URL('../../public/js/jma-alerts.js', import.meta.url), 'utf8'), context);
   assert.equal(context.window.KSH_JMA_ALERTS.koreanArea('青森県太平洋沿岸'), '아오모리현 태평양 연안');
+});
+
+const TSUNAMI_XML = `<Report><Control><Title>津波警報・注意報・予報a</Title></Control><Head><Title>津波予報</Title><ReportDateTime>2026-12-18T22:00:00+09:00</ReportDateTime><InfoType>発表</InfoType><InfoKind>津波警報・注意報・予報</InfoKind></Head>
+<Body><Tsunami><Forecast>
+<Item><Area><Name>北海道太平洋沿岸東部</Name><Code>100</Code></Area><Category><Kind><Name>津波予報（若干の海面変動）</Name><Code>71</Code></Kind><LastKind><Name>津波なし</Name><Code>00</Code></LastKind></Category><MaxHeight><jmx_eb:TsunamiHeight unit="m" description="０．２ｍ未満">0.2</jmx_eb:TsunamiHeight></MaxHeight></Item>
+<Item><Area><Name>青森県太平洋沿岸</Name><Code>201</Code></Area><Category><Kind><Name>津波注意報</Name><Code>62</Code></Kind><LastKind><Name>津波なし</Name><Code>00</Code></LastKind></Category><FirstHeight><ArrivalTime>2026-12-18T22:30:00+09:00</ArrivalTime><Condition>ただちに津波来襲と予測</Condition></FirstHeight><MaxHeight><jmx_eb:TsunamiHeight unit="m" description="１ｍ">1</jmx_eb:TsunamiHeight></MaxHeight></Item>
+<Item><Area><Name>宮城県</Name><Code>210</Code></Area><Category><Kind><Name>津波なし</Name><Code>00</Code></Kind></Category></Item>
+</Forecast></Tsunami></Body></Report>`;
+
+test('쓰나미 XML: 예보·주의보를 등급순으로, 津波なし은 제외', () => {
+  const info = parseTsunamiXml(TSUNAMI_XML, Date.parse('2026-12-18T14:00:00Z'))!;
+  assert.deepEqual(info.areas.map(area => [area.name, area.grade]), [['青森県太平洋沿岸', 'Watch'], ['北海道太平洋沿岸東部', 'Unknown']]);
+  assert.equal(info.maxGrade, 'Watch');
+  assert.equal(info.areas[0].immediate, true);
+  assert.equal(info.areas[0].maxHeight, '１ｍ');
+  assert.equal(info.areas[0].arrival, '2026-12-18T22:30:00+09:00');
+  assert.equal(parseTsunamiXml(TSUNAMI_XML.replace('<Title>津波予報</Title>', '<Title>津波警報・注意報・予報解除</Title>'), Date.parse('2026-12-18T14:00:00Z')), null);
+  assert.equal(parseTsunamiXml(TSUNAMI_XML, Date.parse('2026-12-20T14:00:00Z')), null);
+  const feed = `<feed><entry><title>津波警報・注意報・予報a</title><id>https://x/t.xml</id><updated>2026-12-18T13:00:55Z</updated><link href="https://x/t.xml"/></entry></feed>`;
+  assert.equal(parseTsunamiFeed(feed)[0].url, 'https://x/t.xml');
 });

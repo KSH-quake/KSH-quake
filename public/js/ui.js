@@ -202,6 +202,7 @@
                     <div class="int-place">${escapeHtml(eq.place)}</div>
                     <div class="int-sub">규모 M${escapeHtml(magnitude)} · 깊이 ${escapeHtml(depth)}</div>
                     <div class="int-caption">${caption}</div>
+                    ${longPeriodChipHtml(eq)}
                 </div>
             </div>
         `;
@@ -217,14 +218,42 @@
             </section>`;
     }
 
-    function renderRegionalResult(section, result) {
+    // 이 지진에 맞는 장주기지진동 관측 정보(계급)가 있으면 칩으로 보여 준다.
+    function longPeriodChipHtml(eq) {
+        const alerts = window.KSH_JMA_ALERTS;
+        const info = alerts && alerts.longPeriodFor ? alerts.longPeriodFor(eq) : null;
+        if (!info) return '';
+        const level = alerts.longPeriodLevel(info.maxLgInt);
+        return `<div class="lg-chip" style="--lg-bg:${level.color};--lg-fg:${level.text}"><b>장주기 ${escapeHtml(level.label)}</b><span>${escapeHtml(level.note)}</span></div>`;
+    }
+
+    function longPeriodRegionalHtml(eq) {
+        const alerts = window.KSH_JMA_ALERTS;
+        const info = alerts && alerts.longPeriodFor ? alerts.longPeriodFor(eq) : null;
+        if (!info || !info.areas.length) return '';
+        const groups = new Map();
+        info.areas.forEach(area => {
+            if (!groups.has(area.lgInt)) groups.set(area.lgInt, []);
+            groups.get(area.lgInt).push(alerts.koreanArea(area.name));
+        });
+        const rows = [...groups].sort((a, b) => b[0] - a[0]).map(([value, names]) => {
+            const level = alerts.longPeriodLevel(value);
+            return `<div class="regional-group">
+                <div class="regional-group-head"><i class="regional-swatch lg" style="background:${level.color};color:${level.text}">${value}</i>
+                <span>장주기 ${escapeHtml(level.label)} · ${escapeHtml(level.note)}</span><small>${names.length}곳</small></div>
+                <p class="regional-areas">${names.map(escapeHtml).join(', ')}</p></div>`;
+        }).join('');
+        return `<div class="regional-title lg-title">장주기지진동 계급 (JMA)</div>${rows}`;
+    }
+
+    function renderRegionalResult(section, result, eq) {
         const title = section.querySelector('.regional-title');
         const body = section.querySelector('.regional-body');
         if (!result) { section.remove(); return; }
         if (title) title.textContent = result.title;
         if (result.empty) {
             section.dataset.state = 'empty';
-            body.innerHTML = `<p class="regional-note">${escapeHtml(result.empty)}</p>`;
+            body.innerHTML = `<p class="regional-note">${escapeHtml(result.empty)}</p>${eq ? longPeriodRegionalHtml(eq) : ''}`;
             return;
         }
         section.dataset.state = 'ready';
@@ -241,7 +270,7 @@
                 </div>
                 ${list}
             </div>`;
-        }).join('');
+        }).join('') + (eq ? longPeriodRegionalHtml(eq) : '');
     }
 
     function fillRegionalIntensity(eq, itemElement) {
@@ -250,7 +279,7 @@
         if (!section || !loader || section.dataset.state === 'ready') return;
         section.dataset.state = 'loading';
         loader(eq).then(result => {
-            if (section.isConnected) renderRegionalResult(section, result);
+            if (section.isConnected) renderRegionalResult(section, result, eq);
         }).catch(error => {
             console.warn('지역별 진도 표시 실패:', error);
             if (section.isConnected) renderRegionalResult(section, { title: '지역별 최대진도', empty: '지역별 진도를 불러오지 못했습니다.' });

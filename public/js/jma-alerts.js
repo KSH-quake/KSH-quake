@@ -1,13 +1,15 @@
-// 일본 쓰나미 정보(대쓰나미경보·쓰나미경보·주의보·예보)와 장주기지진동 관측 정보를 목록 위 패널에 보여 준다.
-//  - Cloudflare 모드: Worker의 /api/jma-alerts (쓰나미는 P2P지진정보, 장주기지진동은 기상청 XML)
-//  - 직접 수신 모드: 쓰나미는 P2P지진정보를 브라우저에서 바로 받는다. 장주기지진동은 기상청 XML을 읽을 수 있는
-//    곳이 Worker뿐이라 직접 수신에서는 받지 못한다(패널에 그렇게 알린다).
+// 일본 쓰나미 정보(대쓰나미경보·쓰나미경보·주의보·예보)는 목록 위 패널에, 장주기지진동 계급은 해당 지진 카드에 보여 준다.
+// 둘 다 기상청 XML 피드(eqvol_l.xml)가 원본이다.
+//  - 직접 수신(기본): 브라우저가 공개 프록시를 거쳐 기상청 XML을 읽는다. 쓰나미는 실패하면 P2P지진정보로 대체한다.
+//  - Cloudflare 모드: Worker의 /api/jma-alerts가 같은 일을 하고 30초 동안 캐시한다.
 (() => {
     'use strict';
 
+    const JMA_FEED_URL = 'https://www.data.jma.go.jp/developer/xml/feed/eqvol_l.xml';
+    const LONG_PERIOD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
     const P2P_TSUNAMI_URL = 'https://api.p2pquake.net/v2/history?codes=552&limit=10';
-    const POLL_MS = 60 * 1000;
-    const POLL_ACTIVE_MS = 30 * 1000;
+    const POLL_MS = 90 * 1000;
+    const POLL_ACTIVE_MS = 45 * 1000;
     const TSUNAMI_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
     const GRADES = {
@@ -56,6 +58,112 @@
         const maxGrade = areas.reduce((top, area) => (GRADES[area.grade].rank > GRADES[top].rank ? area.grade : top), 'Unknown');
         return { issuedAt, areas, maxGrade };
     }
+
+    // ---------------------------------------------------------------- 기상청 XML 해석 (Worker의 jma-alerts.ts와 같은 규칙)
+    const tag = (xml, name) => {
+        const match = new RegExp(`<(?:[\\w-]+:)?${name}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w-]+:)?${name}>`).exec(xml);
+        return match ? match[1].trim() : null;
+    };
+
+    function parseFeedEntries(xml, titlePrefix) {
+        return [...String(xml).matchAll(/<entry>([\s\S]*?)<\/entry>/g)]
+            .filter(entry => (tag(entry[1], 'title') || '').startsWith(titlePrefix))
+            .map(entry => {
+                const link = /<link[^>]*href="([^"]+)"/.exec(entry[1]);
+                return { url: (link && link[1]) || tag(entry[1], 'id') || '', updated: tag(entry[1], 'updated') };
+            })
+            .filter(entry => /^https?:\/\//.test(entry.url));
+    }
+
+    function parseTsunamiXml(xml, now = Date.now()) {
+        const headMatch = /<Head>([\s\S]*?)<\/Head>/.exec(xml);
+        const head = headMatch ? headMatch[1] : '';
+        const title = tag(head, 'Title') || '';
+        const reportedAt = tag(head, 'ReportDateTime');
+        if (/解除|取消/.test(title) || tag(head, 'InfoType') === '取消') return null;
+        const time = Date.parse(reportedAt || '');
+        if (!Number.isFinite(time) || now - time > TSUNAMI_MAX_AGE_MS) return null;
+        const areas = [...String(xml).matchAll(/<Item>([\s\S]*?)<\/Item>/g)].flatMap(item => {
+            const body = item[1];
+            const areaMatch = /<Area>([\s\S]*?)<\/Area>/.exec(body);
+            const name = tag(areaMatch ? areaMatch[1] : '', 'Name');
+            const kindMatch = /<Kind>\s*<Name>([^<]*)<\/Name>/.exec(body);
+            const kind = kindMatch ? kindMatch[1] : '';
+            const grade = kind.includes('大津波警報') ? 'MajorWarning' : kind.includes('津波警報') ? 'Warning'
+                : kind.includes('津波注意報') ? 'Watch' : kind.includes('津波予報') ? 'Unknown' : null;
+            if (!name || !grade) return [];
+            const condition = tag(body, 'Condition');
+            const height = /<(?:[\w-]+:)?TsunamiHeight[^>]*description="([^"]*)"/.exec(body);
+            return [{
+                name, grade,
+                immediate: Boolean(condition && condition.includes('ただちに')),
+                arrival: tag(body, 'ArrivalTime'),
+                condition,
+                maxHeight: height ? height[1] : null
+            }];
+        }).sort((left, right) => GRADES[right.grade].rank - GRADES[left.grade].rank);
+        if (!areas.length) return null;
+        const maxGrade = areas.reduce((top, area) => (GRADES[area.grade].rank > GRADES[top].rank ? area.grade : top), 'Unknown');
+        return { issuedAt: reportedAt || '', areas, maxGrade };
+    }
+
+    function parseLongPeriodXml(xml, id) {
+        const intensityMatch = /<Intensity>([\s\S]*?)<\/Intensity>/.exec(xml);
+        if (!intensityMatch) return null;
+        const intensity = intensityMatch[1];
+        const maxLgInt = Number.parseInt(tag(intensity, 'MaxLgInt') || '', 10);
+        const areas = [...intensity.matchAll(/<Area>([\s\S]*?)<\/Area>/g)]
+            .map(area => ({ name: tag(area[1], 'Name') || '', lgInt: Number.parseInt(tag(area[1], 'MaxLgInt') || '', 10) }))
+            .filter(area => area.name && Number.isFinite(area.lgInt) && area.lgInt >= 1)
+            .sort((left, right) => right.lgInt - left.lgInt);
+        const top = Number.isFinite(maxLgInt) ? maxLgInt : (areas.length ? areas[0].lgInt : NaN);
+        if (!Number.isFinite(top) || top < 1) return null;
+        const earthquakeMatch = /<Earthquake>([\s\S]*?)<\/Earthquake>/.exec(xml);
+        const earthquake = earthquakeMatch ? earthquakeMatch[1] : '';
+        const magnitude = Number.parseFloat(tag(earthquake, 'Magnitude') || '');
+        const coordinate = /^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)/.exec(tag(earthquake, 'Coordinate') || '');
+        const hypocenterMatch = /<Hypocenter>([\s\S]*?)<\/Hypocenter>/.exec(earthquake);
+        return {
+            id,
+            lat: coordinate ? Number.parseFloat(coordinate[1]) : null,
+            lng: coordinate ? Number.parseFloat(coordinate[2]) : null,
+            reportedAt: tag(xml, 'ReportDateTime'),
+            originTime: tag(earthquake, 'OriginTime'),
+            hypocenter: tag(hypocenterMatch ? hypocenterMatch[1] : '', 'Name'),
+            magnitude: Number.isFinite(magnitude) ? magnitude : null,
+            maxLgInt: top,
+            areas
+        };
+    }
+
+    // ---------------------------------------------------------------- 지진 카드에 붙이기
+    let latestLongPeriod = [];
+    const MATCH_WINDOW_MS = 3 * 60 * 1000;
+    const MATCH_DISTANCE_DEGREES = 1.5;
+
+    // JMA 지진(원 보고) 하나에 맞는 장주기지진동 관측 정보를 찾는다. 발생 시각 ±3분, 좌표가 있으면 1.5° 이내.
+    function longPeriodFor(eq) {
+        if (!eq || !latestLongPeriod.length) return null;
+        const sources = Array.isArray(eq.sources) ? eq.sources : [eq.source];
+        if (!sources.includes('JMA')) return null;
+        const report = (Array.isArray(eq.reports) ? eq.reports : []).find(item => item.source === 'JMA') || eq;
+        const time = new Date(report.time).getTime();
+        if (!Number.isFinite(time)) return null;
+        const lat = Number(report.lat);
+        const lng = Number(report.lng);
+        let best = null;
+        let bestDiff = Infinity;
+        latestLongPeriod.forEach(info => {
+            const diff = Math.abs(Date.parse(info.originTime || '') - time);
+            if (!Number.isFinite(diff) || diff > MATCH_WINDOW_MS) return;
+            if (info.lat !== null && info.lng !== null && Number.isFinite(lat) && Number.isFinite(lng)
+                && Math.hypot(info.lat - lat, info.lng - lng) > MATCH_DISTANCE_DEGREES) return;
+            if (diff < bestDiff) { best = info; bestDiff = diff; }
+        });
+        return best;
+    }
+
+    const longPeriodLevel = value => LG_LEVELS[Math.min(4, Math.max(1, value))];
 
     // ---------------------------------------------------------------- 표시용 한국어
     const AREA_TOKENS = [
@@ -118,31 +226,9 @@
         </div>`;
     }
 
-    function longPeriodHtml(items) {
-        const info = items[0];
-        const level = LG_LEVELS[Math.min(4, Math.max(1, info.maxLgInt))];
-        const areaRows = info.areas.map(area => {
-            const item = LG_LEVELS[Math.min(4, Math.max(1, area.lgInt))];
-            return `<li class="alert-row"><span class="alert-chip" style="background:${item.color};color:${item.text}">${area.lgInt}</span>
-                <span class="alert-area">${escapeText(koreanArea(area.name))}</span><small class="alert-detail">${escapeText(item.note)}</small></li>`;
-        });
-        const meta = [clock(info.originTime) && `${clock(info.originTime)} 발생`, info.hypocenter && koreanArea(info.hypocenter), info.magnitude !== null && `M${info.magnitude.toFixed(1)}`]
-            .filter(Boolean).join(' · ');
-        return `<div class="alert-block alert-longperiod" style="--alert-color:${level.color}">
-            <div class="alert-head" style="background:${level.color};color:${level.text}">
-                <strong>〰 장주기지진동 ${escapeText(level.label)}</strong>
-                <span>${escapeText(level.note)}</span>
-            </div>
-            <p class="alert-meta">${escapeText(meta)}</p>
-            <ul class="alert-list">${areaRows.slice(0, 6).join('')}</ul>
-            ${areaRows.length > 6 ? `<details class="alert-more"><summary>나머지 ${areaRows.length - 6}곳 보기</summary><ul class="alert-list">${areaRows.slice(6).join('')}</ul></details>` : ''}
-        </div>`;
-    }
-
     function render(panel, data) {
         const parts = [];
         if (data.tsunami) parts.push(tsunamiHtml(data.tsunami));
-        if (Array.isArray(data.longPeriod) && data.longPeriod.length) parts.push(longPeriodHtml(data.longPeriod));
         panel.innerHTML = parts.join('');
         panel.hidden = parts.length === 0;
         panel.classList.toggle('has-tsunami', Boolean(data.tsunami));
@@ -171,14 +257,38 @@
                 console.warn('일본 특보 중계 수신 실패, 직접 수신으로 전환:', error);
             }
         }
-        const errors = { longPeriod: '직접 수신에서는 장주기지진동을 받을 수 없습니다.' };
+        return loadDirect();
+    }
+
+    // 기상청 피드 한 번으로 쓰나미와 장주기지진동을 함께 읽는다. 프록시가 막히면 쓰나미는 P2P지진정보로 대체한다.
+    async function loadDirect() {
+        const errors = {};
+        const fetchText = window.KSH_fetchTextAny;
+        const now = Date.now();
         let tsunami = null;
+        let longPeriod = [];
         try {
-            tsunami = parseTsunamiHistory(await fetchJsonWithTimeout(P2P_TSUNAMI_URL, 12000));
+            if (typeof fetchText !== 'function') throw new Error('수신 함수를 찾지 못했습니다.');
+            const options = { accept: 'application/xml,text/xml,*/*', timeoutMs: 12000, deadlineMs: 14000 };
+            const feed = await fetchText(JMA_FEED_URL, options);
+            const tsunamiEntry = parseFeedEntries(feed, '津波警報・注意報・予報')[0];
+            const longEntries = parseFeedEntries(feed, '長周期地震動に関する観測情報')
+                .filter(entry => !entry.updated || now - Date.parse(entry.updated) <= LONG_PERIOD_MAX_AGE_MS).slice(0, 3);
+            const [tsunamiResult, longResults] = await Promise.all([
+                tsunamiEntry ? fetchText(tsunamiEntry.url, options).then(xml => parseTsunamiXml(xml, now)) : Promise.resolve(null),
+                Promise.allSettled(longEntries.map(async entry => parseLongPeriodXml(await fetchText(entry.url, options), entry.url)))
+            ]);
+            tsunami = tsunamiResult;
+            longPeriod = longResults.flatMap(result => (result.status === 'fulfilled' && result.value ? [result.value] : []));
         } catch (error) {
-            errors.tsunami = error.message || String(error);
+            errors.longPeriod = error.message || String(error);
+            try {
+                tsunami = parseTsunamiHistory(await fetchJsonWithTimeout(P2P_TSUNAMI_URL, 12000), now);
+            } catch (fallbackError) {
+                errors.tsunami = fallbackError.message || String(fallbackError);
+            }
         }
-        return { tsunami, longPeriod: [], errors };
+        return { tsunami, longPeriod, errors };
     }
 
     function start() {
@@ -189,7 +299,10 @@
             let next = POLL_MS;
             try {
                 const data = await load();
+                const changed = JSON.stringify(data.longPeriod.map(item => item.id)) !== JSON.stringify(latestLongPeriod.map(item => item.id));
+                latestLongPeriod = data.longPeriod;
                 render(panel, data);
+                if (changed && typeof window.renderCachedEarthquakeData === 'function') window.renderCachedEarthquakeData();
                 if (data.tsunami) next = POLL_ACTIVE_MS;
                 window.KSH_jmaAlertErrors = data.errors;
             } catch (error) {
@@ -201,7 +314,10 @@
         window.addEventListener('pagehide', () => { stopped = true; }, { once: true });
     }
 
-    window.KSH_JMA_ALERTS = { parseTsunamiHistory, koreanArea, koreanHeight, koreanCondition };
+    window.KSH_JMA_ALERTS = {
+        parseTsunamiHistory, parseTsunamiXml, parseLongPeriodXml, parseFeedEntries, longPeriodFor, longPeriodLevel,
+        koreanArea, koreanHeight, koreanCondition, setLongPeriodForTest: items => { latestLongPeriod = items; }
+    };
     if (typeof document !== 'undefined') {
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
         else start();

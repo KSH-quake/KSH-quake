@@ -317,6 +317,52 @@
         return detailPromise;
     }
 
+    // KR_EQK에 이 지진이 없거나 관측점이 비어 있으면 P2P지진정보 이력에서 같은 지진을 찾아 대신 쓴다.
+    // P2P의 points에는 좌표가 없어 이름 기준으로만 도도부현/세분구역에 묶인다.
+    const P2P_QUAKE_URL = 'https://api.p2pquake.net/v2/history?codes=551&limit=100';
+    let p2pCache = null;
+
+    function adaptP2pItem(item) {
+        const issue = item?.earthquake;
+        if (!issue || !Array.isArray(item.points)) return null;
+        const jst = String(issue.time || '').replace(/\//g, '-').replace(' ', 'T');
+        const hypo = issue.hypocenter || {};
+        const time = /^\d{4}-\d\d-\d\dT/.test(jst) ? `${jst}+09:00` : null;
+        if (!time) return null;
+        return {
+            occurredAt: time,
+            latitude: hasCoordinate(hypo.latitude, hypo.longitude) && hypo.latitude !== -200 ? hypo.latitude : null,
+            longitude: hasCoordinate(hypo.latitude, hypo.longitude) && hypo.longitude !== -200 ? hypo.longitude : null,
+            points: item.points
+        };
+    }
+
+    async function loadP2pItems() {
+        if (p2pCache && Date.now() - p2pCache.at < DETAIL_TTL_MS) return p2pCache.items;
+        const data = await fetchJsonWithTimeout(P2P_QUAKE_URL, 12000);
+        const items = (Array.isArray(data) ? data : []).map(adaptP2pItem).filter(Boolean);
+        p2pCache = { at: Date.now(), items };
+        return items;
+    }
+
+    async function loadDetailFor(eq) {
+        let detail = null;
+        let error = null;
+        try {
+            detail = matchDetail(eq, await loadDetailItems());
+        } catch (caught) {
+            error = caught;
+        }
+        if (detail && collectEntries(detail, eq).length) return { detail, error: null };
+        try {
+            const fallback = matchDetail(eq, await loadP2pItems());
+            if (fallback && collectEntries(fallback, eq).length) return { detail: fallback, error: null };
+        } catch (caught) {
+            error = error || caught;
+        }
+        return { detail, error };
+    }
+
     function loadPrefectureGeo() {
         if (!geoPromise) {
             geoPromise = (async () => {
@@ -595,13 +641,7 @@
     // 카드 상세의 "지역별 관측진도"용: 세분구역별 최대진도 목록(세분구역 자료가 없으면 도도부현별).
     // 반환: { items: [{ name, level }], error }
     api.loadAreaSummary = async function loadAreaSummary(eq) {
-        let detail = null;
-        let error = null;
-        try {
-            detail = matchDetail(eq, await loadDetailItems());
-        } catch (caught) {
-            error = caught;
-        }
+        const { detail, error } = await loadDetailFor(eq);
         const entries = collectEntries(detail, eq);
         if (!entries.length) return { items: [], error };
         let areaData = null;
@@ -631,14 +671,12 @@
         currentEq = eq;
         layer = L.layerGroup().addTo(getMapInstance());
         setStatus('관측점 정보를 불러오는 중…');
-        try {
-            const items = await loadDetailItems();
+        {
+            const loaded = await loadDetailFor(eq);
             if (token !== activeToken) return;
-            currentDetail = matchDetail(eq, items);
-        } catch (error) {
-            if (token !== activeToken) return;
-            currentError = error;
-            console.warn('KR_EQK 상세 수신 실패:', error);
+            currentDetail = loaded.detail;
+            currentError = loaded.error;
+            if (loaded.error) console.warn('지진 상세 수신 실패:', loaded.error);
         }
         if (token !== activeToken) return;
         redraw();

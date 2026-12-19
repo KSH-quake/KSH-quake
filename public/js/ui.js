@@ -1,15 +1,15 @@
-    document.getElementById('sound-toggle').addEventListener('click', function() {
+    // 저장된 설정(localStorage)이 켜짐이면 버튼 표시도 처음부터 켜짐으로 맞춘다.
+    const soundButton = document.getElementById('sound-toggle');
+    function paintSoundButton() {
+        soundButton.innerText = isSoundEnabled ? '🔔 알림 켜짐' : '🔕 알림 꺼짐';
+        soundButton.style.color = isSoundEnabled ? '#00C851' : '#888';
+        soundButton.style.borderColor = isSoundEnabled ? '#00C851' : 'var(--border)';
+    }
+    paintSoundButton();
+    soundButton.addEventListener('click', function() {
         isSoundEnabled = !isSoundEnabled;
-        if (isSoundEnabled) {
-            this.innerText = '🔔 알림 켜짐';
-            this.style.color = '#00C851';
-            this.style.borderColor = '#00C851';
-            alertSound.play().catch(e => console.log("알림음 활성화 대기"));
-        } else {
-            this.innerText = '🔕 알림 꺼짐';
-            this.style.color = '#888';
-            this.style.borderColor = 'var(--border)';
-        }
+        paintSoundButton();
+        if (isSoundEnabled) alertSound.play().catch(e => console.log("알림음 활성화 대기"));
         alertSettings.soundEnabled = isSoundEnabled;
         saveAlertSettings();
     });

@@ -1,4 +1,4 @@
-// 판 경계(PB2002, Bird 2003)를 지도에 선으로 표시한다. HUD 버튼으로 켜고 끄며 선택은 기억한다.
+// 판 경계(PB2002, Bird 2003)를 지도에 선으로 표시한다. 설정창 체크박스로 켜고 끄며 선택은 기억한다.
 (() => {
     'use strict';
 
@@ -60,53 +60,40 @@
         layer = null;
     }
 
-    async function show(button) {
+    async function show(control) {
         const instance = getMapInstance();
         if (!instance || !window.L) return false;
         const mine = ++token;
         let features;
         try { features = await load(); } catch (error) {
             console.warn('판 경계 수신 실패:', error);
-            if (button) button.title = '판 경계를 불러오지 못했습니다.';
+            if (control) control.title = '판 경계를 불러오지 못했습니다.';
             return false;
         }
         if (mine !== token) return true;
         if (!instance.getPane(PANE)) instance.createPane(PANE).style.zIndex = 340;
         if (layer) instance.removeLayer(layer);
-        layer = L.geoJSON(features, {
+        // 지도를 좌우로 넘겨도 이어지도록 경도 -360, 0, +360 에 하나씩 그린다.
+        layer = L.layerGroup([-360, 0, 360].map(offset => L.geoJSON(features, {
             pane: PANE,
             interactive: false,
+            coordsToLatLng: coords => L.latLng(coords[1], coords[0] + offset),
             style: { color: '#ff9f43', weight: 1.4, opacity: 0.75, dashArray: '5 4' }
-        }).addTo(instance);
+        }))).addTo(instance);
         return true;
     }
 
     function init() {
-        const anchor = document.getElementById('settings-btn');
-        if (!anchor) return;
-        const button = document.createElement('button');
-        button.id = 'plate-toggle';
-        button.type = 'button';
-        button.className = 'hud-btn';
-        anchor.parentNode.insertBefore(button, anchor);
-
-        let on = readPreference();
-        const paint = () => {
-            button.textContent = on ? '🌐 판 경계 켜짐' : '🌐 판 경계 꺼짐';
-            button.setAttribute('aria-pressed', String(on));
-            button.style.color = on ? '#ff9f43' : '';
-            button.style.borderColor = on ? '#ff9f43' : '';
-        };
-        paint();
-        button.addEventListener('click', async () => {
-            on = !on;
-            savePreference(on);
-            paint();
-            if (!on) { remove(); return; }
-            if (!(await show(button))) { on = false; savePreference(false); paint(); }
+        const checkbox = document.getElementById('plate-toggle');
+        if (!checkbox) return;
+        checkbox.checked = readPreference();
+        checkbox.addEventListener('change', async () => {
+            savePreference(checkbox.checked);
+            if (!checkbox.checked) { remove(); return; }
+            if (!(await show(checkbox))) { checkbox.checked = false; savePreference(false); }
         });
         // 지도는 main.js에서 만들어지므로 잠시 뒤에 저장된 선택을 적용한다.
-        if (on) setTimeout(async () => { if (!(await show(button))) { on = false; paint(); } }, 800);
+        if (checkbox.checked) setTimeout(async () => { if (!(await show(checkbox))) checkbox.checked = false; }, 800);
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

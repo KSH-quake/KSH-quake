@@ -169,6 +169,11 @@
         /* 설정창 */
         .settings-modal { position: fixed; inset: 0; z-index: 6000; display: grid; place-items: center; padding: 18px; box-sizing: border-box; background: rgba(4, 8, 12, 0.66); backdrop-filter: blur(3px); }
         .settings-modal[hidden] { display: none; }
+        .settings-check { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: rgba(255,255,255,0.03); cursor: pointer; }
+        .settings-check input { margin-top: 3px; accent-color: #ff9f43; }
+        .settings-check span { display: flex; flex-direction: column; gap: 2px; }
+        .settings-check strong { font-size: 0.86rem; color: #eaf4ff; }
+        .settings-check small { font-size: 0.72rem; color: var(--muted); }
         .settings-dialog { width: min(560px, 100%); max-height: min(720px, calc(100vh - 36px)); display: flex; flex-direction: column; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: 14px; background: #121a21; box-shadow: 0 24px 60px rgba(0,0,0,0.55); overflow: hidden; }
         .settings-header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px 12px; border-bottom: 1px solid var(--border); }
         .app-version { margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #9fb3c6; font-size: 0.68rem; font-weight: 600; vertical-align: middle; }

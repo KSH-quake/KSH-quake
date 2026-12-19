@@ -154,6 +154,7 @@
         if (!Number.isFinite(time)) return null;
         let best = null;
         let bestDiff = Infinity;
+        let bestCount = -1;
         for (const item of items || []) {
             const itemTime = new Date(item?.occurredAt || item?.originTime || item?.time).getTime();
             if (!Number.isFinite(itemTime)) continue;
@@ -163,7 +164,10 @@
             const itemLng = item.longitude ?? item.lon ?? item.lng;
             if (hasCoordinate(itemLat, itemLng) && Number.isFinite(lat) && Number.isFinite(lng)
                 && Math.hypot(Number(itemLat) - lat, Number(itemLng) - lng) > MATCH_DISTANCE_DEGREES) continue;
-            if (diff < bestDiff) { best = item; bestDiff = diff; }
+            // KR_EQK는 한 지진을 발표 종류별(진원 정보·진도 속보·각지 진도)로 여러 건 싣는다.
+            // 관측점 목록이 있는 항목(각지 진도)을 우선하고, 같은 조건이면 시각이 가까운 쪽을 고른다.
+            const count = collectEntries(item, eq).length;
+            if (count > bestCount || (count === bestCount && diff < bestDiff)) { best = item; bestDiff = diff; bestCount = count; }
         }
         return best;
     }

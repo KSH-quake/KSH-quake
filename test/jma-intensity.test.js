@@ -176,3 +176,12 @@ test('일본 kmoni 지진계 관측점 목록: vals와 같은 순서의 1568곳'
     assert.deepStrictEqual(data.stations[0], ['ABSH01', '雄武', '北海道', 44.528, 142.844]);
     assert.deepStrictEqual(data.stations.at(-1), ['TCGH19', '大田原2', '栃木県', 36.906, 140.112]);
 });
+
+test('matchDetail prefers the report that carries observation points over a closer area-only report', () => {
+  const eq = { reports: [{ source: 'JMA', time: '2026-12-18T12:54:00Z', lat: 43.7, lng: 147.0 }] };
+  const items = [
+    { id: 'quick', occurredAt: '2026-12-18T12:54:00Z', latitude: 43.7, longitude: 147.0, points: [{ addr: '網走地方', isArea: true, intensity: '4', scale: 40 }] },
+    { id: 'detail', occurredAt: '2026-12-18T12:54:30Z', latitude: 43.7, longitude: 147.0, points: [{ pref: '北海道', addr: '根室市', intensity: '5+', scale: 55, lat: 43.3, lon: 145.6 }] }
+  ];
+  assert.equal(jma.matchDetail(eq, items).id, 'detail');
+});

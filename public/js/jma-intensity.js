@@ -254,10 +254,31 @@
         };
     }
 
+    // 경계 좌표를 소수점 3자리(약 100m)로 줄이고 연속 중복점을 없앤다. 그리기·판정이 가벼워지고 모양은 그대로다.
+    function compactCoordinates(node) {
+        if (!Array.isArray(node)) return node;
+        if (typeof node[0] === 'number') return [Math.round(node[0] * 1000) / 1000, Math.round(node[1] * 1000) / 1000];
+        const mapped = node.map(compactCoordinates);
+        if (Array.isArray(mapped[0]) && typeof mapped[0][0] === 'number') {
+            const kept = mapped.filter((point, index) => index === 0 || point[0] !== mapped[index - 1][0] || point[1] !== mapped[index - 1][1]);
+            return kept;
+        }
+        return mapped;
+    }
+    function compactGeoJson(data) {
+        return {
+            ...data,
+            features: (data.features || []).map(feature => ({
+                ...feature,
+                geometry: feature.geometry ? { ...feature.geometry, coordinates: compactCoordinates(feature.geometry.coordinates) } : feature.geometry
+            }))
+        };
+    }
+
     // ---------------------------------------------------------------- 테스트용 내보내기
     const api = {
         LEVELS, PREFECTURES, resolvePrefecture, levelFromText, levelFromScale, parseLevel,
-        collectEntries, matchDetail, computePrefectureMax, computeAreaMax, buildAreaLocator, pointInGeometry, featurePrefectureIndex, buildLocator
+        collectEntries, matchDetail, computePrefectureMax, computeAreaMax, buildAreaLocator, pointInGeometry, featurePrefectureIndex, buildLocator, compactGeoJson
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (typeof window === 'undefined') return;
@@ -407,7 +428,8 @@
                         const features = Array.isArray(data?.features) ? data.features : [];
                         const resolved = features.filter(feature => featurePrefectureIndex(feature) !== null).length;
                         if (resolved < 40) throw new Error('도도부현 경계 형식이 예상과 다릅니다.');
-                        return { data, locate: buildLocator(data) };
+                        const compact = compactGeoJson(data);
+                        return { data: compact, locate: buildLocator(compact) };
                     } catch (error) {
                         lastError = error;
                     }

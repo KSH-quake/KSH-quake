@@ -185,3 +185,10 @@ test('matchDetail prefers the report that carries observation points over a clos
   ];
   assert.equal(jma.matchDetail(eq, items).id, 'detail');
 });
+
+test('compactGeoJson rounds coordinates and drops consecutive duplicates', () => {
+  const data = { features: [{ properties: { name: 'x' }, geometry: { type: 'Polygon', coordinates: [[[140.00001, 35.00001], [140.00002, 35.00002], [141.1234567, 36], [140.00001, 35.00001]]] } }] };
+  const out = jma.compactGeoJson(data);
+  assert.deepEqual(out.features[0].geometry.coordinates[0], [[140, 35], [141.123, 36], [140, 35]]);
+  assert.equal(out.features[0].properties.name, 'x');
+});

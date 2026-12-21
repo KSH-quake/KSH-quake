@@ -32,6 +32,12 @@
     function loadBaseMap(index) {
         const source = BASE_MAPS[index];
         if (!source) return;
+        // '국경만' 모드면 타일 대신 국경선만 그린다(렉이 심할 때 쓰는 가벼운 배경).
+        if (window.KSH_BORDERS_MAP && window.KSH_BORDERS_MAP.mode() === 'borders') {
+            if (baseMapLayer) { map.removeLayer(baseMapLayer); baseMapLayer = null; }
+            window.KSH_BORDERS_MAP.show(map).then(ok => { if (ok === false) { window.KSH_BORDERS_MAP.saveMode('tiles'); loadBaseMap(0); } });
+            return;
+        }
 
         if (baseMapLayer) map.removeLayer(baseMapLayer);
         baseMapIndex = index;
@@ -70,6 +76,14 @@
         document.getElementById('map').appendChild(notice);
     }
 
+    // 설정창에서 배경 지도(타일/국경만)를 바꿀 때 호출한다.
+    function setBaseMapMode(mode) {
+        if (!map || !window.KSH_BORDERS_MAP) return;
+        if (mode === 'borders') { loadBaseMap(0); return; }
+        window.KSH_BORDERS_MAP.hide(map);
+        loadBaseMap(0);
+    }
+
     function initMap() {
         if (!window.L) {
             showMapNetworkNotice();
@@ -79,6 +93,7 @@
             center: bounds.all.center, 
             zoom: bounds.all.zoom, 
             zoomControl: false,
+            preferCanvas: true,
             worldCopyJump: true
         });
         

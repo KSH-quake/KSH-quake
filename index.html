@@ -43,6 +43,10 @@
                 </section>
                 <section class="settings-section">
                     <h3>지도 표시</h3>
+                    <div class="settings-segment" role="radiogroup" aria-label="배경 지도">
+                        <label><input type="radio" name="basemap-mode" value="tiles"><span><strong>일반 지도</strong><small>도로·지형 타일</small></span></label>
+                        <label><input type="radio" name="basemap-mode" value="borders"><span><strong>국경만</strong><small>가벼움 · 렉이 심할 때</small></span></label>
+                    </div>
                     <label class="settings-check"><input type="checkbox" id="plate-toggle"><span><strong>판 경계</strong><small>지구 판의 경계를 주황 점선으로 표시합니다.</small></span></label>
                 </section>
                 <section class="settings-section">
@@ -298,6 +302,7 @@
 <script src="public/js/tw-intensity.js?v=tw-1"></script>
 <script src="public/js/kr-intensity.js?v=1"></script>
 <script src="public/js/plate-boundaries.js?v=1"></script>
+<script src="public/js/borders-map.js?v=1"></script>
 <script src="public/js/ui.js?v=regional-2"></script>
 <script src="public/js/api.js?v=status-1"></script>
 <script src="public/js/cloudflare-earthquakes.js?v=status-1"></script>

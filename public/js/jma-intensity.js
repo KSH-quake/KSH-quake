@@ -11,8 +11,10 @@
     const DETAIL_TTL_MS = 60 * 1000;
     const MATCH_WINDOW_MS = 3 * 60 * 1000;
     const MATCH_DISTANCE_DEGREES = 1.5;
-    // 경계 데이터는 처음 도도부현 모드를 켤 때 한 번만 받는다(약간 단순화된 47개 도도부현).
+    // 경계 데이터는 처음 도도부현 모드를 켤 때 한 번만 받는다. 해안선이 지도와 맞도록 정밀한 국토수치정보 기반
+    // 경계(약 1.3MB)를 먼저 쓰고, 받지 못하면 단순화된 경계로 대체한다.
     const PREFECTURE_GEOJSON_URLS = [
+        'https://cdn.jsdelivr.net/npm/japan-choropleth@0.1.0/data/geojson/prefectures.geojson',
         'https://cdn.jsdelivr.net/gh/dataofjapan/land@master/japan.geojson',
         'https://raw.githubusercontent.com/dataofjapan/land/master/japan.geojson'
     ];

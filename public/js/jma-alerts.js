@@ -233,6 +233,8 @@
         panel.innerHTML = parts.join('');
         panel.hidden = parts.length === 0;
         panel.classList.toggle('has-tsunami', Boolean(data.tsunami));
+        // 해당 예보구의 해안선을 등급색으로 칠한다(쓰나미 정보가 없으면 지운다).
+        if (window.KSH_TSUNAMI_COAST && typeof window.KSH_TSUNAMI_COAST.update === 'function') window.KSH_TSUNAMI_COAST.update(data.tsunami);
     }
 
     // ---------------------------------------------------------------- 수신

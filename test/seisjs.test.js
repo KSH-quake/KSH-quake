@@ -42,3 +42,8 @@ test('parseStationList accepts arrays and skips 0,0 entries', () => {
 test('coordinates near 0,0 are treated as unset', () => {
   assert.equal(normalizeReading({ ...sample, latitude: 0.0001, longitude: -0.0002 }), null);
 });
+
+test('private stations (location hidden) are dropped even if the list knows them', () => {
+  const stations = parseStationList({ 'abc-123': { latitude: 41.9, longitude: 12.5 } });
+  assert.equal(normalizeReading({ ...sample, private: true, latitude: 0, longitude: 0 }, stations), null);
+});

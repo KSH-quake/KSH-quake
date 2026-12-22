@@ -39,6 +39,8 @@
         let lat = message.latitude;
         let lng = message.longitude;
         let region = String(message.region || '');
+        // 위치를 비공개로 설정한 관측점(private: true)은 좌표가 0, 0이라 표시하지 않는다.
+        if (message.private === true) return null;
         if (!validCoords(lat, lng)) {
             const known = stations && stations.get(id);
             if (!known) return null;

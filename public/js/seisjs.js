@@ -54,7 +54,10 @@
     function readPreference() { try { return localStorage.getItem(STORAGE_KEY) === '1'; } catch (error) { return false; } }
     function savePreference(on) { try { localStorage.setItem(STORAGE_KEY, on ? '1' : '0'); } catch (error) { /* 저장 불가 */ } }
 
+    // 진도 0.5 미만(흔들림 없음)은 회색의 작은 점으로, 그 이상일 때만 색과 크기로 눈에 띄게 한다.
+    const QUIET = 0.5;
     function colorFor(shindo) {
+        if (shindo < QUIET) return '#6b7785';
         if (typeof getJapanSeismometerColor === 'function') return getJapanSeismometerColor(shindo);
         return shindo >= 4 ? '#e5383b' : shindo >= 2 ? '#ffd23f' : '#4dabf7';
     }
@@ -72,20 +75,20 @@
                 return;
             }
             const color = colorFor(reading.shindo);
-            const tip = `${escape(reading.region || '시민 지진계')}<br>진도 ${escape(reading.label || reading.shindo.toFixed(1))}`
+            const tip = `${escape(reading.region || '시민 지진계')}<br>진도 ${escape(reading.label || '0')} (계산값 ${reading.shindo.toFixed(1)})`
                 + (reading.pga === null ? '' : ` · PGA ${reading.pga.toFixed(1)} gal`);
             let set = markers.get(id);
             if (!set) {
                 set = [-360, 0, 360].map(offset => {
                     const marker = L.circleMarker([reading.lat, reading.lng + offset], {
-                        radius: 4, color: '#0b0f14', weight: 0.8, fillColor: color, fillOpacity: 0.9
+                        radius: reading.shindo < QUIET ? 3 : 6, color: '#0b0f14', weight: 0.8, fillColor: color, fillOpacity: reading.shindo < QUIET ? 0.6 : 0.95
                     }).bindTooltip(tip, { direction: 'top' });
                     marker.addTo(layer);
                     return marker;
                 });
                 markers.set(id, set);
             } else {
-                set.forEach(marker => { marker.setStyle({ fillColor: color }); marker.setTooltipContent(tip); });
+                set.forEach(marker => { marker.setStyle({ fillColor: color, radius: reading.shindo < QUIET ? 3 : 6, fillOpacity: reading.shindo < QUIET ? 0.6 : 0.95 }); marker.setTooltipContent(tip); });
             }
         });
     }

@@ -1,0 +1,15 @@
+[Unit]
+Description=KSH QUAKE 파형 중계 서버
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/ksh-relay
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=5
+User=ksh
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target

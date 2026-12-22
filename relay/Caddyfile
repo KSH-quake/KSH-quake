@@ -1,0 +1,4 @@
+# 내서버이름.duckdns.org 를 본인 도메인으로 바꾸세요. Caddy가 HTTPS 인증서를 자동으로 받습니다.
+내서버이름.duckdns.org {
+	reverse_proxy 127.0.0.1:8787
+}

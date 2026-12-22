@@ -8,13 +8,44 @@
     const STALE_MS = 90_000;
     const RENDER_MS = 1500;
 
+    // 좌표가 비었거나 0, 0(위치 미설정)이면 쓸 수 없는 값으로 본다.
+    function validCoords(lat, lng) {
+        return lat !== null && lng !== null && lat !== undefined && lng !== undefined && lat !== '' && lng !== ''
+            && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng))
+            && Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180
+            && !(Number(lat) === 0 && Number(lng) === 0);
+    }
+
+    // 순수 함수(테스트 대상): 관측점 목록(seis_list.json)에서 id별 좌표를 뽑는다. 배열·객체 모두 받는다.
+    function parseStationList(data) {
+        const map = new Map();
+        const entries = Array.isArray(data) ? data.map(item => [item && (item.type || item.id || item.uuid), item])
+            : (data && typeof data === 'object' ? Object.entries(data) : []);
+        entries.forEach(([key, item]) => {
+            if (!item || typeof item !== 'object') return;
+            const id = String(item.type || item.id || item.uuid || key || '');
+            const lat = item.latitude ?? item.lat;
+            const lng = item.longitude ?? item.lon ?? item.lng;
+            if (id && validCoords(lat, lng)) map.set(id, { lat: Number(lat), lng: Number(lng), region: String(item.region || '') });
+        });
+        return map;
+    }
+
     // 순수 함수(테스트 대상): 메시지 한 건을 표시용 관측값으로 바꾼다. 쓸 수 없으면 null.
-    function normalizeReading(message) {
+    // 메시지 좌표가 없거나 0, 0이면 관측점 목록(stations)의 좌표를 쓴다.
+    function normalizeReading(message, stations) {
         if (!message || typeof message !== 'object') return null;
-        const lat = Number(message.latitude);
-        const lng = Number(message.longitude);
         const id = String(message.type || '');
-        if (!id || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+        let lat = message.latitude;
+        let lng = message.longitude;
+        let region = String(message.region || '');
+        if (!validCoords(lat, lng)) {
+            const known = stations && stations.get(id);
+            if (!known) return null;
+            lat = known.lat; lng = known.lng; region = region || known.region;
+        }
+        lat = Number(lat); lng = Number(lng);
+        if (!id) return null;
         if (Array.isArray(message.error_code) && message.error_code.length) return null;
         const shindo = Number(message.CalcShindo);
         if (!Number.isFinite(shindo)) return null;
@@ -23,19 +54,19 @@
             id, lat, lng, shindo,
             label: String(message.Shindo || ''),
             pga: Number.isFinite(pga) ? pga : null,
-            region: String(message.region || '')
+            region
         };
     }
 
     // 순수 함수: WebSocket 한 메시지(객체 하나 또는 배열)를 관측값 목록으로 바꾼다.
-    function parsePayload(text) {
+    function parsePayload(text, stations) {
         let data;
         try { data = JSON.parse(text); } catch (error) { return []; }
         const items = Array.isArray(data) ? data : [data];
-        return items.map(normalizeReading).filter(Boolean);
+        return items.map(item => normalizeReading(item, stations)).filter(Boolean);
     }
 
-    const api = { normalizeReading, parsePayload };
+    const api = { normalizeReading, parsePayload, parseStationList };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (typeof window === 'undefined') return;
     window.KSH_SEISJS = api;
@@ -49,6 +80,21 @@
     let retryTimer = null;
     let retry = 0;
     let wanted = false;
+    let stationList = new Map();
+    let stationListLoaded = false;
+
+    async function loadStationList() {
+        if (stationListLoaded) return;
+        stationListLoaded = true;
+        try {
+            const response = await fetch('https://api.wolfx.jp/seis_list.json');
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            stationList = parseStationList(await response.json());
+        } catch (error) {
+            stationListLoaded = false;
+            console.warn('시민 지진계 관측점 목록 수신 실패:', error);
+        }
+    }
 
     const escape = value => String(value).replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
     function readPreference() { try { return localStorage.getItem(STORAGE_KEY) === '1'; } catch (error) { return false; } }
@@ -99,7 +145,7 @@
         socket.onopen = () => { retry = 0; };
         socket.onmessage = event => {
             const at = Date.now();
-            parsePayload(typeof event.data === 'string' ? event.data : '').forEach(reading => {
+            parsePayload(typeof event.data === 'string' ? event.data : '', stationList).forEach(reading => {
                 readings.set(reading.id, { ...reading, at });
             });
         };
@@ -115,7 +161,7 @@
 
     function start() {
         wanted = true;
-        connect();
+        loadStationList().finally(() => connect());
         if (!renderTimer) renderTimer = setInterval(render, RENDER_MS);
     }
 

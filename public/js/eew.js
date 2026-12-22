@@ -14,7 +14,9 @@
         { source: '일본(JMA)', url: 'https://api.wolfx.jp/jma_eew.json' },
         { source: '대만(CWA)', url: 'https://api.wolfx.jp/cwa_eew.json' },
         { source: '중국(SC)', url: 'https://api.wolfx.jp/sc_eew.json' },
-        { source: '중국(FJ)', url: 'https://api.wolfx.jp/fj_eew.json' }
+        { source: '중국(FJ)', url: 'https://api.wolfx.jp/fj_eew.json' },
+        { source: '중국(CENC)', url: 'https://api.wolfx.jp/cenc_eew.json' },
+        { source: '중국(충칭)', url: 'https://api.wolfx.jp/cq_eew.json' }
     ];
 
     function parseEEWTime(timeStr, source) {
@@ -68,7 +70,7 @@
                 const res = await fetch(fetchUrl, { cache: 'no-store' });
                 const data = await res.json();
                 
-                if (data && data.isCancel === false && data.OriginTime) {
+                if (data && !data.isCancel && data.OriginTime) {
                     const originTime = parseEEWTime(data.OriginTime, api.source);
                     const now = new Date();
                     const ageSeconds = (now.getTime() - originTime.getTime()) / 1000;
@@ -94,7 +96,7 @@
                             lng: parseFloat(data.Longitude || data.Lon || 0),
                             mag: parsedMag, 
                             depth: parsedDepth,
-                            place: data.Hypocenter || data.Place || "위치 확인 중",
+                            place: data.Hypocenter || data.HypoCenter || data.Place || "위치 확인 중",
                             reportNum: serialNum,
                             isFinal: data.isFinal || false,
                             maxInt: data.Calcintensity || data.MaxInt || data.MaxIntensity || ""

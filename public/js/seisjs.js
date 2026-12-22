@@ -146,6 +146,11 @@
         try { socket = new WebSocket(WS_URL); } catch (error) { socket = null; scheduleRetry(); return; }
         socket.onopen = () => { retry = 0; };
         socket.onmessage = event => {
+            // 서버가 연결 직후와 1분마다 heartbeat를 보낸다. 문서 권장대로 ping으로 답해 연결을 유지한다.
+            if (typeof event.data === 'string' && event.data.includes('heartbeat') && !event.data.includes('"type"')) {
+                try { socket.send('ping'); } catch (error) { /* 닫히는 중 */ }
+                return;
+            }
             const at = Date.now();
             parsePayload(typeof event.data === 'string' ? event.data : '', stationList).forEach(reading => {
                 readings.set(reading.id, { ...reading, at });

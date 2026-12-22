@@ -6,9 +6,12 @@
     const SETS = {
         italy: {
             key: 'ksh-stations-italy', checkbox: 'stations-italy-toggle', color: '#2ecc71', label: '이탈리아',
+            // 국가망(IV)은 수백 곳이다. 목록이 너무 짧으면(minCount) 다음 주소로 넘어간다.
+            minCount: 50,
             urls: [
-                'https://itaca.mi.ingv.it/fdsnws/station/1/query?network=IT,IV&level=station&format=text',
-                'https://service.earthscope.org/fdsnws/station/1/query?network=IV,IT&level=station&format=text&nodata=404'
+                'https://webservices.ingv.it/fdsnws/station/1/query?network=IV&level=station&format=text',
+                'https://service.earthscope.org/fdsnws/station/1/query?network=IV&level=station&format=text&nodata=404',
+                'https://itaca.mi.ingv.it/fdsnws/station/1/query?network=IT,IV&level=station&format=text'
             ]
         },
         world: {
@@ -64,7 +67,7 @@
                         const response = await fetch(url);
                         if (!response.ok) throw new Error(`HTTP ${response.status}`);
                         const stations = parseStationText(await response.text());
-                        if (!stations.length) throw new Error('관측소 목록이 비어 있습니다.');
+                        if (stations.length < (SETS[name].minCount || 1)) throw new Error(`관측소가 ${stations.length}곳뿐입니다.`);
                         return stations;
                     } catch (error) { lastError = error; }
                 }

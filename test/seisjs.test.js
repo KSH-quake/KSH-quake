@@ -38,3 +38,7 @@ test('parseStationList accepts arrays and skips 0,0 entries', () => {
   const list = parseStationList([{ type: 'a', latitude: 1, longitude: 2 }, { type: 'b', latitude: 0, longitude: 0 }]);
   assert.deepEqual([...list.keys()], ['a']);
 });
+
+test('coordinates near 0,0 are treated as unset', () => {
+  assert.equal(normalizeReading({ ...sample, latitude: 0.0001, longitude: -0.0002 }), null);
+});

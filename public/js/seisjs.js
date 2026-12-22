@@ -13,7 +13,7 @@
         return lat !== null && lng !== null && lat !== undefined && lng !== undefined && lat !== '' && lng !== ''
             && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng))
             && Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180
-            && !(Number(lat) === 0 && Number(lng) === 0);
+            && !(Math.abs(Number(lat)) < 0.01 && Math.abs(Number(lng)) < 0.01);
     }
 
     // 순수 함수(테스트 대상): 관측점 목록(seis_list.json)에서 id별 좌표를 뽑는다. 배열·객체 모두 받는다.

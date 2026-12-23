@@ -5,7 +5,7 @@
 (() => {
     'use strict';
 
-    const MIN_LEVEL = 2; // 예전 방식(진앙 인근 한 곳)을 쓸 최소 진도
+    const MIN_LEVEL = 2; // 칠하는 최소 진도(진도 Ⅰ은 칠하지 않음). 예전 방식(진앙 인근 한 곳)의 기준이기도 함
     const EQK_URL = 'https://api.earthquake.kr/eqk?limit=30';
     const EQK_TTL_MS = 30 * 1000;
     // 통계청 시·군·구 코드 앞 2자리 → 기상청 API의 시·도 코드(전남·광주는 '전남광주' 12로 합쳐짐).
@@ -189,7 +189,7 @@
     window.showKoreaIntensity = async function showKoreaIntensity(eq) {
         const token = ++activeToken;
         clearLayer();
-        const found = koreaLevelOf(eq, 1);
+        const found = koreaLevelOf(eq, MIN_LEVEL);
         const instance = getMapInstance();
         if (!found || !instance || !window.L || !window.KSH_INTENSITY_ESTIMATE) return;
         const estimate = window.KSH_INTENSITY_ESTIMATE;
@@ -206,7 +206,7 @@
             features.forEach(feature => {
                 const level = levelFor(item, feature);
                 const info = level && estimate.describeLevel('kma', level.scale);
-                if (info && level.scale >= 1) painted.push({ ...feature, properties: { ...feature.properties, _level: level, _info: info } });
+                if (info && level.scale >= MIN_LEVEL) painted.push({ ...feature, properties: { ...feature.properties, _level: level, _info: info } });
             });
             if (painted.length) {
                 layer = L.geoJSON({ type: 'FeatureCollection', features: painted }, {
@@ -214,7 +214,7 @@
                     interactive: true,
                     style: feature => ({
                         fillColor: feature.properties._info.color,
-                        fillOpacity: feature.properties._level.scale >= 2 ? 0.7 : 0.28,
+                        fillOpacity: 0.7,
                         color: '#0b1220', weight: 0.6
                     }),
                     onEachFeature: (feature, polygon) => {

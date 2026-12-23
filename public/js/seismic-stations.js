@@ -14,6 +14,12 @@
                 'https://itaca.mi.ingv.it/fdsnws/station/1/query?network=IT,IV&level=station&format=text'
             ]
         },
+        raspishake: {
+            key: 'ksh-stations-raspishake', checkbox: 'stations-raspishake-toggle', color: '#ff7a59', label: 'Raspberry Shake', canvas: true,
+            // 같이 배포하는 정적 파일(FDSN AM 네트워크의 운영 중 관측소). 시민 관측소라 위치는 대략적이다.
+            minCount: 100,
+            urls: ['public/data/raspishake-stations.txt?v=' + (typeof window !== 'undefined' && window.KSH_VERSION || '')]
+        },
         world: {
             key: 'ksh-stations-world', checkbox: 'stations-world-toggle', color: '#4dabf7', label: '세계(GEOFON·GSN)',
             urls: [
@@ -102,10 +108,11 @@
         if (entry.layer) instance.removeLayer(entry.layer);
         const set = SETS[name];
         const markers = [];
+        const renderer = set.canvas ? L.canvas({ padding: 0.5 }) : undefined;
         stations.forEach(station => {
             [-360, 0, 360].forEach(offset => {
                 const marker = L.circleMarker([station.lat, station.lng + offset], {
-                    radius: 3, color: '#0b0f14', weight: 0.8, fillColor: set.color, fillOpacity: 0.9
+                    radius: 3, color: '#0b0f14', weight: 0.8, fillColor: set.color, fillOpacity: 0.9, renderer
                 });
                 marker.bindTooltip(`${escape(station.id)}${station.name ? '<br>' + escape(station.name) : ''}`, { direction: 'top' });
                 markers.push(marker);

@@ -16,3 +16,10 @@ test('parseStationText reads FDSN text rows and skips bad/ended/duplicate statio
   assert.equal(stations[0].lat, 40.7);
   assert.deepEqual(parseStationText(null), []);
 });
+
+test('bundled Raspberry Shake list parses to thousands of active stations', () => {
+  const text = require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/data/raspishake-stations.txt'), 'utf8');
+  const list = parseStationText(text);
+  assert.ok(list.length > 4000);
+  assert.ok(list.every(s => s.id.startsWith('AM.') && Math.abs(s.lat) < 85));
+});

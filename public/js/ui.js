@@ -672,5 +672,20 @@
                 restore(selectedEq);
             }
         }
+        // 공유 링크(#eq=...)로 들어왔으면 그 지진을 골라 준다. 목록에 아직 없으면 다음 갱신 때 다시 시도한다.
+        const sharedKey = window.KSH_SHARE ? window.KSH_SHARE.takePending() : null;
+        if (sharedKey) {
+            const index = data.findIndex(eq => eventKeyOf(eq) === sharedKey);
+            if (index >= visibleData.length) {
+                visibleEarthquakeCount = index + 1;
+                renderListAndMap(data);
+                return;
+            }
+            const item = index >= 0 ? itemFor(sharedKey) : null;
+            if (item) {
+                window.KSH_SHARE.clearPending();
+                activateEarthquake(data[index], item, { forceExpand: true, scroll: true });
+            }
+        }
         renderNewQuakeBanner();
     }

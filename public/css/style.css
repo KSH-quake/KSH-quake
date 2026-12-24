@@ -655,3 +655,8 @@
         .region-badge-wrap { background: none; border: 0; }
         .region-badge { position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 5px; box-sizing: border-box; border: 1.5px solid rgba(255, 255, 255, 0.92); border-radius: 6px; font: 800 0.82rem/1 var(--font-display); white-space: nowrap; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.55); pointer-events: none; }
         .region-badges-hidden .region-badge { display: none; }
+        .share-control { display: flex; gap: 0; background: var(--panel); border: 1px solid var(--border-strong); border-radius: 6px; overflow: hidden; }
+        .share-control[hidden] { display: none; }
+        .share-control button { appearance: none; background: transparent; border: 0; color: var(--text); font: 700 0.78rem var(--font); padding: 7px 10px; cursor: pointer; }
+        .share-control button + button { border-left: 1px solid var(--border); }
+        .share-control button:hover { background: var(--raised-hover); }

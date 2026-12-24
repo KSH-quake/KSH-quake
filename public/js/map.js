@@ -121,6 +121,7 @@
                 if (typeof fillRegionalIntensity === 'function') fillRegionalIntensity(eq, itemElement);
             }
             closeInfoPanel();
+        if (window.KSH_SHARE) KSH_SHARE.noteSelection(eq, Boolean(options.auto));
         
         if (eq.lat && eq.lng) {
             const selectedSourceCount = getSelectedFilterSources().length;

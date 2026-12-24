@@ -5,7 +5,8 @@
             --bg: #0a0f13; --panel: #10171d; --raised: #16202a; --raised-hover: #1b2733;
             --text: #e6edf1; --muted: #8a9ba7; --accent: #a8dcf0; --border: #26333e; --border-strong: #3a4c5a;
             --live: #2bd576; --sidebar-width: 400px;
-            --font: 'Pretendard Variable', Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+            --font: 'SUITE', 'Pretendard Variable', Pretendard, 'Noto Sans JP', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+            --font-display: 'NanumSquare', 'SUITE', 'Pretendard Variable', 'Noto Sans JP', 'Malgun Gothic', system-ui, sans-serif;
         }
         body, html { margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); overflow: hidden; -webkit-font-smoothing: antialiased; }
         button, select, input { font-family: inherit; }
@@ -648,3 +649,9 @@
 .alert-more { border-top: 1px solid rgba(255, 255, 255, 0.06); }
 .alert-more > summary { padding: 6px 11px; color: #9fb0bf; font-size: 0.7rem; cursor: pointer; }
 .alert-more > summary:hover { color: #fff; }
+
+        /* 글꼴: 본문은 SUITE, 제목·큰 숫자는 나눔스퀘어, 일본어는 Noto Sans JP. */
+        .header h1, .record-magnitude strong, .record-intensity-box strong { font-family: var(--font-display); }
+        .region-badge-wrap { background: none; border: 0; }
+        .region-badge { position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 5px; box-sizing: border-box; border: 1.5px solid rgba(255, 255, 255, 0.92); border-radius: 6px; font: 800 0.82rem/1 var(--font-display); white-space: nowrap; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.55); pointer-events: none; }
+        .region-badges-hidden .region-badge { display: none; }

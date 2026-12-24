@@ -633,6 +633,10 @@
                 if (level) shape.bindTooltip(`${escapeText(feature.properties.name)} · 최대진도 ${escapeText(level.korean)}`, { sticky: true });
             }
         }).addTo(layer);
+        if (window.KSH_REGION_BADGES) {
+            KSH_REGION_BADGES.add(layer, data.areas.features.filter(feature => result.has(feature.properties.name))
+                .map(feature => ({ geometry: feature.geometry, label: result.get(feature.properties.name).korean, color: result.get(feature.properties.name).color })), getMapInstance());
+        }
         let top = null;
         result.forEach(level => { if (!top || level.rank > top.rank) top = level; });
         setStatus(`세분구역 ${result.size}곳 · 최대 진도 ${top.korean}` + (unmatched ? ` (관측점 ${unmatched}곳 제외)` : ''));
@@ -672,6 +676,10 @@
                 if (level) shape.bindTooltip(`${escapeText(PREFECTURES[index][1])} · 최대진도 ${escapeText(level.korean)}`, { sticky: true });
             }
         }).addTo(layer);
+        if (window.KSH_REGION_BADGES) {
+            KSH_REGION_BADGES.add(layer, geo.data.features.filter(feature => prefectureMax.has(featurePrefectureIndex(feature)))
+                .map(feature => { const level = prefectureMax.get(featurePrefectureIndex(feature)); return { geometry: feature.geometry, label: level.korean, color: level.color }; }), getMapInstance());
+        }
         let top = null;
         prefectureMax.forEach(level => { if (!top || level.rank > top.rank) top = level; });
         setStatus(`도도부현 ${prefectureMax.size}곳 · 최대 진도 ${top.korean}`);

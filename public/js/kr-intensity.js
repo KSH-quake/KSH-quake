@@ -209,7 +209,7 @@
                 if (info && level.scale >= MIN_LEVEL) painted.push({ ...feature, properties: { ...feature.properties, _level: level, _info: info } });
             });
             if (painted.length) {
-                layer = L.geoJSON({ type: 'FeatureCollection', features: painted }, {
+                const shapes = L.geoJSON({ type: 'FeatureCollection', features: painted }, {
                     pane: ensureMaskPane(),
                     interactive: true,
                     style: feature => ({
@@ -223,7 +223,11 @@
                         const pga = level.pga === null ? '' : ` · PGA ${level.pga}`;
                         polygon.bindTooltip(`${escapeText(name)} · 진도 ${escapeText(info.text)}${escapeText(pga)}<br><small>${escapeText(basis)}</small>`, { sticky: true });
                     }
-                }).addTo(instance);
+                });
+                layer = L.layerGroup([shapes]).addTo(instance);
+                if (window.KSH_REGION_BADGES) {
+                    KSH_REGION_BADGES.add(layer, painted.map(feature => ({ geometry: feature.geometry, label: feature.properties._info.text, color: feature.properties._info.color })), instance);
+                }
                 return;
             }
         }

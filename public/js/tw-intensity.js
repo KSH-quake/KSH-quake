@@ -183,6 +183,10 @@
                 if (level) shape.bindTooltip(`${escapeText(countyKorean(feature.properties.name))} · 최대진도 ${escapeText(level.text)}`, { sticky: true });
             }
         }).addTo(layer);
+        if (window.KSH_REGION_BADGES) {
+            KSH_REGION_BADGES.add(layer, data.features.filter(feature => result.has(feature.properties.name))
+                .map(feature => ({ geometry: feature.geometry, label: result.get(feature.properties.name).text, color: result.get(feature.properties.name).color })), getMapInstance());
+        }
         let top = null;
         result.forEach(level => { if (!top || level.rank > top.rank) top = level; });
         setStatus(`시·현 ${result.size}곳 · 최대 진도 ${top.text}`);

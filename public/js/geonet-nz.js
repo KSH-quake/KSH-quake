@@ -275,7 +275,11 @@
         }, delay);
     }
 
-    // 일본·한국 지진계와 같은 모양: 반지름 3의 점 + 진도 1 이상이면 숫자 배지, 눌러서 관측소 상세.
+    // 일본·한국·대만 지진계와 같은 줌별 점 크기(zoom×0.8−1.5, 최소 1).
+    const dotRadius = () => { const instance = getMapInstance(); return Math.max(1.0, ((instance ? instance.getZoom() : 5) * 0.8) - 1.5); };
+    function resizeDots() { const radius = dotRadius(); markers.forEach(set => set.forEach(marker => marker.setRadius(radius))); }
+
+    // 일본·한국 지진계와 같은 모양: 줌에 맞춘 점 + 진도 1 이상이면 숫자 배지, 눌러서 관측소 상세.
     function render() {
         const instance = getMapInstance();
         if (!instance || !window.L) return;
@@ -291,7 +295,7 @@
             const set = markers.get(key);
             if (!set) {
                 markers.set(key, [-360, 0, 360].map(offset => {
-                    const marker = L.circleMarker([reading.lat, reading.lng + offset], { radius: 3, fillColor: color, color: 'transparent', weight: 0, fillOpacity: 1, interactive: true });
+                    const marker = L.circleMarker([reading.lat, reading.lng + offset], { radius: dotRadius(), fillColor: color, color: 'transparent', weight: 0, fillOpacity: 1, interactive: true });
                     marker.on('click', () => showDetails(key));
                     layer.addLayer(marker);
                     return marker;
@@ -343,6 +347,8 @@
             if (checkbox.checked) start(); else stop();
         });
         document.addEventListener('visibilitychange', () => { if (wanted && !document.hidden) schedulePoll(300); });
+        const instance = getMapInstance();
+        if (instance) instance.on('zoomend', resizeDots);
         if (checkbox.checked) setTimeout(start, 1200);
     }
 

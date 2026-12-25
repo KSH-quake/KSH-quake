@@ -602,20 +602,19 @@
 }
 .new-quake-banner:hover { background: #383838; }
 
-/* 진도 범례: 세로 두 열(KMA | JMA), 지도 오른쪽 아래 */
+/* 진도 범례: 세로 두 열(KMA | JMA·CWA), 지도 오른쪽 아래. 두 열은 같은 높이 눈금(units)으로 이어 붙인다. */
 .intensity-legend {
-    margin: 0 8px 22px 0; padding: 6px 7px 7px; width: 74px; box-sizing: border-box; cursor: pointer;
+    margin: 0 8px 22px 0; padding: 6px 7px 7px; width: 96px; box-sizing: border-box; cursor: pointer;
     border: 1px solid var(--border-strong); border-radius: 10px; background: rgba(16, 23, 29, 0.92);
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); backdrop-filter: blur(6px); user-select: none;
 }
 .intensity-legend[hidden] { display: none; }
-.il-head, .il-row { display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; column-gap: 6px; }
-.il-head { margin-bottom: 4px; color: #9fb0bf; font: 800 0.6rem var(--font); letter-spacing: 0.04em; text-align: center; }
-.il-k { display: flex; align-items: center; justify-content: center; color: #b7a9c9; font: 700 0.7rem var(--font); }
-.il-j { display: flex; align-items: center; justify-content: center; height: 20px; font: 800 0.72rem var(--font-display); font-variant-numeric: tabular-nums; }
-.il-head + .il-row .il-j { border-radius: 4px 4px 0 0; }
-.il-row:last-of-type .il-j { border-radius: 0 0 4px 4px; }
-.intensity-legend.collapsed .il-row { display: none; }
+.il-head { display: grid; grid-template-columns: 1fr 1fr; column-gap: 5px; margin-bottom: 4px; color: #9fb0bf; font: 800 0.56rem var(--font); letter-spacing: 0.02em; text-align: center; white-space: nowrap; }
+.il-body { display: grid; grid-template-columns: 1fr 1fr; column-gap: 5px; height: 234px; }
+.il-col { display: flex; flex-direction: column; border-radius: 5px; overflow: hidden; }
+.il-cell { display: flex; align-items: center; justify-content: center; min-height: 0; font: 800 0.7rem var(--font-display); font-variant-numeric: tabular-nums; border-bottom: 1px solid rgba(0, 0, 0, 0.35); }
+.il-cell:last-child { border-bottom: 0; }
+.intensity-legend.collapsed .il-body { display: none; }
 .intensity-legend.collapsed .il-head { margin-bottom: 0; }
 .kyo-badge { border-width: max(1px, calc(var(--kyo-badge-size, 16px) * 0.07)); }
 

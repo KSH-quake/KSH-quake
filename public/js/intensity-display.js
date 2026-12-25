@@ -29,12 +29,19 @@
     let legendElement = null;
     let legendControl = null;
 
-    // 세로 범례: 왼쪽은 기상청(MMI) 계급, 오른쪽은 일본 기상청(JMA) 계급. 둘은 근사 대응이다.
-    const LEGEND_ROWS = [
-        ['Ⅹ+', '7', '#7b2cbf', '#ffffff'], ['Ⅸ', '6+', '#a3166f', '#ffffff'], ['Ⅷ', '6-', '#d81b60', '#ffffff'],
-        ['Ⅶ', '5+', '#f0344f', '#ffffff'], ['Ⅵ', '5-', '#ff7a45', '#1f0a00'], ['Ⅴ', '4', '#ffb347', '#1f1200'],
-        ['Ⅳ', '3', '#d9dc45', '#171a00'], ['Ⅲ', '2', '#62d66b', '#06140a'], ['Ⅱ', '1', '#55a7ff', '#06111f'],
-        ['Ⅰ', '0', '#5b6772', '#e6edf1']
+    // 세로 범례: 왼쪽은 수정 메르칼리(MMI, 한국 기상청) 계급, 오른쪽은 일본 기상청(JMA) 계급이며 대만 중앙기상서도 같은 이름(1~4, 5약·5강, 6약·6강, 7)을 쓴다.
+    // 두 계급은 측정 방식이 달라 1:1이 아니라 "대략 같은 높이"로 이어 붙인 것이다(units가 높이).
+    const LEGEND_KMA = [
+        ['Ⅻ', 1, '#0d0d0d', '#ffffff'], ['Ⅺ', 1, '#0d0d0d', '#ffffff'], ['Ⅹ', 1, '#0d0d0d', '#ffffff'],
+        ['Ⅸ', 1, '#5a3a1a', '#ffffff'], ['Ⅷ', 2, '#6b1f2a', '#ffffff'], ['Ⅶ', 1, '#a33b84', '#ffffff'],
+        ['Ⅵ', 1, '#e02020', '#ffffff'], ['Ⅴ', 1, '#f2a31b', '#1f1200'], ['Ⅳ', 1, '#f6f21a', '#1f1f00'],
+        ['Ⅲ', 1, '#8fcf4a', '#0f1f00'], ['Ⅱ', 1, '#9de4f5', '#06202a'], ['Ⅰ', 1, '#f4f4f4', '#222222']
+    ];
+    const LEGEND_JMA = [
+        ['7', 3, '#7b2cbf', '#ffffff'], ['6+', 1, '#a3166f', '#ffffff'], ['6-', 1, '#d81b60', '#ffffff'],
+        ['5+', 1, '#f0344f', '#ffffff'], ['5-', 1, '#ff7a45', '#1f0a00'], ['4', 2, '#ffb347', '#1f1200'],
+        ['3', 1, '#d9dc45', '#171a00'], ['2', 1, '#62d66b', '#06140a'], ['1', 1, '#55a7ff', '#06111f'],
+        ['0', 1, '#5b6772', '#e6edf1']
     ];
     const LEGEND_COLLAPSE_KEY = 'ksh-legend-collapsed';
 
@@ -51,12 +58,13 @@
                 const element = L.DomUtil.create('div', 'intensity-legend');
                 element.setAttribute('role', 'img');
                 element.setAttribute('aria-label', '진도 범례: 기상청 계급과 일본 기상청 계급의 대응');
-                element.title = '기상청(왼쪽)과 일본 기상청(오른쪽) 진도 계급은 근사 대응입니다. 눌러서 접고 펼 수 있습니다.';
+                element.title = '한국 기상청(수정 메르칼리, 왼쪽)과 일본 기상청·대만 중앙기상서(오른쪽) 진도 계급은 측정 방식이 달라 대략적인 대응입니다. 눌러서 접고 펼 수 있습니다.';
                 let collapsed = false;
                 try { collapsed = localStorage.getItem(LEGEND_COLLAPSE_KEY) === '1' || (window.innerWidth <= 820 && localStorage.getItem(LEGEND_COLLAPSE_KEY) === null); } catch (error) { /* 기본 펼침 */ }
                 element.classList.toggle('collapsed', collapsed);
-                element.innerHTML = '<div class="il-head"><span>KMA</span><span>JMA</span></div>'
-                    + LEGEND_ROWS.map(([kma, jma, color, text]) => `<div class="il-row"><span class="il-k">${kma}</span><span class="il-j" style="background:${color};color:${text}">${jma}</span></div>`).join('');
+                const column = rows => rows.map(([label, units, color, text]) => `<span class="il-cell" style="flex:${units};background:${color};color:${text}">${label}</span>`).join('');
+                element.innerHTML = '<div class="il-head"><span>KMA</span><span>JMA·CWA</span></div>'
+                    + `<div class="il-body"><div class="il-col">${column(LEGEND_KMA)}</div><div class="il-col">${column(LEGEND_JMA)}</div></div>`;
                 element.addEventListener('click', () => {
                     const next = !element.classList.contains('collapsed');
                     element.classList.toggle('collapsed', next);

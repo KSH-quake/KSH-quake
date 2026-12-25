@@ -2,6 +2,7 @@ import { QuakeHub } from './quake-hub';
 import { earthquakeSources, limitEventsAcrossSources, limitReportsPerSource, mergeReportsLikeBrowser } from './sources';
 import { buildCorsHeaders, RateLimiter } from './http';
 import { cwaReportResponse, jmaAlertsResponse, kmaIntensityResponse } from './relay';
+import { geonetStationsResponse, geonetWaveformResponse } from './geonet';
 import type { Env } from './types';
 
 export { QuakeHub };
@@ -161,6 +162,8 @@ export default {
     if (url.pathname === '/api/kma/intensity' && request.method === 'GET') return kmaIntensityResponse(request, ctx, cors);
     if (url.pathname === '/api/cwa/report' && request.method === 'GET') return cwaReportResponse(request, ctx, cors);
     if (url.pathname === '/api/jma-alerts' && request.method === 'GET') return jmaAlertsResponse(request, ctx, cors);
+    if (url.pathname === '/api/geonet/stations' && request.method === 'GET') return geonetStationsResponse(request, ctx, cors);
+    if (url.pathname === '/api/geonet/waveform' && request.method === 'GET') return geonetWaveformResponse(request, ctx, cors);
     const id = env.QUAKE_HUB.idFromName('global-ksh-quake-hub');
     try {
       const response = await env.QUAKE_HUB.get(id).fetch(request);

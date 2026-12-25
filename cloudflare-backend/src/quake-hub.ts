@@ -121,9 +121,8 @@ export class QuakeHub {
       "SELECT COALESCE(MAX(t), 0) AS t FROM station_frames WHERE json_extract(frame_json, '$.kind') = 'snapshot'"
     )[0]?.t || 0;
     this.lastRegionalPollAt = Number(this.getMetadata<number>('last_regional_poll_at') || 0);
-    // A read endpoint must keep working if a free-tier write limit has been
-    // reached. Alarm scheduling is therefore intentionally non-blocking.
-    this.ctx.waitUntil(this.scheduleNextAlarm());
+    // No alarm here: a fresh Object has no viewers yet. fetch() wakes the
+    // alarm chain when someone connects (see wake()).
   }
 
   private createSchema() {
@@ -144,9 +143,25 @@ export class QuakeHub {
     this.exec(`CREATE INDEX station_frames_time_idx ON station_frames(t)`);
   }
 
+  // Free plan: every alarm counts as a Durable Object request (100k/day), so
+  // the polling loop only runs while somebody is connected.
+  private hasViewers() {
+    return Array.from(this.streamClients).some(client => !client.closed)
+      || Array.from(this.socketClients).some(client => !client.closed);
+  }
+
   private async scheduleNextAlarm() {
+    if (!this.hasViewers()) return;
     try { await this.ctx.storage.setAlarm(Date.now() + ALARM_MS); }
     catch (error) { console.warn('Next alarm could not be stored', error); }
+  }
+
+  // Start the loop if it is not running. Called on every request that implies
+  // a viewer; the first alarm fires almost immediately so data is fresh.
+  private async wake() {
+    try {
+      if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + 500);
+    } catch (error) { console.warn('Alarm wake failed', error); }
   }
 
   private getMetadata<T>(key: string): T | null {
@@ -227,6 +242,7 @@ export class QuakeHub {
     if (request.method !== 'GET') return this.json({ error: 'Method not allowed' }, 405, cors);
 
     if (url.pathname === '/api/earthquakes') {
+      this.ctx.waitUntil(this.wake());
       await this.ensureBootstrapped();
       await this.queueCurrentSourceBatch();
       const limit = parseLimit(url.searchParams.get('limit'), 600, 600);
@@ -253,6 +269,7 @@ export class QuakeHub {
       // repeating the initial snapshot on every EventSource connection.
       const queryCursor = Number(url.searchParams.get('after') || '0');
       const retryCursor = Number(request.headers.get('Last-Event-ID') || '0');
+      this.ctx.waitUntil(this.wake());
       const cursor = Math.max(Number.isFinite(queryCursor) ? queryCursor : 0, Number.isFinite(retryCursor) ? retryCursor : 0);
       return this.eventStream(Math.max(0, cursor), cors);
     }
@@ -261,6 +278,7 @@ export class QuakeHub {
       if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
         return this.json({ error: 'WebSocket upgrade required' }, 426, cors);
       }
+      this.ctx.waitUntil(this.wake());
       await this.ensureBootstrapped();
       await this.queueCurrentSourceBatch();
       return this.liveSocket();

@@ -4,15 +4,15 @@
 
 const STATION_URL = 'https://service.geonet.org.nz/fdsnws/station/1/query?network=NZ&channel=HNZ&level=channel&format=text';
 const WAVEFORM_BASE = 'https://service-nrt.geonet.org.nz/fdsnws/dataselect/1/query';
-export const WINDOW_STEP_MS = 5_000;
-export const WINDOW_LENGTH_MS = 10_000;
+export const WINDOW_STEP_MS = 1_000;
+export const WINDOW_LENGTH_MS = 3_000;
 // 근실시간 서비스의 고주파 채널 지연은 1분 미만으로 안내된다. 그 안에서 20초 뒤처진 구간을 받는다.
 export const WINDOW_LAG_MS = 20_000;
 const STATION_TTL = 24 * 60 * 60;
-const WAVEFORM_TTL = 4;
+const WAVEFORM_TTL = 1;
 const UPSTREAM_TIMEOUT_MS = 8_000;
 
-// 순수 함수(테스트 대상): 모든 방문자가 같은 시간 창을 요청하도록 5초 단위로 맞춘다.
+// 순수 함수(테스트 대상): 모든 방문자가 같은 시간 창을 요청하도록 1초 단위로 맞춘다.
 export const waveformWindow = (now: number) => {
   const end = Math.floor((now - WINDOW_LAG_MS) / WINDOW_STEP_MS) * WINDOW_STEP_MS;
   return { start: end - WINDOW_LENGTH_MS, end };

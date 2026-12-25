@@ -4,7 +4,7 @@ import { waveformWindow, waveformUrl, WINDOW_LAG_MS, WINDOW_LENGTH_MS, WINDOW_ST
 
 test('waveform window is aligned to the step so every visitor shares one cache entry', () => {
   const a = waveformWindow(1_700_000_000_000);
-  const b = waveformWindow(1_700_000_000_000 + 4_000);
+  const b = waveformWindow(1_700_000_000_000 + 800);
   assert.equal(a.end % WINDOW_STEP_MS, 0);
   assert.equal(a.end - a.start, WINDOW_LENGTH_MS);
   assert.ok(a.end <= 1_700_000_000_000 - WINDOW_LAG_MS);

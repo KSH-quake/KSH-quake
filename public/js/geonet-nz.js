@@ -1,4 +1,4 @@
-// 뉴질랜드 GeoNet 강진계(수직 성분)를 지도에 표시한다. Cloudflare Worker가 파형(miniSEED)을 5초 단위 시간 창으로 중계하고,
+// 뉴질랜드 GeoNet 강진계(수직 성분)를 지도에 표시한다. Cloudflare Worker가 파형(miniSEED)을 1초 단위 시간 창으로 중계하고,
 // 해독과 진도 근사는 브라우저가 한다. 설정창에서 켠 동안, 그리고 탭이 보이는 동안만 요청한다(접속자가 없으면 Worker도 일하지 않는다).
 // 값은 수직 성분 가속도만으로 낸 근사 진도이며 공식 진도가 아니다.
 (() => {
@@ -6,9 +6,9 @@
 
     const STORAGE_KEY = 'ksh-geonet-nz';
     const DEFAULT_BASE = 'https://ksh-quake-api.jaikon-kimi.workers.dev';
-    const POLL_MS = 5_000;
-    const RENDER_MS = 2_000;
-    const STALE_MS = 90_000;
+    const POLL_MS = 1_000;
+    const RENDER_MS = 1_000;
+    const STALE_MS = 30_000;
     const WINDOW_SEC = 10;
     const QUIET = 0.5;
 
@@ -152,7 +152,7 @@
         let latest = -Infinity;
         points.forEach(p => { if (p.t > latest) latest = p.t; });
         const recent = points.filter(p => p.t > latest - windowSec * 1000);
-        if (recent.length < 100 || latest - recent.reduce((min, p) => Math.min(min, p.t), Infinity) < 3000) return null;
+        if (recent.length < 80 || latest - recent.reduce((min, p) => Math.min(min, p.t), Infinity) < 2000) return null;
         const mean = recent.reduce((sum, p) => sum + p.v, 0) / recent.length;
         const peak = recent.reduce((max, p) => Math.max(max, Math.abs(p.v - mean)), 0);
         return { gal: (peak / scale) * 100, latestMs: latest };
@@ -172,6 +172,9 @@
     const getMapInstance = () => (typeof map !== 'undefined' ? map : null);
     const readings = new Map();
     const markers = new Map();
+    const buffers = new Map();
+    const badgeLayer = L.layerGroup();
+    const badges = createStationBadgeSet(badgeLayer, { interactive: true, onClick: key => showDetails(key) });
     let stations = new Map();
     let stationsLoaded = false;
     let layer = null;
@@ -222,7 +225,13 @@
         decodeMseed(buffer).forEach((series, key) => {
             const station = stations.get(key);
             if (!station) return;
-            const peak = peakGal(series.points, station.scale);
+            // 시간 창이 겹쳐 오므로 이미 가진 시각 이후의 표본만 붙이고, 최근 WINDOW_SEC초만 남긴다.
+            const buffer = buffers.get(key) || { points: [], lastT: -Infinity };
+            series.points.sort((a, b) => a.t - b.t).forEach(point => { if (point.t > buffer.lastT) { buffer.points.push(point); buffer.lastT = point.t; } });
+            const cutoff = buffer.lastT - WINDOW_SEC * 1000;
+            while (buffer.points.length && buffer.points[0].t < cutoff) buffer.points.shift();
+            buffers.set(key, buffer);
+            const peak = peakGal(buffer.points, station.scale);
             if (!peak) return;
             readings.set(key, { id: station.id, lat: station.lat, lng: station.lng, gal: peak.gal, intensity: intensityFromGal(peak.gal), at });
         });
@@ -246,30 +255,46 @@
         }, delay);
     }
 
+    // 일본·한국 지진계와 같은 모양: 반지름 3의 점 + 진도 1 이상이면 숫자 배지, 눌러서 관측소 상세.
     function render() {
         const instance = getMapInstance();
         if (!instance || !window.L) return;
-        if (!layer) layer = L.layerGroup().addTo(instance);
+        if (!layer) { layer = L.layerGroup().addTo(instance); badgeLayer.addTo(layer); }
         const now = Date.now();
         readings.forEach((reading, key) => {
             if (now - reading.at > STALE_MS) {
                 (markers.get(key) || []).forEach(marker => layer.removeLayer(marker));
-                markers.delete(key); readings.delete(key);
+                markers.delete(key); readings.delete(key); badges.remove(key);
                 return;
             }
-            const quiet = reading.intensity < QUIET;
-            const style = { fillColor: colorFor(reading.intensity), radius: quiet ? 3 : 6, fillOpacity: quiet ? 0.6 : 0.95 };
-            const tip = `뉴질랜드 GeoNet ${reading.id}<br>근사 진도 ${reading.intensity.toFixed(1)} · 최대 ${reading.gal.toFixed(2)} gal`
-                + '<br><small>출처: GeoNet(GNS Science, CC BY 4.0) · 수직 성분 근사값 · 공식 진도 아님</small>';
+            const color = colorFor(reading.intensity);
             const set = markers.get(key);
             if (!set) {
-                markers.set(key, [-360, 0, 360].map(offset => L.circleMarker([reading.lat, reading.lng + offset], {
-                    ...style, color: '#0b0f14', weight: 0.8
-                }).bindTooltip(tip, { direction: 'top' }).addTo(layer)));
-            } else {
-                set.forEach(marker => { marker.setStyle(style); marker.setTooltipContent(tip); });
+                markers.set(key, [-360, 0, 360].map(offset => {
+                    const marker = L.circleMarker([reading.lat, reading.lng + offset], { radius: 3, fillColor: color, color: 'transparent', weight: 0, fillOpacity: 1, interactive: true });
+                    marker.on('click', () => showDetails(key));
+                    layer.addLayer(marker);
+                    return marker;
+                }));
+            } else if (set.color !== color) {
+                set.forEach(marker => marker.setStyle({ fillColor: color }));
             }
+            markers.get(key).color = color;
+            badges.set(key, reading.lat, reading.lng, typeof seismometerIntensityLabel === 'function' ? seismometerIntensityLabel(reading.intensity) : null);
         });
+    }
+
+    function showDetails(key) {
+        const reading = readings.get(key);
+        if (!reading || typeof openDetailPanel !== 'function') return;
+        const escape = typeof escapeHtml === 'function' ? escapeHtml : String;
+        openDetailPanel('지진계 관측소', `
+            <div class="detail-place">🇳🇿 뉴질랜드 지진계 · ${escape(reading.id)}</div>
+            <div class="detail-primary"><span>근사 진도 ${reading.intensity.toFixed(1)}</span><span>갱신 ${new Date(reading.at).toLocaleTimeString('ko-KR', { hour12: false })}</span></div>
+            <dl class="detail-grid">
+                <div><dt>최대 가속도(수직, 최근 ${WINDOW_SEC}초)</dt><dd>${reading.gal.toFixed(2)} gal</dd></div>
+                <div><dt>출처</dt><dd>GeoNet(GNS Science), CC BY 4.0 · 약 20~30초 지연 · 공식 진도 아님</dd></div>
+            </dl>`);
     }
 
     function start() {
@@ -286,7 +311,7 @@
         const instance = getMapInstance();
         if (layer && instance) instance.removeLayer(layer);
         layer = null;
-        markers.clear(); readings.clear();
+        markers.clear(); readings.clear(); buffers.clear(); badges.clear();
     }
 
     function init() {

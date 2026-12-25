@@ -16,18 +16,19 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/sun-typeface/SUITE@2/fonts/static/woff2/SUITE.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/moonspam/NanumSquare@2.0/nanumsquare.css" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" />
-    <link rel="stylesheet" href="public/css/style.css?v=0.39.0" />
+    <link rel="stylesheet" href="public/css/style.css?v=0.40.0" />
 </head>
 <body>
 
 <div id="layout">
     <div id="realtime-clock">
-        <div class="blink-dot"></div>
-        <span id="clock-text">00:00:00</span>
-        <button id="sound-toggle" class="hud-btn" type="button">🔕 알림 꺼짐</button>
-        <button id="marker-toggle" class="hud-btn" type="button">🔵 마커 켜짐</button>
-        <button id="kyoshin-toggle" class="hud-btn" type="button">📡 지진계 꺼짐</button>
-        <button id="settings-btn" class="hud-btn" type="button" aria-haspopup="dialog">⚙ 설정</button>
+        <div class="hud-time"><span class="blink-dot"></span><span id="clock-text">00:00:00</span></div>
+        <div class="hud-actions">
+            <button id="sound-toggle" class="hud-btn" type="button" data-on="false">알림 꺼짐</button>
+            <button id="marker-toggle" class="hud-btn" type="button" data-on="true">마커 켜짐</button>
+            <button id="kyoshin-toggle" class="hud-btn" type="button" data-on="false">지진계 꺼짐</button>
+            <button id="settings-btn" class="hud-btn hud-btn-plain" type="button" aria-haspopup="dialog">설정</button>
+        </div>
     </div>
 
     <div id="toast-container"></div>
@@ -223,9 +224,9 @@
 
         <div id="history-tab" class="content-area active">
             <section id="jma-alert-panel" aria-live="polite" aria-label="일본 쓰나미·장주기지진동 정보" hidden></section>
-            <div id="eew-panel">
-                <div class="eew-title none">발표된 EEW 없음</div>
-            </div>
+            <div id="eew-panel"></div>
+            <div id="eew-board" hidden></div>
+            <button id="eew-return" type="button" data-act="unpeek">EEW 관측점 판으로 돌아가기</button>
 
             <div class="dropdown-menu">
                 <div class="dropdown-header" id="current-filter-label">🌍 지진 필터: 최근 지진(전체 기관) <span style="font-size: 0.7rem;">▼</span></div>
@@ -258,29 +259,6 @@
                 </div>
             </div>
 
-            <div class="list-filter" role="group" aria-label="지진 목록 필터">
-                <label>규모
-                    <select id="filter-min-magnitude">
-                        <option value="0">전체</option>
-                        <option value="2">2.0 이상</option>
-                        <option value="3">3.0 이상</option>
-                        <option value="4">4.0 이상</option>
-                        <option value="5">5.0 이상</option>
-                        <option value="6">6.0 이상</option>
-                    </select>
-                </label>
-                <label>발생 시각
-                    <select id="filter-max-age">
-                        <option value="0">전체(최근 7일)</option>
-                        <option value="1">최근 1시간</option>
-                        <option value="6">최근 6시간</option>
-                        <option value="24">최근 24시간</option>
-                        <option value="72">최근 3일</option>
-                    </select>
-                </label>
-                <button type="button" id="filter-list-reset" hidden>초기화</button>
-            </div>
-
             <div id="history-list"></div>
         </div>
     </div>
@@ -304,39 +282,40 @@
     if (!window.L) document.write('<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>');
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js" defer></script>
-<script src="public/js/constants.js?v=0.39.0"></script>
-<script src="public/js/cloudflare-config.js?v=0.39.0"></script>
-<script src="public/js/utils.js?v=0.39.0"></script>
-<script src="public/js/settings.js?v=0.39.0"></script>
-<script src="public/js/map.js?v=0.39.0"></script>
-<script src="public/js/share.js?v=0.39.0"></script>
-<script src="public/js/shake-detect.js?v=0.39.0"></script>
-<script src="public/js/pwa.js?v=0.39.0"></script>
-<script src="public/js/intensity-display.js?v=0.39.0"></script>
-<script src="public/js/region-badges.js?v=0.39.0"></script>
-<script src="public/js/jma-intensity.js?v=0.39.0"></script>
-<script src="public/js/intensity-estimate.js?v=0.39.0"></script>
-<script src="public/js/regional-intensity.js?v=0.39.0"></script>
-<script src="public/js/tw-intensity.js?v=0.39.0"></script>
-<script src="public/js/kr-intensity.js?v=0.39.0"></script>
-<script src="public/js/plate-boundaries.js?v=0.39.0"></script>
-<script src="public/js/region-borders.js?v=0.39.0"></script>
-<script src="public/js/seismic-stations.js?v=0.39.0"></script>
-<script src="public/js/seisjs.js?v=0.39.0"></script>
-<script src="public/js/exptech-rts.js?v=0.39.0"></script>
-<script src="public/js/borders-map.js?v=0.39.0"></script>
-<script src="public/js/ui.js?v=0.39.0"></script>
-<script src="public/js/api.js?v=0.39.0"></script>
-<script src="public/js/cloudflare-earthquakes.js?v=0.39.0"></script>
-<script src="public/js/source-status.js?v=0.39.0"></script>
-<script src="public/js/settings-dialog.js?v=0.39.0"></script>
-<script src="public/js/mobile-nav.js?v=0.39.0"></script>
-<script src="public/js/tsunami-coast.js?v=0.39.0"></script>
-<script src="public/js/jma-alerts.js?v=0.39.0"></script>
-<script src="public/js/eew.js?v=0.39.0"></script>
-<script src="public/js/kyoshin.js?v=0.39.0"></script>
-<script src="public/js/place-translate.js?v=0.39.0"></script>
-<script src="public/js/main.js?v=0.39.0"></script>
-<script src="public/js/tw.js?v=0.39.0"></script>
+<script src="public/js/constants.js?v=0.40.0"></script>
+<script src="public/js/cloudflare-config.js?v=0.40.0"></script>
+<script src="public/js/utils.js?v=0.40.0"></script>
+<script src="public/js/settings.js?v=0.40.0"></script>
+<script src="public/js/map.js?v=0.40.0"></script>
+<script src="public/js/share.js?v=0.40.0"></script>
+<script src="public/js/shake-detect.js?v=0.40.0"></script>
+<script src="public/js/pwa.js?v=0.40.0"></script>
+<script src="public/js/intensity-display.js?v=0.40.0"></script>
+<script src="public/js/region-badges.js?v=0.40.0"></script>
+<script src="public/js/jma-intensity.js?v=0.40.0"></script>
+<script src="public/js/intensity-estimate.js?v=0.40.0"></script>
+<script src="public/js/regional-intensity.js?v=0.40.0"></script>
+<script src="public/js/tw-intensity.js?v=0.40.0"></script>
+<script src="public/js/kr-intensity.js?v=0.40.0"></script>
+<script src="public/js/plate-boundaries.js?v=0.40.0"></script>
+<script src="public/js/region-borders.js?v=0.40.0"></script>
+<script src="public/js/seismic-stations.js?v=0.40.0"></script>
+<script src="public/js/seisjs.js?v=0.40.0"></script>
+<script src="public/js/exptech-rts.js?v=0.40.0"></script>
+<script src="public/js/borders-map.js?v=0.40.0"></script>
+<script src="public/js/ui.js?v=0.40.0"></script>
+<script src="public/js/api.js?v=0.40.0"></script>
+<script src="public/js/cloudflare-earthquakes.js?v=0.40.0"></script>
+<script src="public/js/source-status.js?v=0.40.0"></script>
+<script src="public/js/settings-dialog.js?v=0.40.0"></script>
+<script src="public/js/mobile-nav.js?v=0.40.0"></script>
+<script src="public/js/tsunami-coast.js?v=0.40.0"></script>
+<script src="public/js/jma-alerts.js?v=0.40.0"></script>
+<script src="public/js/eew.js?v=0.40.0"></script>
+<script src="public/js/eew-board.js?v=0.40.0"></script>
+<script src="public/js/kyoshin.js?v=0.40.0"></script>
+<script src="public/js/place-translate.js?v=0.40.0"></script>
+<script src="public/js/main.js?v=0.40.0"></script>
+<script src="public/js/tw.js?v=0.40.0"></script>
 </body>
 </html>

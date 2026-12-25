@@ -1,5 +1,5 @@
 // 앱 버전. CHANGELOG.md 맨 위 항목과 같아야 한다(test/version.test.js가 확인).
-window.KSH_VERSION = '0.39.0';
+window.KSH_VERSION = '0.40.0';
     let currentFilter = 'all';
     // Empty means the unified feed. Otherwise these keys are ORed together.
     const selectedFilterKeys = new Set();
@@ -47,39 +47,11 @@ window.KSH_VERSION = '0.39.0';
             .filter(Boolean);
     }
 
-    // 출처 말고도 규모·발생 시각으로 목록을 거른다. 설정은 이 브라우저에 저장한다.
-    const LIST_FILTER_STORAGE_KEY = 'ksh-quake-list-filter-v1';
+    // 규모·발생 시각 필터는 없앴다(출처 필터만 남음). 예전에 저장해 둔 값이 목록을 몰래 거르지 않도록 지운다.
+    try { localStorage.removeItem('ksh-quake-list-filter-v1'); } catch (error) { /* 저장소 사용 불가 */ }
     const quakeListFilter = { minMagnitude: 0, maxAgeHours: 0 };
-    try {
-        const saved = JSON.parse(localStorage.getItem(LIST_FILTER_STORAGE_KEY) || 'null');
-        if (saved && Number.isFinite(saved.minMagnitude)) quakeListFilter.minMagnitude = Math.max(0, saved.minMagnitude);
-        if (saved && Number.isFinite(saved.maxAgeHours)) quakeListFilter.maxAgeHours = Math.max(0, saved.maxAgeHours);
-    } catch (error) { /* 저장소 사용 불가 또는 손상: 기본값 사용 */ }
-
-    function saveQuakeListFilter() {
-        try { localStorage.setItem(LIST_FILTER_STORAGE_KEY, JSON.stringify(quakeListFilter)); } catch (error) { /* ignore */ }
-    }
-
-    function isQuakeListFilterActive() {
-        return quakeListFilter.minMagnitude > 0 || quakeListFilter.maxAgeHours > 0;
-    }
-
-    function quakeListFilterSignature() {
-        return `${quakeListFilter.minMagnitude}:${quakeListFilter.maxAgeHours}`;
-    }
-
-    function matchesListFilter(earthquake) {
-        if (quakeListFilter.minMagnitude > 0) {
-            const hasMagnitude = earthquake.mag !== null && earthquake.mag !== undefined && earthquake.mag !== '';
-            const magnitude = Number(earthquake.mag);
-            if (!hasMagnitude || !Number.isFinite(magnitude) || magnitude < quakeListFilter.minMagnitude) return false;
-        }
-        if (quakeListFilter.maxAgeHours > 0) {
-            const time = earthquake.time instanceof Date ? earthquake.time.getTime() : new Date(earthquake.time).getTime();
-            if (!Number.isFinite(time) || Date.now() - time > quakeListFilter.maxAgeHours * 3600 * 1000) return false;
-        }
-        return true;
-    }
+    function quakeListFilterSignature() { return '0:0'; }
+    function matchesListFilter() { return true; }
 
     function matchesSelectedFilters(earthquake) {
         const selectedSources = getSelectedFilterSources();

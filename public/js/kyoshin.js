@@ -1055,18 +1055,16 @@ function closeKyoshinSocket() {
 document.getElementById('kyoshin-toggle').addEventListener('click', function() {
     isKyoshinEnabled = !isKyoshinEnabled;
     if (isKyoshinEnabled) {
-        this.innerText = '📡 지진계 켜짐';
-        this.style.color = '#17DF69';
-        this.style.borderColor = '#17DF69';
+        this.innerText = '지진계 켜짐';
+        this.dataset.on = 'true';
 
         map.addLayer(kyoshinLayerGroup);
         updateKyoshinMarkerSize();
         openKyoshinSocket();
         startJapanSeismometers();
     } else {
-        this.innerText = '📡 지진계 꺼짐';
-        this.style.color = '#888';
-        this.style.borderColor = 'var(--border)';
+        this.innerText = '지진계 꺼짐';
+        this.dataset.on = 'false';
 
         map.removeLayer(kyoshinLayerGroup);
         // Pending old points belong to the same layer group and their timers
@@ -1085,3 +1083,26 @@ document.getElementById('kyoshin-toggle').addEventListener('click', function() {
 // ============================================
 // 실시간 지진계 처리 파트 끝
 // ============================================
+
+// EEW 화면(eew-board.js)이 부르는 "지금 흔들리는 관측점" 공급자. 진도 0.5(표시 1) 이상만 돌려준다.
+(window.KSH_LIVE = window.KSH_LIVE || { providers: [] }).providers.push(function kyoshinLiveStations() {
+    const out = [];
+    const bo = kyoshinReadings.BO;
+    if (Array.isArray(bo.shindo)) {
+        bo.shindo.forEach((shindo, index) => {
+            if (!(shindo >= 0.5) || (bo.ignored && bo.ignored[index])) return;
+            const key = kyoshinJapanStationKeyBySourceIndex[index];
+            const meta = key && kyoshinStationMetadata.BO.get(key);
+            if (!meta) return;
+            out.push({ system: 'jma', value: shindo, label: seismometerIntensityLabel(shindo), color: getJapanSeismometerColor(shindo), region: meta.region || '', name: meta.name || '' });
+        });
+    }
+    kyoshinReadings.KS.forEach((mmi, index) => {
+        const value = getKoreaSeismometerIntensity(mmi);
+        if (!(value >= 0.5)) return;
+        const meta = kyoshinStationMetadata.KS[index];
+        if (!meta) return;
+        out.push({ system: 'kma', value, label: seismometerIntensityLabel(value), color: getKoreaSeismometerColor(mmi), region: meta.region || '', name: meta.name || '' });
+    });
+    return out;
+});

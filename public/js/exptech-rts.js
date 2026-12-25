@@ -85,6 +85,16 @@
         return new Response(stream).text();
     }
 
+    (window.KSH_LIVE = window.KSH_LIVE || { providers: [] }).providers.push(() => {
+        const now = Date.now();
+        const out = [];
+        readings.forEach((reading, id) => {
+            if (now - reading.at > 10_000 || !(reading.intensity >= 0.5)) return;
+            out.push({ system: 'jma', value: reading.intensity, label: typeof seismometerIntensityLabel === 'function' ? seismometerIntensityLabel(reading.intensity) : String(Math.round(reading.intensity)), color: colorFor(reading.intensity), region: '대만 TREM', name: id });
+        });
+        return out;
+    });
+
     function readPreference() { try { return localStorage.getItem(STORAGE_KEY) === '1'; } catch (error) { return false; } }
     function savePreference(on) { try { localStorage.setItem(STORAGE_KEY, on ? '1' : '0'); } catch (error) { /* 저장 불가 */ } }
 

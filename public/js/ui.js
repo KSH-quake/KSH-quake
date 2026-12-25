@@ -1,9 +1,8 @@
     // 저장된 설정(localStorage)이 켜짐이면 버튼 표시도 처음부터 켜짐으로 맞춘다.
     const soundButton = document.getElementById('sound-toggle');
     function paintSoundButton() {
-        soundButton.innerText = isSoundEnabled ? '🔔 알림 켜짐' : '🔕 알림 꺼짐';
-        soundButton.style.color = isSoundEnabled ? '#00C851' : '#888';
-        soundButton.style.borderColor = isSoundEnabled ? '#00C851' : 'var(--border)';
+        soundButton.innerText = isSoundEnabled ? '알림 켜짐' : '알림 꺼짐';
+        soundButton.dataset.on = String(isSoundEnabled);
     }
     paintSoundButton();
     soundButton.addEventListener('click', function() {
@@ -15,15 +14,8 @@
     });
     document.getElementById('marker-toggle').addEventListener('click', function() {
         isMarkersVisible = !isMarkersVisible;
-        if (isMarkersVisible) {
-            this.innerText = '🔵 마커 켜짐';
-            this.style.color = 'var(--accent)';
-            this.style.borderColor = 'var(--accent)';
-        } else {
-            this.innerText = '⚪ 마커 꺼짐';
-            this.style.color = '#888';
-            this.style.borderColor = 'var(--border)';
-        }
+        this.innerText = isMarkersVisible ? '마커 켜짐' : '마커 꺼짐';
+        this.dataset.on = String(isMarkersVisible);
         updateMarkerVisibility();
     });
     // Space toggles a clean monitoring view. Do not intercept Space while a
@@ -410,46 +402,6 @@
     selectedFilterKeys.clear();
     updateFilterControls();
 
-    // 규모·기간 필터: 바뀌면 이미 받은 목록만 다시 그린다.
-    function updateQuakeListFilterControls() {
-        const magnitudeSelect = document.getElementById('filter-min-magnitude');
-        const ageSelect = document.getElementById('filter-max-age');
-        const resetButton = document.getElementById('filter-list-reset');
-        if (!magnitudeSelect || !ageSelect || !resetButton) return;
-        magnitudeSelect.value = String(quakeListFilter.minMagnitude);
-        ageSelect.value = String(quakeListFilter.maxAgeHours);
-        // 저장된 값이 선택지에 없으면 전체로 되돌린다.
-        if (magnitudeSelect.value !== String(quakeListFilter.minMagnitude)) { quakeListFilter.minMagnitude = 0; magnitudeSelect.value = '0'; }
-        if (ageSelect.value !== String(quakeListFilter.maxAgeHours)) { quakeListFilter.maxAgeHours = 0; ageSelect.value = '0'; }
-        resetButton.hidden = !isQuakeListFilterActive();
-    }
-
-    function applyQuakeListFilter() {
-        saveQuakeListFilter();
-        updateQuakeListFilterControls();
-        visibleEarthquakeCount = earthquakePageSize;
-        lastLatestEqId = null;
-        fetchUnifiedData({ force: true });
-    }
-
-    const magnitudeFilterSelect = document.getElementById('filter-min-magnitude');
-    const ageFilterSelect = document.getElementById('filter-max-age');
-    if (magnitudeFilterSelect && ageFilterSelect) {
-        magnitudeFilterSelect.addEventListener('change', () => {
-            quakeListFilter.minMagnitude = Number(magnitudeFilterSelect.value) || 0;
-            applyQuakeListFilter();
-        });
-        ageFilterSelect.addEventListener('change', () => {
-            quakeListFilter.maxAgeHours = Number(ageFilterSelect.value) || 0;
-            applyQuakeListFilter();
-        });
-        document.getElementById('filter-list-reset').addEventListener('click', () => {
-            quakeListFilter.minMagnitude = 0;
-            quakeListFilter.maxAgeHours = 0;
-            applyQuakeListFilter();
-        });
-        updateQuakeListFilterControls();
-    }
     let lastAutoSelectedEarthquakeId = null;
     // 지금 선택한 지진이 최신이면 새 지진이 올 때 따라가고, 옛 지진을 골라 두었으면 그대로 두고 "새 지진 +N"만 알린다.
     let followLatest = true;
@@ -560,7 +512,7 @@
             clearEarthquakeMarkers();
             const selectedSources = getSelectedFilterSources();
             const sourceText = selectedSources.length ? `선택 기관(${selectedSources.join(', ')})` : '선택한 기관';
-            const filterText = isQuakeListFilterActive() ? '<br><small>규모·기간 필터에 맞는 지진이 없을 수 있습니다. 필터를 초기화해 보세요.</small>' : '';
+            const filterText = '';
             listEl.innerHTML = `<div id="no-data"><strong style="color:#fff;">최근 지진 데이터 없음</strong><br><small>${sourceText}의 최근 7일 발표를 수신 중이거나 발표가 없습니다.</small>${filterText}</div>`;
             return;
         }

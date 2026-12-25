@@ -117,7 +117,9 @@
 
         if (!eew) {
             panel.className = '';
-            panel.innerHTML = `<div class="eew-title none">발표된 EEW 없음</div>`;
+            panel.innerHTML = '';
+            document.body.classList.remove('eew-active', 'eew-peek');
+            window.dispatchEvent(new CustomEvent('ksh:eew', { detail: { eew: null } }));
             clearWaves();
             lastEewKey = null;
             eewFollowing = false;
@@ -145,6 +147,9 @@
         }
 
         panel.className = 'active';
+        if (!document.body.classList.contains('eew-active')) document.body.classList.remove('eew-peek');
+        document.body.classList.add('eew-active');
+        window.dispatchEvent(new CustomEvent('ksh:eew', { detail: { eew } }));
 
         const magNumber = String(eew.mag).replace(/^M\s*/, '');
         const reportLabel = eew.isFinal ? '최종보' : `제 ${eew.reportNum}보`;

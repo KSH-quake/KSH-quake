@@ -29,22 +29,39 @@
     let legendElement = null;
     let legendControl = null;
 
+    // 세로 범례: 왼쪽은 기상청(MMI) 계급, 오른쪽은 일본 기상청(JMA) 계급. 둘은 근사 대응이다.
+    const LEGEND_ROWS = [
+        ['Ⅹ+', '7', '#7b2cbf', '#ffffff'], ['Ⅸ', '6+', '#a3166f', '#ffffff'], ['Ⅷ', '6-', '#d81b60', '#ffffff'],
+        ['Ⅶ', '5+', '#f0344f', '#ffffff'], ['Ⅵ', '5-', '#ff7a45', '#1f0a00'], ['Ⅴ', '4', '#ffb347', '#1f1200'],
+        ['Ⅳ', '3', '#d9dc45', '#171a00'], ['Ⅲ', '2', '#62d66b', '#06140a'], ['Ⅱ', '1', '#55a7ff', '#06111f'],
+        ['Ⅰ', '0', '#5b6772', '#e6edf1']
+    ];
+    const LEGEND_COLLAPSE_KEY = 'ksh-legend-collapsed';
+
     function renderLegend() {
         if (!legendElement) return;
-        legendElement.hidden = visibleBy.size === 0;
+        legendElement.hidden = false; // 범례는 늘 보인다(접을 수는 있다).
     }
 
     function ensureLegend() {
-        if (legendControl || typeof map === 'undefined' || !map || !window.L) return;
+        if (legendControl || typeof map === 'undefined' || !map || !window.L) return false;
         const Control = L.Control.extend({
             options: { position: 'bottomright' },
             onAdd() {
                 const element = L.DomUtil.create('div', 'intensity-legend');
-                element.hidden = true;
                 element.setAttribute('role', 'img');
-                element.setAttribute('aria-label', '진도 범례 1, 2, 3, 4, 5-, 5+, 6-, 6+, 7');
-                element.innerHTML = `<span class="intensity-legend-title">진도</span>${LEGEND.map(([label, color, text]) =>
-                    `<span class="intensity-legend-chip" style="background:${color};color:${text}">${label}</span>`).join('')}`;
+                element.setAttribute('aria-label', '진도 범례: 기상청 계급과 일본 기상청 계급의 대응');
+                element.title = '기상청(왼쪽)과 일본 기상청(오른쪽) 진도 계급은 근사 대응입니다. 눌러서 접고 펼 수 있습니다.';
+                let collapsed = false;
+                try { collapsed = localStorage.getItem(LEGEND_COLLAPSE_KEY) === '1' || (window.innerWidth <= 820 && localStorage.getItem(LEGEND_COLLAPSE_KEY) === null); } catch (error) { /* 기본 펼침 */ }
+                element.classList.toggle('collapsed', collapsed);
+                element.innerHTML = '<div class="il-head"><span>KMA</span><span>JMA</span></div>'
+                    + LEGEND_ROWS.map(([kma, jma, color, text]) => `<div class="il-row"><span class="il-k">${kma}</span><span class="il-j" style="background:${color};color:${text}">${jma}</span></div>`).join('');
+                element.addEventListener('click', () => {
+                    const next = !element.classList.contains('collapsed');
+                    element.classList.toggle('collapsed', next);
+                    try { localStorage.setItem(LEGEND_COLLAPSE_KEY, next ? '1' : '0'); } catch (error) { /* 저장 불가 */ }
+                });
                 L.DomEvent.disableClickPropagation(element);
                 legendElement = element;
                 return element;
@@ -52,7 +69,14 @@
         });
         legendControl = new Control().addTo(map);
         renderLegend();
+        return true;
     }
+
+    // 지도는 map.js에서 만들어지므로 준비될 때까지 잠깐 기다렸다가 범례를 붙인다.
+    (function waitForMap(tries) {
+        if (ensureLegend() || tries <= 0) return;
+        setTimeout(() => waitForMap(tries - 1), 300);
+    })(40);
 
     window.KSH_INTENSITY_DISPLAY = {
         VALID,

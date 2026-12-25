@@ -29,31 +29,27 @@
             border-radius: 8px; background: rgba(15, 15, 18, 0.94); color: #feca57;
             text-align: center; font-size: 0.85rem; line-height: 1.55; box-sizing: border-box;
         }
+        /* 시계와 토글 버튼: 시계 블록 | 구분선 | 상태점이 있는 작은 토글들 */
         #realtime-clock {
             position: absolute; top: 14px; right: 14px; z-index: 2000;
-            background: rgba(10, 15, 19, 0.86); color: var(--text);
-            padding: 6px 6px 6px 14px; border-radius: 10px; border: 1px solid var(--border);
-            font-size: 1.15rem; font-weight: 700; letter-spacing: 0.02em; font-variant-numeric: tabular-nums;
+            display: flex; align-items: stretch;
+            background: rgba(10, 15, 19, 0.88); color: var(--text);
+            border-radius: 10px; border: 1px solid var(--border); overflow: hidden;
             box-shadow: 0 6px 20px rgba(0,0,0,0.45); backdrop-filter: blur(8px);
-            display: flex; align-items: center; gap: 6px;
         }
-        #clock-text { margin-right: 6px; }
+        .hud-time { display: flex; align-items: center; gap: 8px; padding: 0 14px; font-family: var(--font-display); font-size: 1.05rem; font-weight: 800; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; border-right: 1px solid var(--border); }
+        #clock-text { min-width: 5.2ch; }
+        .hud-actions { display: flex; align-items: center; gap: 2px; padding: 4px; }
         .hud-btn {
-            padding: 5px 10px; border-radius: 7px; border: 1px solid var(--border); background: rgba(255,255,255,0.04);
-            color: #8a9ba7; font-size: 0.76rem; font-weight: 600; cursor: pointer; white-space: nowrap;
-            transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+            display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 7px; border: 0; background: transparent;
+            color: var(--muted); font: 600 0.76rem var(--font); cursor: pointer; white-space: nowrap;
+            transition: background 0.15s ease, color 0.15s ease;
         }
-        #degraded-notice { margin: 6px 0 0; padding: 7px 10px; border-left: 3px solid #ffbb33; background: rgba(255,187,51,0.08); color: #e9d3a2; font-size: 0.74rem; line-height: 1.5; }
-        #degraded-notice[hidden] { display: none; }
-        .source-status-summary { padding: 8px 12px; color: var(--muted); font-size: 0.76rem; }
-        .source-status-row { display: grid; grid-template-columns: 10px 76px 50px 1fr; gap: 4px 8px; align-items: baseline; padding: 6px 12px; border-top: 1px solid var(--border); font-size: 0.78rem; }
-        .source-status-row strong { font-weight: 600; }
-        .source-status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--live); align-self: center; }
-        .source-status-row.fail .source-status-dot { background: #ff4444; }
-        .source-status-count, .source-status-when { color: var(--muted); }
-        .source-status-error { grid-column: 2 / -1; color: #ff9c9c; font-size: 0.72rem; word-break: break-word; }
-        .hud-btn:hover { background: rgba(255,255,255,0.10); }
-        #marker-toggle { color: var(--accent); border-color: var(--accent); }
+        .hud-btn::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #55636f; flex: none; }
+        .hud-btn[data-on="true"] { color: var(--text); }
+        .hud-btn[data-on="true"]::before { background: var(--live); box-shadow: 0 0 6px var(--live); }
+        .hud-btn-plain::before { display: none; }
+        .hud-btn:hover { background: rgba(255,255,255,0.08); }
         .blink-dot { width: 8px; height: 8px; background: var(--live); border-radius: 50%; box-shadow: 0 0 8px var(--live); animation: blink 1.4s ease-in-out infinite; }
         @keyframes blink { 0% { opacity: 1; } 50% { opacity: 0.3; } 100% { opacity: 1; } }
 
@@ -93,13 +89,13 @@
         body.minimal-monitor-mode #eew-panel,
         body.minimal-monitor-mode .dropdown-menu,
         body.minimal-monitor-mode #toast-container,
-        body.minimal-monitor-mode #realtime-clock > :not(#clock-text),
+        body.minimal-monitor-mode .hud-actions,
         body.minimal-monitor-mode .leaflet-control-zoom {
             display: none;
         }
         body.minimal-monitor-mode .header { padding: 10px 14px; }
         body.minimal-monitor-mode .header h1 { margin: 0; font-size: 1.05rem; }
-        body.minimal-monitor-mode #realtime-clock { padding: 7px 10px; gap: 0; }
+        body.minimal-monitor-mode .hud-time { padding: 7px 12px; border-right: 0; }
         body.minimal-monitor-mode #history-list { padding-top: 6px; }
         body.minimal-monitor-mode #earthquake-detail-panel { display: none; }
         body.minimal-monitor-mode #station-replay-panel { display: none; }
@@ -355,20 +351,6 @@
         .eew-revision-wrap > summary::-webkit-details-marker { display: none; }
         .eew-title.none { padding: 8px 12px; }
 
-        /* 규모·시간 필터 */
-        .list-filter { display: flex; align-items: flex-end; gap: 8px; margin: 8px 14px 0; flex-shrink: 0; }
-        .list-filter label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 0.68rem; font-weight: 600; }
-        .list-filter select {
-            width: 100%; padding: 7px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--raised);
-            color: var(--text); font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer;
-        }
-        .list-filter select:hover { border-color: var(--border-strong); }
-        .list-filter button {
-            flex: none; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--accent); background: rgba(255, 255, 255, 0.08);
-            color: var(--accent); font-size: 0.74rem; font-weight: 700; cursor: pointer;
-        }
-        .list-filter button[hidden] { display: none; }
-        .list-filter button:hover { background: rgba(255, 255, 255, 0.16); }
 
         .record-detail { grid-column: 1 / -1; padding: 9px; border-top: 1px solid var(--border); background: rgba(0, 0, 0, 0.30); cursor: default; animation: revealRecordDetail 0.18s ease-out; }
         .record-detail[hidden] { display: none; }
@@ -477,7 +459,8 @@
             #sidebar-resizer { display: none; }
             #map { width: 100%; height: auto; min-height: 0; flex: 1 1 auto; }
             #toast-container { left: 15px; top: 70px; }
-            #realtime-clock { top: 10px; right: 10px; max-width: calc(100vw - 20px); flex-wrap: wrap; justify-content: flex-end; font-size: 1rem; }
+            #realtime-clock { top: 10px; right: 10px; max-width: calc(100vw - 20px); flex-wrap: wrap; justify-content: flex-end; }
+            .hud-time { padding: 6px 12px; }
             #earthquake-detail-panel { left: 12px; right: 12px; bottom: calc(var(--mnav-h) + 12px); width: auto; }
             #station-replay-panel { left: 12px; right: 12px; top: 12px; width: auto; }
             .settings-grid { grid-template-columns: 1fr; }
@@ -619,15 +602,21 @@
 }
 .new-quake-banner:hover { background: #383838; }
 
-/* 진도 범례(일본·대만 공통, 지도 오른쪽 아래) */
+/* 진도 범례: 세로 두 열(KMA | JMA), 지도 오른쪽 아래 */
 .intensity-legend {
-    display: flex; align-items: center; gap: 3px; margin: 0 8px 22px 0; padding: 6px 8px;
+    margin: 0 8px 22px 0; padding: 6px 7px 7px; width: 74px; box-sizing: border-box; cursor: pointer;
     border: 1px solid var(--border-strong); border-radius: 10px; background: rgba(16, 23, 29, 0.92);
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); backdrop-filter: blur(6px);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); backdrop-filter: blur(6px); user-select: none;
 }
 .intensity-legend[hidden] { display: none; }
-.intensity-legend-title { margin-right: 4px; color: #9fb0bf; font-size: 0.66rem; font-weight: 700; }
-.intensity-legend-chip { min-width: 24px; padding: 3px 4px; border-radius: 4px; text-align: center; font-size: 0.66rem; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.il-head, .il-row { display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; column-gap: 6px; }
+.il-head { margin-bottom: 4px; color: #9fb0bf; font: 800 0.6rem var(--font); letter-spacing: 0.04em; text-align: center; }
+.il-k { display: flex; align-items: center; justify-content: center; color: #b7a9c9; font: 700 0.7rem var(--font); }
+.il-j { display: flex; align-items: center; justify-content: center; height: 20px; font: 800 0.72rem var(--font-display); font-variant-numeric: tabular-nums; }
+.il-head + .il-row .il-j { border-radius: 4px 4px 0 0; }
+.il-row:last-of-type .il-j { border-radius: 0 0 4px 4px; }
+.intensity-legend.collapsed .il-row { display: none; }
+.intensity-legend.collapsed .il-head { margin-bottom: 0; }
 .kyo-badge { border-width: max(1px, calc(var(--kyo-badge-size, 16px) * 0.07)); }
 
 /* 일본 쓰나미·장주기지진동 정보 패널 */
@@ -660,3 +649,24 @@
         .share-control button { appearance: none; background: transparent; border: 0; color: var(--text); font: 700 0.78rem var(--font); padding: 7px 10px; cursor: pointer; }
         .share-control button + button { border-left: 1px solid var(--border); }
         .share-control button:hover { background: var(--raised-hover); }
+
+        /* EEW가 발표되면 목록 자리를 EEW 전용 판으로 바꾼다 */
+        #eew-panel:empty { display: none; }
+        #eew-board { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 8px 14px 14px; padding: 12px; border-radius: 10px; background: var(--raised); border: 1px solid var(--border); }
+        #eew-board[hidden] { display: none; }
+        body.eew-active:not(.eew-peek) .dropdown-menu, body.eew-active:not(.eew-peek) #history-list { display: none; }
+        body.eew-active.eew-peek #eew-board { display: none; }
+        #eew-return { display: none; margin: 8px 14px 0; padding: 8px 10px; border-radius: 8px; border: 1px solid #ff4444; background: rgba(204, 0, 0, 0.14); color: var(--text); font: 700 0.78rem var(--font); cursor: pointer; }
+        body.eew-active.eew-peek #eew-return { display: block; }
+        .eew-board-head { display: flex; align-items: center; gap: 8px; }
+        .eew-board-head strong { font-size: 0.92rem; }
+        .eew-board-elapsed { margin-left: auto; color: #ffb4b4; font: 800 0.8rem var(--font-display); font-variant-numeric: tabular-nums; }
+        .eew-st-action { padding: 5px 9px; border-radius: 7px; border: 1px solid var(--border-strong); background: rgba(255,255,255,0.05); color: var(--text); font: 600 0.72rem var(--font); cursor: pointer; }
+        .eew-st-action:hover { background: rgba(255,255,255,0.12); }
+        .eew-board-sub { margin: 6px 0 8px; color: var(--muted); font-size: 0.74rem; }
+        .eew-st-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+        .eew-st-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 3px 6px 3px 3px; border-radius: 6px; background: rgba(255,255,255,0.03); font-size: 0.78rem; }
+        .eew-st-badge { display: flex; align-items: center; justify-content: center; height: 22px; border-radius: 5px; color: #0b1220; font: 800 0.78rem var(--font-display); mix-blend-mode: normal; text-shadow: 0 0 2px rgba(255,255,255,0.35); }
+        .eew-st-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .eew-st-val { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.72rem; }
+        .eew-st-empty, .eew-st-more { margin: 10px 0 8px; color: var(--muted); font-size: 0.78rem; line-height: 1.5; }

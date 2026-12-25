@@ -10,7 +10,6 @@
     const RENDER_MS = 1_000;
     const STALE_MS = 30_000;
     const WINDOW_SEC = 10;
-    const QUIET = 0.5;
 
     // 순수 함수(테스트 대상): FDSN station 서비스(level=channel, format=text)에서 관측점별 수직 가속도 채널을 뽑는다.
     // 열: Network|Station|Location|Channel|Latitude|Longitude|Elevation|Depth|Azimuth|Dip|SensorDescription|Scale|ScaleFreq|ScaleUnits|SampleRate|StartTime|EndTime
@@ -164,7 +163,34 @@
         return Math.max(-3, Math.min(7, 2 * Math.log10(gal) + 0.94));
     }
 
-    const api = { parseStationText, parseRecord, decodeMseed, peakGal, intensityFromGal };
+    // 대만 지진계(tw.js)와 같은 PGA(gal) 임계값 색상표. [하한 gal, 색]을 오름차순으로 두고 맞는 마지막 칸을 쓴다.
+    const PGA_COLORS = [
+        [0.001, '#0006D2'], [0.2, '#0064E1'], [0.35, '#00A4AD'], [0.5, '#00C096'], [0.66, '#99FE16'], [0.8, '#E9FF03'],
+        [1.0, '#FCFF00'], [1.5, '#FFF000'], [2.5, '#FFE000'], [4.0, '#ffd900'], [8.0, '#ffa600'], [11.0, '#ff9900'],
+        [25.0, '#ff7300'], [75.0, '#ff4800'], [80.0, '#FC3100'], [140.0, '#F60500'], [340.0, '#CD0000'], [600.0, '#B20000']
+    ];
+    function pgaColor(gal) {
+        if (!(gal >= PGA_COLORS[0][0])) return 'transparent';
+        let color = PGA_COLORS[0][1];
+        PGA_COLORS.forEach(([from, value]) => { if (gal >= from) color = value; });
+        return color;
+    }
+
+    // 대만 중앙기상서 가속도 계급(진도 1 이상만 숫자 배지).
+    function pgaLabel(gal) {
+        if (!Number.isFinite(gal) || gal < 0.8) return null;
+        if (gal < 2.5) return '1';
+        if (gal < 8) return '2';
+        if (gal < 25) return '3';
+        if (gal < 80) return '4';
+        if (gal < 140) return '5-';
+        if (gal < 250) return '5+';
+        if (gal < 440) return '6-';
+        if (gal < 800) return '6+';
+        return '7';
+    }
+
+    const api = { pgaColor, pgaLabel, parseStationText, parseRecord, decodeMseed, peakGal, intensityFromGal };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (typeof window === 'undefined') return;
     window.KSH_GEONET_NZ = api;
@@ -187,18 +213,12 @@
     function readPreference() { try { return localStorage.getItem(STORAGE_KEY) === '1'; } catch (error) { return false; } }
     function savePreference(on) { try { localStorage.setItem(STORAGE_KEY, on ? '1' : '0'); } catch (error) { /* 저장 불가 */ } }
 
-    function colorFor(intensity) {
-        if (intensity < QUIET) return '#6b7785';
-        if (typeof getJapanSeismometerColor === 'function') return getJapanSeismometerColor(intensity);
-        return intensity >= 4 ? '#e5383b' : intensity >= 2 ? '#ffd23f' : '#4dabf7';
-    }
-
     (window.KSH_LIVE = window.KSH_LIVE || { providers: [] }).providers.push(() => {
         const now = Date.now();
         const out = [];
         readings.forEach((reading, key) => {
-            if (now - reading.at > 30_000 || !(reading.intensity >= 0.5)) return;
-            out.push({ system: 'jma', value: reading.intensity, label: typeof seismometerIntensityLabel === 'function' ? seismometerIntensityLabel(reading.intensity) : String(Math.round(reading.intensity)), color: colorFor(reading.intensity), region: '뉴질랜드 GeoNet', name: reading.id || key });
+            if (now - reading.at > 30_000 || !pgaLabel(reading.gal)) return;
+            out.push({ system: 'jma', value: reading.intensity, label: pgaLabel(reading.gal), color: pgaColor(reading.gal), region: '뉴질랜드 GeoNet', name: reading.id || key });
         });
         return out;
     });
@@ -267,7 +287,7 @@
                 markers.delete(key); readings.delete(key); badges.remove(key);
                 return;
             }
-            const color = colorFor(reading.intensity);
+            const color = pgaColor(reading.gal);
             const set = markers.get(key);
             if (!set) {
                 markers.set(key, [-360, 0, 360].map(offset => {
@@ -280,7 +300,7 @@
                 set.forEach(marker => marker.setStyle({ fillColor: color }));
             }
             markers.get(key).color = color;
-            badges.set(key, reading.lat, reading.lng, typeof seismometerIntensityLabel === 'function' ? seismometerIntensityLabel(reading.intensity) : null);
+            badges.set(key, reading.lat, reading.lng, pgaLabel(reading.gal));
         });
     }
 
@@ -290,9 +310,9 @@
         const escape = typeof escapeHtml === 'function' ? escapeHtml : String;
         openDetailPanel('지진계 관측소', `
             <div class="detail-place">🇳🇿 뉴질랜드 지진계 · ${escape(reading.id)}</div>
-            <div class="detail-primary"><span>근사 진도 ${reading.intensity.toFixed(1)}</span><span>갱신 ${new Date(reading.at).toLocaleTimeString('ko-KR', { hour12: false })}</span></div>
+            <div class="detail-primary"><span>PGA ${reading.gal.toFixed(2)} gal${pgaLabel(reading.gal) ? ` · 진도 ${pgaLabel(reading.gal)}` : ''}</span><span>갱신 ${new Date(reading.at).toLocaleTimeString('ko-KR', { hour12: false })}</span></div>
             <dl class="detail-grid">
-                <div><dt>최대 가속도(수직, 최근 ${WINDOW_SEC}초)</dt><dd>${reading.gal.toFixed(2)} gal</dd></div>
+                <div><dt>근사 계측진도(수직 성분)</dt><dd>${reading.intensity.toFixed(1)}</dd></div>
                 <div><dt>출처</dt><dd>GeoNet(GNS Science), CC BY 4.0 · 약 20~30초 지연 · 공식 진도 아님</dd></div>
             </dl>`);
     }

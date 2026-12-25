@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseStationText, decodeMseed, peakGal, intensityFromGal } = require('../public/js/geonet-nz.js');
+const { parseStationText, decodeMseed, peakGal, intensityFromGal, pgaColor, pgaLabel } = require('../public/js/geonet-nz.js');
 
 const STATIONS = [
     '#Network | Station | Location | Channel | Latitude | Longitude | Elevation | Depth | Azimuth | Dip | SensorDescription | Scale | ScaleFreq | ScaleUnits | SampleRate | StartTime | EndTime',
@@ -54,4 +54,17 @@ test('instrumental intensity approximation follows 2·log10(gal)+0.94', () => {
     assert.ok(Math.abs(intensityFromGal(100) - 4.94) < 1e-9);
     assert.equal(intensityFromGal(0), -3);
     assert.equal(intensityFromGal(1e9), 7);
+});
+
+test('PGA colours and labels follow the Taiwan seismometer table', () => {
+    assert.equal(pgaColor(0), 'transparent');
+    assert.equal(pgaColor(0.001), '#0006D2');
+    assert.equal(pgaColor(0.9), '#E9FF03');
+    assert.equal(pgaColor(30), '#ff7300');
+    assert.equal(pgaColor(900), '#B20000');
+    assert.equal(pgaLabel(0.5), null);
+    assert.equal(pgaLabel(0.8), '1');
+    assert.equal(pgaLabel(79.9), '4');
+    assert.equal(pgaLabel(80), '5-');
+    assert.equal(pgaLabel(800), '7');
 });

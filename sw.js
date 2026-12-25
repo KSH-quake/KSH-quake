@@ -3,7 +3,7 @@
 // 긴급지진속보(EEW)·실시간 지진계는 오래된 값이 현재처럼 보이면 위험하므로 절대 캐시하지 않는다.
 'use strict';
 
-const VERSION = '0.38.0';
+const VERSION = '0.39.0';
 const SHELL_CACHE = `ksh-shell-${VERSION}`;
 const STATIC_CACHE = 'ksh-static-cdn';
 const FEED_CACHE = 'ksh-feeds';

@@ -497,6 +497,11 @@ function buildKyoshinStations(stationsByGroup) {
 function applyKoreanReadings(group, update) {
     if (!update || typeof update !== 'object') return;
 
+    // 한국(KS) 값은 약한 흔들림 감지에도 넘긴다. 바뀐 값만 모아 한 번에 보낸다.
+    const shakeBatch = [];
+    const flushShake = () => {
+        if (group === 'KS' && shakeBatch.length && window.KSH_SHAKE) window.KSH_SHAKE.feed('korea', shakeBatch);
+    };
     const applyReading = (rawIndex, mmi) => {
         const index = Number(rawIndex);
         if (!Number.isInteger(index) || index < 0) return;
@@ -504,6 +509,10 @@ function applyKoreanReadings(group, update) {
         kyoshinReadings[group][index] = mmi;
         kyoshinStationLastUpdatedAt[group][index] = new Date();
         refreshKoreanStation(group, index);
+        const meta = group === 'KS' ? kyoshinStationMetadata.KS[index] : null;
+        if (meta && window.KSH_SHAKE && window.KSH_SHAKE.isEnabled()) {
+            shakeBatch.push({ id: `KS${index}`, lat: meta.lat, lng: meta.lon, value: getKoreaSeismometerIntensity(mmi), label: meta.region || meta.name || '' });
+        }
     };
 
     if (Array.isArray(update.mmi)) {
@@ -517,10 +526,12 @@ function applyKoreanReadings(group, update) {
     // for example { patch: { mmi: [12, 13, 32, 12] } }. Apply those deltas
     // instead of waiting for another full snapshot.
     const patchedMmi = update.patch?.mmi;
-    if (!Array.isArray(patchedMmi)) return;
-    for (let position = 0; position + 1 < patchedMmi.length; position += 2) {
-        applyReading(patchedMmi[position], patchedMmi[position + 1]);
+    if (Array.isArray(patchedMmi)) {
+        for (let position = 0; position + 1 < patchedMmi.length; position += 2) {
+            applyReading(patchedMmi[position], patchedMmi[position + 1]);
+        }
     }
+    flushShake();
 }
 
 // ---- 일본 지진계: api.earthquake.kr kmoni ----
@@ -591,6 +602,22 @@ function applyJapanKmoni(data) {
         }
         refreshJapanStation(index);
     }
+    feedShakeDetectorJapan(vals);
+}
+
+// 약한 흔들림 감지(shake-detect.js)에 이번 스냅샷의 관측점별 계측진도를 넘긴다.
+function feedShakeDetectorJapan(vals) {
+    if (!window.KSH_SHAKE || !window.KSH_SHAKE.isEnabled()) return;
+    const readings = [];
+    for (let index = 0; index < vals.length; index += 1) {
+        const value = vals[index];
+        if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+        const key = kyoshinJapanStationKeyBySourceIndex[index];
+        const meta = key && kyoshinStationMetadata.BO.get(key);
+        if (!meta) continue;
+        readings.push({ id: key, lat: meta.lat, lng: meta.lon, value: value / 10, label: meta.region || meta.name || '' });
+    }
+    window.KSH_SHAKE.feed('kmoni', readings);
 }
 
 function handleJapanMessage(event) {

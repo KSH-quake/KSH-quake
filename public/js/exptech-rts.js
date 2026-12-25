@@ -145,7 +145,10 @@
             try {
                 const text = await decodeData(event.data);
                 const at = Date.now();
-                parseSnapshot(text, stations).forEach(reading => readings.set(reading.id, { ...reading, at }));
+                const parsed = parseSnapshot(text, stations);
+                parsed.forEach(reading => readings.set(reading.id, { ...reading, at }));
+                // 약한 흔들림 감지에도 넘긴다(대만 관측점은 0.5초마다 오므로 감지기가 1초 간격으로만 판정한다).
+                if (window.KSH_SHAKE) window.KSH_SHAKE.feed('trem', parsed.map(reading => ({ id: reading.id, lat: reading.lat, lng: reading.lng, value: reading.intensity })), at);
             } catch (error) { /* 깨진 한 건은 건너뜀 */ }
         });
         source.addEventListener('close', () => { closeSource(); scheduleRetry(); });

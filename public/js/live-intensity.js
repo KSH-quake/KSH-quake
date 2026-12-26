@@ -67,6 +67,8 @@
     let host = null;
     let lastHtml = '';
 
+    // 디자인: 왼쪽에 최대 진도를 큰 숫자 고리로, 오른쪽에 계급별 관측점 수를 "막대 그래프"로 보여 준다.
+    // 막대 높이는 그 계급의 관측점 수(가장 많은 계급이 가득 찬 높이)이고, 관측점이 없는 계급은 가는 눈금만 남는다.
     function render(entries) {
         return entries.map(entry => {
             const info = COUNTRIES[entry.country];
@@ -74,16 +76,17 @@
             const [maxLabel, maxColor, maxText] = classes[entry.maxIndex];
             const top = entry.top || {};
             const place = [top.region, top.name].filter(Boolean).join(' ');
-            const chips = classes.map(([label, color, text], index) => {
+            const peak = Math.max(...entry.counts);
+            const bars = classes.map(([label, color, text], index) => {
                 const count = entry.counts[index];
-                return `<span class="lw-chip${count ? ' on' : ''}"><i style="${count ? `background:${color};color:${text}` : ''}">${label}</i><em>${count || ''}</em></span>`;
+                const height = count ? Math.round(6 + (28 * count) / peak) : 2;
+                return `<span class="lw-col${count ? ' on' : ''}" style="--c:${color};--t:${text};--h:${height}px"><em>${count || ''}</em><s></s><i>${label}</i></span>`;
             }).join('');
-            return `<div class="lw lw-${entry.scale}" role="group" aria-label="${info.name} 실시간 관측진도">`
-                + `<div class="lw-head"><span class="lw-country">${info.flag} ${info.name}</span>`
-                + `<b class="lw-max" style="background:${maxColor};color:${maxText}">${maxLabel}</b>`
-                + `<span class="lw-place">${escape(place)}</span></div>`
-                + `<div class="lw-title">실시간 관측${entry.scale === 'mmi' ? ' MMI' : '진도'} · ${entry.total}곳</div>`
-                + `<div class="lw-chips">${chips}</div></div>`;
+            return `<div class="lw lw-${entry.scale}" role="group" aria-label="${info.name} 실시간 관측진도" style="--c:${maxColor}">`
+                + `<div class="lw-badge" style="--c:${maxColor};--t:${maxText}"><b>${maxLabel}</b><small>${entry.scale === 'mmi' ? 'MMI' : '최대'}</small></div>`
+                + `<div class="lw-body"><div class="lw-line"><span class="lw-country">${info.flag} ${info.name}</span><span class="lw-total">${entry.total}곳 관측</span></div>`
+                + `<div class="lw-place">${escape(place) || '&nbsp;'}</div>`
+                + `<div class="lw-bars">${bars}</div></div></div>`;
         }).join('');
     }
 

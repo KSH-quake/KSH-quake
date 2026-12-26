@@ -168,6 +168,13 @@
             });
         }
 
+        // 알림 단계에 이른 이벤트에 참여 중인 관측점 id들(지진파가 퍼져 나가는 것으로 감지된 관측점).
+        memberIds() {
+            const ids = new Set();
+            this.events.forEach(event => { if (event.notifiedLevel >= 0) event.stations.forEach(id => ids.add(id)); });
+            return ids;
+        }
+
         mergeInto(keepId, dropId) {
             const keep = this.events.get(keepId);
             const drop = this.events.get(dropId);
@@ -256,6 +263,12 @@
         try { detectorFor(source).feed(readings, now); } catch (error) { console.warn('흔들림 감지 오류:', error); }
     };
     api.isEnabled = () => enabled;
+    // 모든 지진계 감지기의 참여 관측점 id 합집합(지진 목록 대신 보이는 관측점 판이 진도 0 관측점까지 보여 주는 데 쓴다).
+    api.memberKeys = () => {
+        const ids = new Set();
+        if (enabled) Object.keys(detectors).forEach(key => detectors[key].memberIds().forEach(id => ids.add(id)));
+        return ids;
+    };
     api.setEnabled = on => {
         enabled = Boolean(on);
         try { localStorage.setItem(STORAGE_KEY, enabled ? '1' : '0'); } catch (error) { /* 저장 불가 */ }

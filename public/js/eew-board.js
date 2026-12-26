@@ -1,75 +1,105 @@
-// 긴급지진속보(EEW)가 나오면 왼쪽 지진 목록 자리를 EEW 전용 판으로 바꾼다.
-// 위쪽에는 EEW 카드(eew.js)가 있고, 이 판은 그 아래에 "지금 흔들리는 관측점"(진도 1 이상)을 큰 순서로 보여 준다.
-// 관측점 값은 지진계 레이어(kyoshin.js, TREM)가 KSH_LIVE.providers로 내준다.
+// 지진 목록 자리를 "관측점별 실시간 진도" 판으로 바꾼다. 두 경우에 나타난다.
+//  1) 긴급지진속보(EEW)가 발표됐을 때(위쪽에는 EEW 카드가 있다).
+//  2) EEW 없이 지진계가 진도 1 이상 흔들림을 보이거나, 약한 흔들림 감지(shake-detect.js)가 지진파 확산을 잡았을 때.
+//     이때는 진도 1 미만이어도 감지에 참여한 관측점을 진도 0으로 함께 보여 준다.
+// 관측점 값은 지진계 레이어(kyoshin.js, TREM, GeoNet)가 KSH_LIVE.providers로 내준다. 공급자는 감지에 참여한 관측점 키 집합을 인자로 받는다.
 (() => {
     'use strict';
 
     const MAX_ROWS = 80;
+    const MIN_STATIONS = 2;      // 진도 1 이상 관측점이 이만큼 있어야 판을 연다(관측점 하나의 잡음으로 목록이 바뀌지 않게).
+    const HOLD_MS = 60_000;      // 조건이 사라진 뒤에도 이만큼 판을 유지한다.
     const escape = value => String(value).replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
 
-    // 순수 함수(테스트 대상): 공급자들이 돌려준 관측점을 큰 값 순으로 모으고 요약한다.
+    // 순수 함수(테스트 대상): 공급자들이 돌려준 관측점을 큰 값 순으로 모으고 요약한다. strong은 진도 1 이상(값 0.5 이상) 관측점 수.
     function summarize(stations, maxRows = MAX_ROWS) {
         const list = (Array.isArray(stations) ? stations : [])
             .filter(item => item && Number.isFinite(item.value) && item.label)
             .sort((a, b) => b.value - a.value);
-        return { total: list.length, top: list[0] || null, rows: list.slice(0, maxRows), hidden: Math.max(0, list.length - maxRows) };
+        return {
+            total: list.length, strong: list.filter(item => item.value >= 0.5).length, top: list[0] || null,
+            rows: list.slice(0, maxRows), hidden: Math.max(0, list.length - maxRows)
+        };
     }
     function elapsedText(from, now) {
         const seconds = Math.max(0, Math.floor((now - from) / 1000));
         return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
     }
 
-    const api = { summarize, elapsedText };
+    // 순수 함수(테스트 대상): EEW 없이 판을 열지 말지. 조건을 만족하면 유지 시간을 늘리고, 조건이 사라진 뒤 HOLD_MS가 지나면 닫는다.
+    function nextShakeState(state, now, { strong = 0, detected = false } = {}) {
+        if (strong >= MIN_STATIONS || detected) return { active: true, since: state.active ? state.since : now, until: now + HOLD_MS };
+        if (state.active && now > state.until) return { active: false, since: 0, until: 0 };
+        return state;
+    }
+
+    const api = { summarize, elapsedText, nextShakeState, MIN_STATIONS, HOLD_MS };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (typeof window === 'undefined') return;
     window.KSH_EEW_BOARD = api;
 
-    let timer = null;
     let currentEew = null;
+    let shake = { active: false, since: 0, until: 0 };
+    let lastMode = null;
 
-    function collect() {
+    function collect(members) {
         const providers = (window.KSH_LIVE && window.KSH_LIVE.providers) || [];
         const all = [];
-        providers.forEach(provider => { try { all.push(...provider()); } catch (error) { /* 한 공급자 오류는 건너뜀 */ } });
+        providers.forEach(provider => { try { all.push(...provider(members)); } catch (error) { /* 한 공급자 오류는 건너뜀 */ } });
         return all;
     }
 
-    function render() {
-        const board = document.getElementById('eew-board');
-        if (!board || !currentEew) return;
+    function render(board, mode, summary) {
         const kyoshinOn = document.getElementById('kyoshin-toggle')?.dataset.on === 'true';
-        const summary = summarize(collect());
-        const rows = summary.rows.map(item => `<li class="eew-st-row"><span class="eew-st-badge" style="background:${/^#[0-9a-f]{3,8}$/i.test(item.color) ? item.color : '#4dabf7'}">${escape(item.label)}</span>`
-            + `<span class="eew-st-name">${escape(item.region)}${item.region && item.name ? ' ' : ''}${escape(item.name)}</span>`
-            + `<span class="eew-st-val">${item.value.toFixed(1)}</span></li>`).join('');
+        const rows = summary.rows.map(item => {
+            const name = item.name || item.region || '';
+            const sub = item.name && item.region ? `<small>${escape(item.region)}</small>` : '';
+            return `<li class="eew-st-row"><span class="eew-st-badge" style="background:${/^#[0-9a-f]{3,8}$/i.test(item.color) ? item.color : '#4dabf7'}">${escape(item.label)}</span>`
+                + `<span class="eew-st-name"><b>${escape(name)}</b> ${sub}</span>`
+                + `<span class="eew-st-val">${item.value.toFixed(1)}</span></li>`;
+        }).join('');
         const empty = kyoshinOn
             ? '<p class="eew-st-empty">지금 진도 1 이상으로 흔들리는 관측점이 없습니다. 지진파가 도달하면 여기에 나타납니다.</p>'
             : '<p class="eew-st-empty">지진계가 꺼져 있어 관측점 진도를 받지 못하고 있습니다.</p><button type="button" class="eew-st-action" data-act="kyoshin">지진계 켜기</button>';
+        const zeros = summary.total - summary.strong;
+        const timer = mode === 'eew' ? `발표 후 ${elapsedText(currentEew.time.getTime(), Date.now())}` : `감지 후 ${elapsedText(shake.since, Date.now())}`;
+        const note = mode === 'shake' ? '<div class="eew-board-note">긴급지진속보 없이 지진계가 감지한 흔들림입니다. 자동 감지라 오탐일 수 있습니다.</div>' : '';
         board.innerHTML = `
             <div class="eew-board-head">
                 <strong>관측점별 실시간 진도</strong>
-                <span class="eew-board-elapsed">발표 후 ${elapsedText(currentEew.time.getTime(), Date.now())}</span>
-                <button type="button" class="eew-st-action" data-act="peek">지진 목록 보기</button>
+                <span class="eew-board-elapsed">${timer}</span>
+                <button type="button" class="eew-st-action" data-act="${mode === 'eew' ? 'peek' : 'peek-obs'}">지진 목록 보기</button>
             </div>
-            <div class="eew-board-sub">${summary.total ? `진도 1 이상 ${summary.total}곳 · 최대 ${escape(summary.top.label)}` : '진도 1 이상 관측점 없음'}</div>
+            ${note}
+            <div class="eew-board-sub">${summary.total ? `진도 1 이상 ${summary.strong}곳${zeros ? ` · 지진파 감지 ${zeros}곳(진도 0)` : ''}${summary.strong ? ` · 최대 ${escape(summary.top.label)}` : ''}` : '진도 1 이상 관측점 없음'}</div>
             ${summary.total ? `<ul class="eew-st-list">${rows}</ul>${summary.hidden ? `<p class="eew-st-more">외 ${summary.hidden}곳</p>` : ''}` : empty}`;
     }
 
-    function setActive(eew) {
-        currentEew = eew;
+    function tick() {
         const board = document.getElementById('eew-board');
         if (!board) return;
-        if (!eew) { board.hidden = true; board.innerHTML = ''; clearInterval(timer); timer = null; return; }
+        const now = Date.now();
+        const members = (window.KSH_SHAKE && window.KSH_SHAKE.memberKeys) ? window.KSH_SHAKE.memberKeys() : new Set();
+        const items = collect(members);
+        const summary = summarize(items);
+        shake = nextShakeState(shake, now, { strong: summary.strong, detected: members.size > 0 });
+        const mode = currentEew ? 'eew' : shake.active ? 'shake' : null;
+        document.body.classList.toggle('obs-active', mode === 'shake');
+        if (mode !== 'shake') document.body.classList.remove('obs-peek');
+        if (!mode) { board.hidden = true; board.innerHTML = ''; lastMode = null; return; }
         board.hidden = false;
-        render();
-        if (!timer) timer = setInterval(render, 1000);
+        lastMode = mode;
+        render(board, mode, summary);
     }
 
-    window.addEventListener('ksh:eew', event => setActive(event.detail && event.detail.eew));
+    window.addEventListener('ksh:eew', event => { currentEew = event.detail && event.detail.eew; tick(); });
+    setInterval(tick, 1000);
     document.addEventListener('click', event => {
         const act = event.target && event.target.dataset && event.target.dataset.act;
         if (act === 'peek') document.body.classList.add('eew-peek');
+        if (act === 'peek-obs') document.body.classList.add('obs-peek');
         if (act === 'kyoshin') document.getElementById('kyoshin-toggle')?.click();
         if (act === 'unpeek') document.body.classList.remove('eew-peek');
+        if (act === 'unpeek-obs') document.body.classList.remove('obs-peek');
     });
 })();

@@ -1085,24 +1085,24 @@ document.getElementById('kyoshin-toggle').addEventListener('click', function() {
 // ============================================
 
 // EEW 화면(eew-board.js)이 부르는 "지금 흔들리는 관측점" 공급자. 진도 0.5(표시 1) 이상만 돌려준다.
-(window.KSH_LIVE = window.KSH_LIVE || { providers: [] }).providers.push(function kyoshinLiveStations() {
+(window.KSH_LIVE = window.KSH_LIVE || { providers: [] }).providers.push(function kyoshinLiveStations(members) {
     const out = [];
     const bo = kyoshinReadings.BO;
     if (Array.isArray(bo.shindo)) {
         bo.shindo.forEach((shindo, index) => {
-            if (!(shindo >= 0.5) || (bo.ignored && bo.ignored[index])) return;
             const key = kyoshinJapanStationKeyBySourceIndex[index];
+            if (!(shindo >= 0.5 || (members && members.has(key))) || (bo.ignored && bo.ignored[index])) return;
             const meta = key && kyoshinStationMetadata.BO.get(key);
             if (!meta) return;
-            out.push({ system: 'jma', value: shindo, label: seismometerIntensityLabel(shindo), color: getJapanSeismometerColor(shindo), region: meta.region || '', name: meta.name || '' });
+            out.push({ system: 'jma', value: shindo, label: seismometerIntensityLabel(shindo) || '0', color: getJapanSeismometerColor(shindo), region: meta.region || '', name: meta.name || '' });
         });
     }
     kyoshinReadings.KS.forEach((mmi, index) => {
         const value = getKoreaSeismometerIntensity(mmi);
-        if (!(value >= 0.5)) return;
+        if (!(value >= 0.5 || (members && members.has(`KS${index}`)))) return;
         const meta = kyoshinStationMetadata.KS[index];
         if (!meta) return;
-        out.push({ system: 'kma', value, label: seismometerIntensityLabel(value), color: getKoreaSeismometerColor(mmi), region: meta.region || '', name: meta.name || '' });
+        out.push({ system: 'kma', value, label: seismometerIntensityLabel(value) || '0', color: getKoreaSeismometerColor(mmi), region: meta.region || '', name: meta.name || '' });
     });
     return out;
 });

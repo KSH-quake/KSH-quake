@@ -166,12 +166,12 @@ try { if (localStorage.getItem(STATION_COLOR_MODE_KEY) === 'classic') stationCol
 // '새 방식': 낮은 진도는 살짝 어두운 연속 색, 진도 1 근처부터 기존 선명한 색으로 이어진다.
 const JAPAN_DIM_ANCHORS = [
     [-3, '#2a364e'], [-2.5, '#2a3c58'], [-2, '#2a4268'], [-1.5, '#2a5a72'],
-    [-1, '#2a6672'], [-0.5, '#367e72'], [0, '#368a66'], [0.5, '#369660'],
-    [0.8, '#2aa242'], [1.0, '#58cf2e'], [1.25, '#b5ec10'], [1.5, '#d0ff00']
+    [-1.1, '#2E6776'], [-0.4, '#329758'], [0, '#339f52'], [0.5, '#35a84a'],
+    [0.8, '#34ae42'], [1.0, '#58cf2e'], [1.25, '#b5ec10'], [1.5, '#d0ff00']
 ].concat(JAPAN_INTENSITY_ANCHORS.filter(anchor => anchor[0] > 1.5));
 const KOREA_DIM_ANCHORS = [
     [0, '#2a364e'], [0.1, '#2a3c58'], [0.2, '#2a4268'], [0.35, '#2a5a72'],
-    [0.5, '#2a6672'], [0.66, '#367e72'], [0.8, '#2aa242'], [1.0, '#58cf2e'], [1.25, '#b5ec10']
+    [0.5, '#2E6776'], [0.66, '#329758'], [0.8, '#34ae42'], [1.0, '#58cf2e'], [1.25, '#b5ec10']
 ].concat(KOREA_INTENSITY_ANCHORS.filter(anchor => anchor[0] > 1.25));
 
 function getKoreaSeismometerColor(rawMmi) {

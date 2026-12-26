@@ -17,6 +17,12 @@ let stationNamesKo = new Map();
 if (typeof fetch === 'function') {
     fetch('public/data/station-names-ko.json').then(response => response.json()).then(table => { stationNamesKo = new Map(Object.entries(table)); }).catch(() => { /* 번역표 없이도 동작 */ });
 }
+// 지역(도도부현) 이름은 사이트의 번역 사전(utils.js translateRegion)을 쓴다. 사전에 없으면 원문 그대로.
+function koRegionName(region) {
+    const text = String(region || '');
+    if (!text || typeof translateRegion !== 'function') return text;
+    try { return String(translateRegion(text) || text).trim(); } catch (error) { return text; }
+}
 function koStationName(name) {
     const text = String(name || '');
     return stationNamesKo.get(text) || text;
@@ -374,7 +380,7 @@ function showKyoshinStationDetails(group, stationIndex, stationKey = String(stat
     const escape = escapeHtml;
     const country = isJapan ? '🇯🇵 일본 지진계' : '🇰🇷 한국 지진계';
     const stationName = koStationName(metadata.name) || metadata.code || '관측소';
-    const descriptor = metadata.region || metadata.code || group;
+    const descriptor = koRegionName(metadata.region) || metadata.code || group;
     kyoshinOpenDetail = { group, effectiveIndex, stationKey, token: `${group}:${stationKey}` };
 
     openDetailPanel('지진계 관측소', `
@@ -1168,7 +1174,7 @@ document.getElementById('kyoshin-toggle').addEventListener('click', function() {
             if (!(shindo >= 0.5 || (members && members.has(key))) || (bo.ignored && bo.ignored[index])) return;
             const meta = key && kyoshinStationMetadata.BO.get(key);
             if (!meta) return;
-            out.push({ key, country: 'JP', system: 'jma', value: shindo, label: seismometerIntensityLabel(shindo) || '0', color: getJapanSeismometerColor(shindo), region: meta.region || '', name: koStationName(meta.name) });
+            out.push({ key, country: 'JP', system: 'jma', value: shindo, label: seismometerIntensityLabel(shindo) || '0', color: getJapanSeismometerColor(shindo), region: koRegionName(meta.region), name: koStationName(meta.name) });
         });
     }
     kyoshinReadings.KS.forEach((mmi, index) => {

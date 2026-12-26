@@ -77,6 +77,17 @@
         return `<section class="eew-st-group"><h4>${title}<small>${note}</small></h4><ul class="eew-st-list">${shown.map(rowHtml).join('')}</ul>${rows.length > shown.length ? `<p class="eew-st-more">외 ${rows.length - shown.length}곳</p>` : ''}</section>`;
     }
 
+    // 일본 기상청 진도속보·지진정보(최근 20분, 최대진도 있음): EEW 중에도 목록 대신 판 아래에 보여 준다.
+    const SCALE_LABELS = { 10: '1', 20: '2', 30: '3', 40: '4', 45: '5-', 50: '5+', 55: '6-', 60: '6+', 70: '7' };
+    function sokuhoHtml() {
+        const list = typeof window.KSH_RECENT_QUAKES === 'function' ? window.KSH_RECENT_QUAKES() : [];
+        const now = Date.now();
+        const rows = (Array.isArray(list) ? list : []).filter(eq => eq && eq.source === 'JMA' && SCALE_LABELS[eq.rawIntensity] && eq.time instanceof Date && now - eq.time.getTime() < 20 * 60_000).slice(0, 6);
+        if (!rows.length) return '';
+        const items = rows.map(eq => `<li class="eew-st-row"><span class="eew-st-badge" style="background:#55a7ff">${escape(SCALE_LABELS[eq.rawIntensity])}</span><span class="eew-st-name"><b>${escape(eq.place || '일본 인근')}</b> <small>${escape(elapsedText(eq.time.getTime(), now))} 전${Number.isFinite(Number(eq.mag)) && eq.mag ? ` · M${Number(eq.mag).toFixed(1)}` : ''}</small></span></li>`).join('');
+        return `<section class="eew-st-group"><h4>일본 진도속보·지진정보<small> 최근 20분</small></h4><ul class="eew-st-list">${items}</ul></section>`;
+    }
+
     function render(board, mode, summary, items) {
         const kyoshinOn = document.getElementById('kyoshin-toggle')?.dataset.on === 'true';
         const groups = (window.KSH_SHAKE && window.KSH_SHAKE.groups) ? window.KSH_SHAKE.groups() : [];
@@ -99,7 +110,7 @@
             </div>
             ${note}
             <div class="eew-board-sub">${summary.total ? `진도 1 이상 ${summary.strong}곳${detected.length ? ` · 감지 ${detected.length}건` : ''}${zeros ? ` · 진도 0 감지 ${zeros}곳` : ''}${summary.strong ? ` · 최대 ${escape(summary.top.label)}` : ''}` : '진도 1 이상 관측점 없음'}</div>
-            ${blocks.length ? blocks.join('') : empty}`;
+            ${blocks.length ? blocks.join('') : empty}${mode === 'eew' ? sokuhoHtml() : ''}`;
     }
 
     function tick() {

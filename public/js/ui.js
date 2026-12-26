@@ -445,6 +445,7 @@
 
     // 새 지진이 올 때마다 지도 점 수백 개를 지웠다 다시 만들면 버벅이므로, 바뀐 것만 더하고 뺀다.
     let latestRenderedData = [];
+    window.KSH_RECENT_QUAKES = () => latestRenderedData; // EEW 판이 최근 일본 진도속보를 보여 줄 때 읽는다
     const markerCache = new Map();
 
     function clearEarthquakeMarkers() {

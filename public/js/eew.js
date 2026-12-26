@@ -180,6 +180,12 @@
                 }
             }
             if (isNewEvent) startEewFollow(eew);
+            else if (eewFollowing && Number.isFinite(eew.lat) && Number.isFinite(eew.lng) && !(eew.lat === 0 && eew.lng === 0)) {
+                // 2보, 3보에서 진앙이 크게(20km 이상) 옮겨졌으면 지도 중심도 새 진앙으로 옮긴다(줌은 건드리지 않는다).
+                const center = map.getCenter();
+                if (map.distance(center, [eew.lat, eew.lng]) > 20000 && eewLastRevisionCenter !== `${eew.lat},${eew.lng}`) map.panTo([eew.lat, eew.lng], { duration: 1 });
+            }
+            eewLastRevisionCenter = `${eew.lat},${eew.lng}`;
         }
 
         panel.className = 'active';
@@ -239,6 +245,7 @@
     }
 
     // ---- 진앙으로 이동하고, 동심원이 커지는 만큼 천천히 줌아웃한다(사용자가 지도를 직접 움직이면 멈춘다).
+    let eewLastRevisionCenter = null;
     let eewZoomEventId = null;
     let eewFollowing = false;
     let eewLastFit = 0;
@@ -279,6 +286,11 @@
         if (window.KSH_FOLLOW) KSH_FOLLOW.zoomOutToFit(pWaveCircle.getBounds().pad(0.12), [eewActiveEvent.lat, eewActiveEvent.lng]);
     }
 
+    // 진원에서 vt(km) 떨어진 파면이 지표면과 만나는 원의 반지름(m). 깊이보다 멀리 가기 전에는 0.
+    function surfaceRadiusMeters(travelKm, depthKm) {
+        return travelKm <= depthKm ? 0 : Math.sqrt((travelKm * travelKm) - (depthKm * depthKm)) * 1000;
+    }
+
     function animateWaves() {
         if (!eewActiveEvent) {
             clearWaves();
@@ -289,8 +301,10 @@
         const ageSec = (now.getTime() - eewActiveEvent.time.getTime()) / 1000;
 
         if (ageSec > 0) {
-            const pRadius = ageSec * 6.5 * 1000; 
-            const sRadius = ageSec * 3.5 * 1000;
+            // 진원 깊이를 반영해 지표면 위의 원 반지름을 구한다(보 마다 깊이·발생 시각이 바뀌면 그대로 따라간다).
+            const depthKm = Math.max(0, parseInt(String(eewActiveEvent.depth || '').replace(/[^0-9]/g, ''), 10) || 0);
+            const pRadius = surfaceRadiusMeters(ageSec * 6.5, depthKm);
+            const sRadius = surfaceRadiusMeters(ageSec * 3.5, depthKm);
 
             if (pWaveCircle) pWaveCircle.setRadius(pRadius);
             if (sWaveCircle) sWaveCircle.setRadius(sRadius);

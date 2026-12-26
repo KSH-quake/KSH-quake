@@ -225,7 +225,7 @@
         eewZoomEventId = String(eew.id);
         eewFollowing = Number.isFinite(eew.lat) && Number.isFinite(eew.lng) && !(eew.lat === 0 && eew.lng === 0);
         eewLastFit = 0;
-        if (eewFollowing) map.flyTo([eew.lat, eew.lng], 8, { duration: 1.2 });
+        if (eewFollowing) map.flyTo([eew.lat, eew.lng], 8, { duration: 1.2 }); // 처음엔 진앙 가까이, 이후 파가 커지는 만큼 줌아웃
     }
 
     ['mousedown', 'touchstart', 'wheel'].forEach(name => {
@@ -236,16 +236,11 @@
     function followWaves() {
         if (!eewFollowing || !pWaveCircle || !eewActiveEvent) return;
         const nowMs = performance.now();
-        if (nowMs - eewLastFit < 2500) return;
-        const radius = pWaveCircle.getRadius();
-        if (radius < 20000) return;
-        // 지도에 P파 원의 80% 정도가 들어오는 줌을 구한다. 줌아웃만 한다(최소 줌 4).
-        const bounds = pWaveCircle.getBounds();
-        const fitZoom = Math.max(4, map.getBoundsZoom(bounds.pad(0.25), false));
-        if (fitZoom < map.getZoom() - 0.2) {
-            eewLastFit = nowMs;
-            map.setView([eewActiveEvent.lat, eewActiveEvent.lng], Math.floor(fitZoom * 2) / 2, { animate: true, duration: 2.5 });
-        }
+        if (nowMs - eewLastFit < 1000) return; // 1초에 한 번만 맞춘다
+        if (pWaveCircle.getRadius() < 15000) return;
+        // P파 원이 화면에 들어오도록 0.25 단위로 부드럽게 줌아웃한다(줌인은 하지 않는다).
+        eewLastFit = nowMs;
+        if (window.KSH_FOLLOW) KSH_FOLLOW.zoomOutToFit(pWaveCircle.getBounds().pad(0.12), [eewActiveEvent.lat, eewActiveEvent.lng]);
     }
 
     function animateWaves() {

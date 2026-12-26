@@ -286,12 +286,31 @@
         circles.delete(key);
     }
 
+    // 감지 지역으로 한 번 이동하고, 감지 영역이 퍼지는 만큼 줌아웃한다(EEW 중이거나 사용자가 지도를 만지면 하지 않는다).
+    let follow = null; // { key, interrupted }
+    function followDetection(source, event, started) {
+        const instance = getMapInstance();
+        if (!instance || !window.L || !window.KSH_FOLLOW || document.body.classList.contains('eew-active')) return;
+        const key = `${source}:${event.id}`;
+        const points = (event.members || []).map(member => [member.lat, member.lng]);
+        if (!points.length) return;
+        const bounds = L.latLngBounds(points).pad(0.6);
+        if (started && (!follow || follow.key !== key)) {
+            follow = { key, interrupted: false, last: Date.now() };
+            window.KSH_FOLLOW.focus(bounds, 8);
+        } else if (follow && follow.key === key && !follow.interrupted && Date.now() - follow.last >= 1500) {
+            follow.last = Date.now();
+            window.KSH_FOLLOW.zoomOutToFit(bounds, bounds.getCenter());
+        }
+    }
+    if (window.KSH_FOLLOW) window.KSH_FOLLOW.onInterrupt(() => { if (follow) follow.interrupted = true; });
+
     function detectorFor(source) {
         if (!detectors[source]) {
             detectors[source] = new ShakeDetector(SOURCES[source], ({ type, event }) => {
-                if (type === 'start' || type === 'upgrade') { toast(source, event, type === 'upgrade'); drawCircle(source, event); }
-                else if (type === 'update') drawCircle(source, event);
-                else if (type === 'end') dropCircle(source, event);
+                if (type === 'start' || type === 'upgrade') { toast(source, event, type === 'upgrade'); drawCircle(source, event); followDetection(source, event, type === 'start'); }
+                else if (type === 'update') { drawCircle(source, event); followDetection(source, event, false); }
+                else if (type === 'end') { dropCircle(source, event); if (follow && follow.key === `${source}:${event.id}`) follow = null; }
             });
         }
         return detectors[source];

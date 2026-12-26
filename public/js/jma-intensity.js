@@ -458,7 +458,7 @@
     const markerSize = zoom => (zoom <= 3 ? 9 : zoom === 4 ? 11 : zoom === 5 ? 14 : zoom === 6 ? 18 : zoom === 7 ? 23 : 28);
     function applyMarkerSize() {
         if (!getMapInstance()) return;
-        const size = markerSize(getMapInstance().getZoom());
+        const size = markerSize(Math.floor(getMapInstance().getZoom() + 0.01));
         getMapInstance().getContainer().style.setProperty('--jma-size', `${size}px`);
         getMapInstance().getContainer().style.setProperty('--jma-font', `${Math.max(6, Math.round(size * 0.46))}px`);
     }

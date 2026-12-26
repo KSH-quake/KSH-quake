@@ -1,14 +1,15 @@
 // 지진 목록 자리를 "관측점별 실시간 진도" 판으로 바꾼다. 두 경우에 나타난다.
 //  1) 긴급지진속보(EEW)가 발표됐을 때(위쪽에는 EEW 카드가 있다).
-//  2) EEW 없이 지진계가 진도 1 이상 흔들림을 보이거나, 약한 흔들림 감지(shake-detect.js)가 지진파 확산을 잡았을 때.
-//     이때는 진도 1 미만이어도 감지에 참여한 관측점을 진도 0으로 함께 보여 준다.
+//  2) EEW 없이 지진계에서 진도 1 이상이 실제로 관측될 때(관측된 곳이 없어지면 10초 뒤 목록으로 돌아간다).
+//     판이 열려 있는 동안에는 진도 1 미만이어도 감지에 참여한 관측점을 진도 0으로 함께 보여 준다.
+//     감지만 되고 관측된 곳이 없는 약한 흔들림은 판을 열지 않고 지도의 점선 원과 알림으로만 알린다.
 // 관측점 값은 지진계 레이어(kyoshin.js, TREM, GeoNet)가 KSH_LIVE.providers로 내준다. 공급자는 감지에 참여한 관측점 키 집합을 인자로 받는다.
 (() => {
     'use strict';
 
     const MAX_ROWS = 80;
-    const MIN_STATIONS = 2;      // 진도 1 이상 관측점이 이만큼 있어야 판을 연다(관측점 하나의 잡음으로 목록이 바뀌지 않게).
-    const HOLD_MS = 20_000;      // 조건이 사라진 뒤에도 이만큼 판을 유지한다(오탐으로 감지가 꺼지면 빨리 목록으로 돌아가도록 짧게).
+    const MIN_STATIONS = 1;      // 진도 1 이상 관측점이 이만큼 있어야 판을 연다. 감지만 되고 관측된 곳이 없으면 열지 않는다.
+    const HOLD_MS = 10_000;      // 관측이 사라진 뒤 이만큼만 판을 유지하고 지진 목록으로 돌아간다.
     const escape = value => String(value).replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
 
     // 순수 함수(테스트 대상): 공급자들이 돌려준 관측점을 큰 값 순으로 모으고 요약한다. strong은 진도 1 이상(값 0.5 이상) 관측점 수.
@@ -108,7 +109,7 @@
         const members = (window.KSH_SHAKE && window.KSH_SHAKE.memberKeys) ? window.KSH_SHAKE.memberKeys() : new Set();
         const items = collect(members);
         const summary = summarize(items);
-        shake = nextShakeState(shake, now, { strong: summary.strong, detected: members.size > 0 });
+        shake = nextShakeState(shake, now, { strong: summary.strong, detected: false });
         const mode = currentEew ? 'eew' : shake.active ? 'shake' : null;
         document.body.classList.toggle('obs-active', mode === 'shake');
         if (mode !== 'shake') document.body.classList.remove('obs-peek');

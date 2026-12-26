@@ -94,7 +94,7 @@ const KSH_BADGE_MIN_ZOOM = 5;
 function updateKyoshinBadgeSize() {
     if (typeof map === 'undefined' || !map) return;
     const container = map.getContainer();
-    const zoom = map.getZoom();
+    const zoom = Math.floor(map.getZoom() + 0.01); // 줌이 0.25 단위로 바뀌어도 단계가 흔들리지 않게 정수 단계로 본다
     // 줌아웃하면 마커도 같이 작아진다(줌 5에서 10px, 확대할수록 커져 줌 9 이상에서 26px).
     const size = zoom <= 5 ? 10 : zoom === 6 ? 14 : zoom === 7 ? 18 : zoom === 8 ? 22 : 26;
     container.style.setProperty('--kyo-badge-size', `${size}px`);

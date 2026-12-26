@@ -149,7 +149,19 @@ function getKoreaSeismometerIntensity(rawMmi) {
     return Math.max(0, (receivedMmi - 1.0) * 0.72);
 }
 
+// 지진계 색상 방식: 'new'는 범례(intensity-display.js)와 같은 계급색, 'classic'은 기존 연속 색상.
+const STATION_COLOR_MODE_KEY = 'ksh-station-color-mode';
+let stationColorMode = 'new';
+try { if (localStorage.getItem(STATION_COLOR_MODE_KEY) === 'classic') stationColorMode = 'classic'; } catch (error) { /* 기본값 */ }
+// 범례의 일본·대만(JMA·CWA) 열과 같은 색. 범례 색을 바꾸면 여기도 함께 바꿔야 한다.
+const LEGEND_STATION_COLORS = { '0': '#5b6772', '1': '#55a7ff', '2': '#62d66b', '3': '#d9dc45', '4': '#ffb347', '5-': '#ff7a45', '5+': '#f0344f', '6-': '#d81b60', '6+': '#a3166f', '7': '#7b2cbf' };
+function legendColorForIntensity(intensity) {
+    if (!Number.isFinite(intensity)) return 'transparent';
+    return LEGEND_STATION_COLORS[seismometerIntensityLabel(intensity) || '0'];
+}
+
 function getKoreaSeismometerColor(rawMmi) {
+    if (stationColorMode === 'new') return legendColorForIntensity(getKoreaSeismometerIntensity(rawMmi));
     return colourForIntensity(getKoreaSeismometerIntensity(rawMmi), KOREA_INTENSITY_ANCHORS);
 }
 
@@ -248,8 +260,25 @@ function updateStationBadge(group, index, intensity, stationKey = String(index))
 }
 
 function getJapanSeismometerColor(rawShindo) {
+    if (stationColorMode === 'new') return legendColorForIntensity(Number(rawShindo));
     return colourForIntensity(Number(rawShindo), JAPAN_INTENSITY_ANCHORS);
 }
+
+// 색상 방식을 바꾸면 모든 지진계 점을 새 색으로 다시 칠한다.
+function setStationColorMode(mode) {
+    stationColorMode = mode === 'classic' ? 'classic' : 'new';
+    try { localStorage.setItem(STATION_COLOR_MODE_KEY, stationColorMode); } catch (error) { /* 저장 불가 */ }
+    kyoshinJapanMarkerColorsByKey.clear();
+    Object.keys(kyoshinMarkerColors).forEach(group => { kyoshinMarkerColors[group] = []; });
+    kyoshinReadings.BO.shindo.forEach((value, index) => refreshJapanStation(index));
+    ['KS', 'OR'].forEach(group => (kyoshinReadings[group] || []).forEach((value, index) => refreshKoreanStation(group, index)));
+}
+document.addEventListener('DOMContentLoaded', () => {
+    const select = document.getElementById('station-color-mode');
+    if (!select) return;
+    select.value = stationColorMode;
+    select.addEventListener('change', () => setStationColorMode(select.value));
+});
 
 function getStationColor(group, index) {
     if (group === 'BO') {
@@ -296,17 +325,14 @@ function stationMetadataFor(group, stationIndex, stationKey = String(stationInde
         : kyoshinStationMetadata[group][stationIndex];
 }
 
-function showKyoshinStationDetails(group, stationIndex, stationKey = String(stationIndex)) {
-    const effectiveIndex = group === 'BO'
-        ? kyoshinJapanSourceIndexByStationKey.get(stationKey)
-        : stationIndex;
-    const metadata = stationMetadataFor(group, effectiveIndex, stationKey);
-    if (!metadata || !Number.isInteger(effectiveIndex)) return;
-
+// 관측소 상세 창의 값(계측진도·갱신 시각)을 지금 수신값으로 만든다. 창을 연 뒤에도 같은 함수로 계속 갱신한다.
+function kyoshinDetailValues(group, effectiveIndex, stationKey) {
     const isJapan = group === 'BO';
     const rawValue = isJapan
         ? Number(kyoshinReadings.BO.shindo[effectiveIndex])
         : Number(kyoshinReadings[group][effectiveIndex]);
+    const intensity = isJapan ? rawValue : getKoreaSeismometerIntensity(rawValue);
+    const label = Number.isFinite(rawValue) ? seismometerIntensityLabel(intensity) : null;
     const receivedValue = isJapan
         ? (Number.isFinite(rawValue) ? `계측진도 ${rawValue.toFixed(2)}` : '계측진도 수신 대기')
         : (Number.isFinite(rawValue)
@@ -318,14 +344,29 @@ function showKyoshinStationDetails(group, stationIndex, stationKey = String(stat
     const updateText = updatedAt instanceof Date
         ? updatedAt.toLocaleTimeString('ko-KR', { hour12: false })
         : '수신 대기';
+    // 일본 기상청 규칙: 계측진도 0.5 이상 1.5 미만이 진도 1이다(0.70 → 진도 1).
+    const classText = Number.isFinite(rawValue) ? `진도 ${label || 0}` : '';
+    return { receivedValue, updateText, classText };
+}
+
+function showKyoshinStationDetails(group, stationIndex, stationKey = String(stationIndex)) {
+    const effectiveIndex = group === 'BO'
+        ? kyoshinJapanSourceIndexByStationKey.get(stationKey)
+        : stationIndex;
+    const metadata = stationMetadataFor(group, effectiveIndex, stationKey);
+    if (!metadata || !Number.isInteger(effectiveIndex)) return;
+
+    const isJapan = group === 'BO';
+    const { receivedValue, updateText, classText } = kyoshinDetailValues(group, effectiveIndex, stationKey);
     const escape = escapeHtml;
     const country = isJapan ? '🇯🇵 일본 지진계' : '🇰🇷 한국 지진계';
     const stationName = metadata.name || metadata.code || '관측소';
     const descriptor = metadata.region || metadata.code || group;
+    kyoshinOpenDetail = { group, effectiveIndex, stationKey, token: `${group}:${stationKey}` };
 
     openDetailPanel('지진계 관측소', `
-        <div class="detail-place">${country} · ${escape(stationName)}</div>
-        <div class="detail-primary"><span>${receivedValue}</span><span>갱신 ${updateText}</span></div>
+        <div class="detail-place" data-live-station="${escape(kyoshinOpenDetail.token)}">${country} · ${escape(stationName)}</div>
+        <div class="detail-primary"><span id="kyoshin-detail-value">${receivedValue}${classText ? ` · ${classText}` : ''}</span><span id="kyoshin-detail-updated">갱신 ${updateText}</span></div>
         <dl class="detail-grid">
             <div><dt>관측소 코드 / 지역</dt><dd>${escape(descriptor)}</dd></div>
             <div><dt>관측망</dt><dd>${escape(group)}</dd></div>
@@ -333,6 +374,26 @@ function showKyoshinStationDetails(group, stationIndex, stationKey = String(stat
             <div><dt>경도</dt><dd>${Number(metadata.lon).toFixed(4)}°</dd></div>
         </dl>
     `);
+    if (!kyoshinDetailTimer) kyoshinDetailTimer = window.setInterval(tickKyoshinDetail, 1000);
+}
+
+let kyoshinOpenDetail = null;
+let kyoshinDetailTimer = null;
+// 상세 창이 열려 있는 동안 1초마다 값과 갱신 시각을 최신으로 바꾼다(창을 연 순간의 값에 머물지 않게). 창이 닫히면 멈춘다.
+function tickKyoshinDetail() {
+    const marker = kyoshinOpenDetail && document.querySelector(`[data-live-station="${CSS.escape(kyoshinOpenDetail.token)}"]`);
+    if (!marker) { // 닫혔거나 다른 창으로 바뀜
+        kyoshinOpenDetail = null;
+        window.clearInterval(kyoshinDetailTimer);
+        kyoshinDetailTimer = null;
+        return;
+    }
+    const { group, effectiveIndex, stationKey } = kyoshinOpenDetail;
+    const { receivedValue, updateText, classText } = kyoshinDetailValues(group, effectiveIndex, stationKey);
+    const value = document.getElementById('kyoshin-detail-value');
+    const updated = document.getElementById('kyoshin-detail-updated');
+    if (value) value.textContent = `${receivedValue}${classText ? ` · ${classText}` : ''}`;
+    if (updated) updated.textContent = `갱신 ${updateText}`;
 }
 
 function getStationDescriptors(stationsByGroup, group) {

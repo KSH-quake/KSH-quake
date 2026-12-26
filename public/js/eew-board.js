@@ -8,7 +8,7 @@
     'use strict';
 
     const MAX_ROWS = 80;
-    const MIN_STATIONS = 1;      // 진도 1 이상 관측점이 이만큼 있어야 판을 연다. 감지만 되고 관측된 곳이 없으면 열지 않는다.
+    const MIN_STATIONS = 1;      // 진도 1 이상 관측점이 이만큼 있거나, 약한 흔들림이 감지되면 판을 연다.
     const HOLD_MS = 2_000;       // 관측이 사라지면 곧바로(깜빡임 방지로 2초만 기다렸다가) 지진 목록으로 돌아간다.
     const escape = value => String(value).replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
 
@@ -109,7 +109,8 @@
         const members = (window.KSH_SHAKE && window.KSH_SHAKE.memberKeys) ? window.KSH_SHAKE.memberKeys() : new Set();
         const items = collect(members);
         const summary = summarize(items);
-        shake = nextShakeState(shake, now, { strong: summary.strong, detected: false });
+        const detectedGroups = (window.KSH_SHAKE && window.KSH_SHAKE.groups) ? window.KSH_SHAKE.groups().length > 0 : false;
+        shake = nextShakeState(shake, now, { strong: summary.strong, detected: detectedGroups });
         const mode = currentEew ? 'eew' : shake.active ? 'shake' : null;
         document.body.classList.toggle('obs-active', mode === 'shake');
         if (mode !== 'shake') document.body.classList.remove('obs-peek');

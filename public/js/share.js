@@ -156,6 +156,17 @@
             }
         });
         new Control().addTo(map);
+        // 오른쪽 위 시계·토글 버튼 줄(#realtime-clock) 바로 아래로 내려 가려지지 않게 한다. 창 크기가 바뀌어도 따라간다.
+        const place = () => {
+            const hud = document.getElementById('realtime-clock');
+            const rect = hud && hud.offsetParent !== null ? hud.getBoundingClientRect() : null;
+            const top = rect ? Math.max(10, rect.bottom - map.getContainer().getBoundingClientRect().top + 8) : 10;
+            if (controlEl) controlEl.style.marginTop = `${top}px`;
+        };
+        place();
+        window.addEventListener('resize', place);
+        const hudElement = document.getElementById('realtime-clock');
+        if (hudElement && typeof ResizeObserver === 'function') new ResizeObserver(place).observe(hudElement);
     }
 
     // map.js의 activateEarthquake가 지진을 고를 때마다 부른다. auto(자동 선택)는 주소를 바꾸지 않는다.

@@ -297,7 +297,7 @@
         const bounds = L.latLngBounds(points).pad(0.6);
         if (started && (!follow || follow.key !== key)) {
             follow = { key, interrupted: false, last: Date.now() };
-            window.KSH_FOLLOW.focus(bounds, 8);
+            window.KSH_FOLLOW.focus(bounds, 7);
         } else if (follow && follow.key === key && !follow.interrupted && Date.now() - follow.last >= 1500) {
             follow.last = Date.now();
             window.KSH_FOLLOW.zoomOutToFit(bounds, bounds.getCenter());
@@ -310,7 +310,15 @@
             detectors[source] = new ShakeDetector(SOURCES[source], ({ type, event }) => {
                 if (type === 'start' || type === 'upgrade') { toast(source, event, type === 'upgrade'); drawCircle(source, event); followDetection(source, event, type === 'start'); }
                 else if (type === 'update') { drawCircle(source, event); followDetection(source, event, false); }
-                else if (type === 'end') { dropCircle(source, event); if (follow && follow.key === `${source}:${event.id}`) follow = null; }
+                else if (type === 'end') {
+                    dropCircle(source, event);
+                    if (follow && follow.key === `${source}:${event.id}`) {
+                        const released = !follow.interrupted;
+                        follow = null;
+                        // 감지 따라가기가 끝나면 가장 최근 지진 위치로 돌아간다(자동 줌이 켜져 있을 때만).
+                        if (released && window.KSH_AUTOZOOM && !document.body.classList.contains('eew-active')) window.KSH_AUTOZOOM.returnToLatest();
+                    }
+                }
             });
         }
         return detectors[source];

@@ -1430,6 +1430,21 @@ function showLiveStationDetail(token, build) {
     else init();
 })();
 
+// 대만 PGA(gal)를 일본식 연속 진도(0.5=진도 1 경계)로 바꾼다. 계급 경계(0.8, 2.5, 8, 25, 80, 140, 250, 440, 800gal) 사이는 로그로 이어 붙인다.
+const TAIWAN_PGA_STEPS = [[0.8, 0.5], [2.5, 1.5], [8, 2.5], [25, 3.5], [80, 4.5], [140, 5.0], [250, 5.5], [440, 6.0], [800, 6.5]];
+function taiwanPgaToIntensity(pga) {
+    if (!(pga > 0)) return -3;
+    const steps = TAIWAN_PGA_STEPS;
+    if (pga <= steps[0][0]) return Math.max(-3, steps[0][1] + Math.log10(pga / steps[0][0]) / Math.log10(steps[1][0] / steps[0][0]));
+    for (let i = 1; i < steps.length; i += 1) {
+        if (pga <= steps[i][0]) {
+            const [p0, v0] = steps[i - 1]; const [p1, v1] = steps[i];
+            return v0 + ((Math.log10(pga / p0) / Math.log10(p1 / p0)) * (v1 - v0));
+        }
+    }
+    return Math.min(7, 6.5 + Math.log10(pga / 800) / Math.log10(2) * 0.5);
+}
+
 // ── 대만 CWA PGA 지진계 ('지진계' 켜기 버튼에 연동) ──
 document.addEventListener('DOMContentLoaded', () => {
     if (typeof map === 'undefined' || !map || !window.L) return;
@@ -1575,40 +1590,10 @@ document.addEventListener('DOMContentLoaded', () => {
                           let pga = parseFloat(pgaData[raw_id]);
                           ttsLatest[station_id] = { pga, at: Date.now() };
                       
-                          // 대만 전용 PGA 임계값 색상
-                          let pickedColor = 'transparent';
-                          if (pga >= 0.001)  pickedColor = '#0006D2';//0
-                          if (pga >= 0.05)   pickedColor = '#0006D2';
-                          if (pga >= 0.1)    pickedColor = '#0006D2';
-                          if (pga >= 0.2)    pickedColor = '#0064E1';
-                          if (pga >= 0.35)   pickedColor = '#00A4AD';
-                          if (pga >= 0.5)    pickedColor = '#00C096';
-                          if (pga >= 0.66)   pickedColor = '#99FE16';
-                          if (pga >= 0.8)    pickedColor = '#E9FF03';//1
-                          if (pga >= 1.0)    pickedColor = '#FCFF00';
-                          if (pga >= 1.5)    pickedColor = '#FFF000';
-                          if (pga >= 2.5)    pickedColor = '#FFE000';//2
-                          if (pga >= 4.0)    pickedColor = '#ffd900';
-                          if (pga >= 6.0)    pickedColor = '#ffd900';
-                          if (pga >= 8.0)    pickedColor = '#ffa600';//3
-                          if (pga >= 11.0)   pickedColor = '#ff9900';
-                          if (pga >= 18.0)   pickedColor = '#ff9900';
-                          if (pga >= 25.0)   pickedColor = '#ff7300';//4
-                          if (pga >= 40.0)   pickedColor = '#ff7300';
-                          if (pga >= 75.0)   pickedColor = '#ff4800';
-                          if (pga >= 80.0)   pickedColor = '#FC3100';//5-
-                          if (pga >= 95.0)   pickedColor = '#FC3100';
-                          if (pga >= 120.0)   pickedColor = '#FC3100';
-                          if (pga >= 140.0)   pickedColor = '#F60500';//5+
-                          if (pga >= 180.0)   pickedColor = '#F60500';
-                          if (pga >= 200.0)   pickedColor = '#F60500';
-                          if (pga >= 250.0)   pickedColor = '#F60500';//6-
-                          if (pga >= 340.0)   pickedColor = '#CD0000';
-                          if (pga >= 440.0)   pickedColor = '#CD0000';//6+
-                          if (pga >= 600.0)   pickedColor = '#B20000';   
-                          if (pga >= 800.0)   pickedColor = '#B20000';//7
+                          // 다른 나라와 같은 색상 체계: PGA를 계급 경계(1=0.8gal … 7=800gal)에 맞춘 연속 진도로 바꿔 칠한다.
+                      const pickedColor = Number.isFinite(pga) ? getJapanSeismometerColor(taiwanPgaToIntensity(pga)) : 'transparent';
                       
-                          ttsMarkers[station_id].forEach(marker => {
+                      ttsMarkers[station_id].forEach(marker => {
                               marker.setStyle({ fillColor: pickedColor });
                           });
                           const center = ttsMarkers[station_id][1].getLatLng();

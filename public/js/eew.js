@@ -225,7 +225,7 @@
         eewZoomEventId = String(eew.id);
         eewFollowing = Number.isFinite(eew.lat) && Number.isFinite(eew.lng) && !(eew.lat === 0 && eew.lng === 0);
         eewLastFit = 0;
-        if (eewFollowing) map.flyTo([eew.lat, eew.lng], 8, { duration: 1.2 }); // 처음엔 진앙 가까이, 이후 파가 커지는 만큼 줌아웃
+        if (eewFollowing) map.flyTo([eew.lat, eew.lng], 7, { duration: 1.2 }); // 처음엔 진앙 가까이, 이후 파가 커지는 만큼 줌아웃
     }
 
     ['mousedown', 'touchstart', 'wheel'].forEach(name => {

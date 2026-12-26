@@ -109,6 +109,23 @@
 
     let initialAutoFocusDone = false;
 
+    // 자동 줌: 켜져 있으면 가장 최근 지진으로 지도를 옮긴다. 다른 지진을 누르거나 직접 확대·축소하면 꺼지고,
+    // 가장 최근 지진을 직접 누르면 다시 켜진다. ui.js의 noteUserSelection이 clickLatest를 알려 준다.
+    const autoZoom = window.KSH_AUTOZOOM = { enabled: true, clickLatest: true, latest: null };
+    autoZoom.returnToLatest = () => {
+        if (!autoZoom.enabled || !autoZoom.latest || typeof map === 'undefined' || !map) return;
+        map.flyTo([autoZoom.latest.lat, autoZoom.latest.lng], autoZoom.latest.zoom, { duration: 0.9 });
+    };
+    (function watchManualZoom() {
+        const container = document.getElementById('map');
+        if (!container) return;
+        const off = () => { autoZoom.enabled = false; };
+        container.addEventListener('wheel', off, { passive: true });
+        container.addEventListener('dblclick', off);
+        container.addEventListener('touchstart', event => { if (event.touches && event.touches.length > 1) off(); }, { passive: true });
+        container.addEventListener('keydown', event => { if (['+', '=', '-', '_'].includes(event.key)) off(); });
+    })();
+
     function activateEarthquake(eq, itemElement, options = {}) {
             if (typeof ensureRecordDetail === 'function') ensureRecordDetail(eq, itemElement);
             const wasExpanded = Boolean(itemElement?.classList.contains('expanded'));
@@ -127,12 +144,21 @@
         
         if (eq.lat && eq.lng) {
             const selectedSourceCount = getSelectedFilterSources().length;
-            const targetZoom = selectedSourceCount === 1 ? 7 : 6;
+            const targetZoom = selectedSourceCount === 1 ? 6 : 5;
             // 자동 선택은 첫 로딩 때 한 번만 지도를 옮기고(애니메이션 없이 → 타일 요청이 한 번에 끝난다),
             // 그 뒤 새 지진이 올라올 때는 카드만 고르고 지도는 움직이지 않는다. 직접 고르면 부드럽게 이동한다.
             if (options.auto) {
-                if (!initialAutoFocusDone) { initialAutoFocusDone = true; map.setView([eq.lat, eq.lng], targetZoom, { animate: false }); }
-            } else map.flyTo([eq.lat, eq.lng], targetZoom, { duration: 0.9 });
+                autoZoom.latest = { lat: eq.lat, lng: eq.lng, zoom: targetZoom };
+                if (autoZoom.enabled) {
+                    if (!initialAutoFocusDone) { initialAutoFocusDone = true; map.setView([eq.lat, eq.lng], targetZoom, { animate: false }); }
+                    else map.flyTo([eq.lat, eq.lng], targetZoom, { duration: 0.9 });
+                }
+            } else {
+                // 직접 고름: 가장 최근 지진이면 자동 줌을 다시 켜고, 다른 지진이면 끈다.
+                autoZoom.enabled = autoZoom.clickLatest !== false;
+                if (autoZoom.enabled) autoZoom.latest = { lat: eq.lat, lng: eq.lng, zoom: targetZoom };
+                map.flyTo([eq.lat, eq.lng], targetZoom, { duration: 0.9 });
+            }
             drawActiveData(eq); 
         }
     }

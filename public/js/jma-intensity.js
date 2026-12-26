@@ -488,12 +488,13 @@
     // ---------------------------------------------------------------- 자동 줌
     // 표시한 최대진도(관측점·지역)와 진앙이 한 화면에 들어오도록 지도를 맞춘다.
     // 지진을 고를 때 한 번만 맞추고, 같은 지진에서 표시 방식만 바꿀 때는 사용자의 줌을 건드리지 않는다.
-    const FIT_MAX_ZOOM = 10;
+    const FIT_MAX_ZOOM = 8;
     const FIT_MIN_ZOOM = 4;
 
     function fitToPoints(points) {
         const instance = getMapInstance();
         if (!instance || !window.L || fittedToken === activeToken) return;
+        if (window.KSH_AUTOZOOM && !window.KSH_AUTOZOOM.enabled) return; // 다른 지진을 골랐거나 직접 줌했으면 건드리지 않는다
         const valid = [];
         points.forEach(point => {
             if (!point) return;

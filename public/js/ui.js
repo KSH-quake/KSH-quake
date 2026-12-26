@@ -414,6 +414,7 @@
     function noteUserSelection(eq, expanded) {
         const latest = latestRenderedData[0];
         followLatest = !expanded || !latest || eventKeyOf(eq) === eventKeyOf(latest);
+        if (window.KSH_AUTOZOOM) window.KSH_AUTOZOOM.clickLatest = !latest || eventKeyOf(eq) === eventKeyOf(latest);
         if (followLatest) pendingNewCount = 0;
         renderNewQuakeBanner();
     }

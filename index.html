@@ -16,7 +16,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/sun-typeface/SUITE@2/fonts/static/woff2/SUITE.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/moonspam/NanumSquare@2.0/nanumsquare.css" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" />
-    <link rel="stylesheet" href="public/css/style.css?v=0.59.0" />
+    <link rel="stylesheet" href="public/css/style.css?v=0.60.0" />
 </head>
 <body>
 
@@ -135,6 +135,10 @@
                 <h3><span class="eq-source src-jma">jpkreq</span> 한국·일본 실시간 지진계</h3>
                 <p>한국 관측소는 jpkreq, 일본(NIED 강진모니터) 관측소는 api.earthquake.kr의 WebSocket으로 실시간 수신해 지도에 표출합니다. 대만은 ExpTech TREM 관측점(0.5초 갱신)과 CWA PGA 지진계, 뉴질랜드는 GeoNet 강진계(MMI 근사)를 설정에서 켤 수 있습니다. 진도 1 이상이 관측되면 나라별 "실시간 관측진도" 위젯(일본·대만 1~7, 한국·뉴질랜드 MMI Ⅰ~Ⅻ)이 범례 왼쪽에 나타납니다. 점 색은 설정에서 "새 방식(낮은 진도는 어둡게)"과 "기존 방식"을 고를 수 있고, 대만은 0급(0.8gal 미만)부터 시작하는 대만 진도 체계에 맞춰 일본과 따로 칠합니다. 일본 관측소 이름은 한국어 번역표를 적용합니다.</p>
             </div>
+            <div class="source-card">
+                <h3><span class="eq-source src-주의">기능</span>약한 흔들림 감지(실험)</h3>
+                <p>지진 속보가 없어도 이웃한 지진계가 함께 오르는 것을 찾아 약한 흔들림을 알립니다. 감지만 되어도 "관측점별 실시간 진도" 화면이 열리고, 지진파가 5초 이상 퍼지지 않으면 감지는 꺼집니다. 오탐할 수 있으니 참고용으로만 보세요.</p>
+            </div>
             <div class="source-card">
                 <h3><span class="eq-source src-kma">KMA</span> 대한민국 기상청</h3>
                 <p>공개 기상청 지진 검색 결과를 브라우저에서 수신합니다. 조회 기간은 한국 시간 기준 최근 14일입니다.</p>
@@ -331,43 +335,43 @@
     if (!window.L) document.write('<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>');
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js" defer></script>
-<script src="public/js/constants.js?v=0.59.0"></script>
-<script src="public/js/cloudflare-config.js?v=0.59.0"></script>
-<script src="public/js/utils.js?v=0.59.0"></script>
-<script src="public/js/settings.js?v=0.59.0"></script>
-<script src="public/js/map.js?v=0.59.0"></script>
-<script src="public/js/follow.js?v=0.59.0"></script>
-<script src="public/js/share.js?v=0.59.0"></script>
-<script src="public/js/shake-detect.js?v=0.59.0"></script>
-<script src="public/js/pwa.js?v=0.59.0"></script>
-<script src="public/js/intensity-display.js?v=0.59.0"></script>
-<script src="public/js/region-badges.js?v=0.59.0"></script>
-<script src="public/js/jma-intensity.js?v=0.59.0"></script>
-<script src="public/js/intensity-estimate.js?v=0.59.0"></script>
-<script src="public/js/regional-intensity.js?v=0.59.0"></script>
-<script src="public/js/tw-intensity.js?v=0.59.0"></script>
-<script src="public/js/kr-intensity.js?v=0.59.0"></script>
-<script src="public/js/plate-boundaries.js?v=0.59.0"></script>
-<script src="public/js/region-borders.js?v=0.59.0"></script>
-<script src="public/js/seismic-stations.js?v=0.59.0"></script>
-<script src="public/js/seisjs.js?v=0.59.0"></script>
-<script src="public/js/borders-map.js?v=0.59.0"></script>
-<script src="public/js/ui.js?v=0.59.0"></script>
-<script src="public/js/api.js?v=0.59.0"></script>
-<script src="public/js/cloudflare-earthquakes.js?v=0.59.0"></script>
-<script src="public/js/source-status.js?v=0.59.0"></script>
-<script src="public/js/settings-dialog.js?v=0.59.0"></script>
-<script src="public/js/mobile-nav.js?v=0.59.0"></script>
-<script src="public/js/tsunami-coast.js?v=0.59.0"></script>
-<script src="public/js/jma-alerts.js?v=0.59.0"></script>
-<script src="public/js/eew.js?v=0.59.0"></script>
-<script src="public/js/eew-board.js?v=0.59.0"></script>
-<script src="public/js/kyoshin.js?v=0.59.0"></script>
-<script src="public/js/geonet-nz.js?v=0.59.0"></script>
-<script src="public/js/live-intensity.js?v=0.59.0"></script>
-<script src="public/js/arrival.js?v=0.59.0"></script>
-<script src="public/js/push.js?v=0.59.0"></script>
-<script src="public/js/place-translate.js?v=0.59.0"></script>
-<script src="public/js/main.js?v=0.59.0"></script>
+<script src="public/js/constants.js?v=0.60.0"></script>
+<script src="public/js/cloudflare-config.js?v=0.60.0"></script>
+<script src="public/js/utils.js?v=0.60.0"></script>
+<script src="public/js/settings.js?v=0.60.0"></script>
+<script src="public/js/map.js?v=0.60.0"></script>
+<script src="public/js/follow.js?v=0.60.0"></script>
+<script src="public/js/share.js?v=0.60.0"></script>
+<script src="public/js/shake-detect.js?v=0.60.0"></script>
+<script src="public/js/pwa.js?v=0.60.0"></script>
+<script src="public/js/intensity-display.js?v=0.60.0"></script>
+<script src="public/js/region-badges.js?v=0.60.0"></script>
+<script src="public/js/jma-intensity.js?v=0.60.0"></script>
+<script src="public/js/intensity-estimate.js?v=0.60.0"></script>
+<script src="public/js/regional-intensity.js?v=0.60.0"></script>
+<script src="public/js/tw-intensity.js?v=0.60.0"></script>
+<script src="public/js/kr-intensity.js?v=0.60.0"></script>
+<script src="public/js/plate-boundaries.js?v=0.60.0"></script>
+<script src="public/js/region-borders.js?v=0.60.0"></script>
+<script src="public/js/seismic-stations.js?v=0.60.0"></script>
+<script src="public/js/seisjs.js?v=0.60.0"></script>
+<script src="public/js/borders-map.js?v=0.60.0"></script>
+<script src="public/js/ui.js?v=0.60.0"></script>
+<script src="public/js/api.js?v=0.60.0"></script>
+<script src="public/js/cloudflare-earthquakes.js?v=0.60.0"></script>
+<script src="public/js/source-status.js?v=0.60.0"></script>
+<script src="public/js/settings-dialog.js?v=0.60.0"></script>
+<script src="public/js/mobile-nav.js?v=0.60.0"></script>
+<script src="public/js/tsunami-coast.js?v=0.60.0"></script>
+<script src="public/js/jma-alerts.js?v=0.60.0"></script>
+<script src="public/js/eew.js?v=0.60.0"></script>
+<script src="public/js/eew-board.js?v=0.60.0"></script>
+<script src="public/js/kyoshin.js?v=0.60.0"></script>
+<script src="public/js/geonet-nz.js?v=0.60.0"></script>
+<script src="public/js/live-intensity.js?v=0.60.0"></script>
+<script src="public/js/arrival.js?v=0.60.0"></script>
+<script src="public/js/push.js?v=0.60.0"></script>
+<script src="public/js/place-translate.js?v=0.60.0"></script>
+<script src="public/js/main.js?v=0.60.0"></script>
 </body>
 </html>

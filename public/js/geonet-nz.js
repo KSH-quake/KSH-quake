@@ -1,6 +1,6 @@
 // 뉴질랜드 GeoNet 강진계(수직 성분)를 지도에 표시한다. Cloudflare Worker가 파형(miniSEED)을 1초 단위 시간 창으로 중계하고,
 // 해독과 진도 근사는 브라우저가 한다. 설정창에서 켠 동안, 그리고 탭이 보이는 동안만 요청한다(접속자가 없으면 Worker도 일하지 않는다).
-// 값은 수직 성분 가속도만으로 낸 근사 진도이며 공식 진도가 아니다.
+// 값은 수직 성분 가속도(PGA)를 Worden 등(2012) 관계식으로 바꾼 수정 메르칼리 진도(MMI) 근사이며 공식 진도가 아니다. 색과 숫자는 한국 지진계와 같은 눈금을 쓴다.
 (() => {
     'use strict';
 
@@ -157,40 +157,15 @@
         return { gal: (peak / scale) * 100, latestMs: latest };
     }
 
-    // 순수 함수: 가속도(gal) → 일본식 계기진도 근사. I ≈ 2·log10(a) + 0.94 (한 성분 가속도 근사, 3성분 필터를 쓰지 않음).
-    function intensityFromGal(gal) {
-        if (!(gal > 0)) return -3;
-        return Math.max(-3, Math.min(7, 2 * Math.log10(gal) + 0.94));
+    // 뉴질랜드 GeoNet은 수정 메르칼리 진도(MMI)를 쓴다. PGA(gal) → MMI는 Worden 등(2012) 관계식 근사. 한국 지진계(MMI)와 같은 눈금으로 보이도록 1~9.9로 제한한다.
+    function mmiFromGal(gal) {
+        if (!(gal > 0)) return 1;
+        const log = Math.log10(gal);
+        const mmi = log <= 1.57 ? 1.78 + 1.55 * log : -1.60 + 3.70 * log;
+        return Math.max(1, Math.min(9.9, mmi));
     }
 
-    // 대만 지진계(tw.js)와 같은 PGA(gal) 임계값 색상표. [하한 gal, 색]을 오름차순으로 두고 맞는 마지막 칸을 쓴다.
-    const PGA_COLORS = [
-        [0.001, '#0006D2'], [0.2, '#0064E1'], [0.35, '#00A4AD'], [0.5, '#00C096'], [0.66, '#99FE16'], [0.8, '#E9FF03'],
-        [1.0, '#FCFF00'], [1.5, '#FFF000'], [2.5, '#FFE000'], [4.0, '#ffd900'], [8.0, '#ffa600'], [11.0, '#ff9900'],
-        [25.0, '#ff7300'], [75.0, '#ff4800'], [80.0, '#FC3100'], [140.0, '#F60500'], [340.0, '#CD0000'], [600.0, '#B20000']
-    ];
-    function pgaColor(gal) {
-        if (!(gal >= PGA_COLORS[0][0])) return 'transparent';
-        let color = PGA_COLORS[0][1];
-        PGA_COLORS.forEach(([from, value]) => { if (gal >= from) color = value; });
-        return color;
-    }
-
-    // 대만 중앙기상서 가속도 계급(진도 1 이상만 숫자 배지).
-    function pgaLabel(gal) {
-        if (!Number.isFinite(gal) || gal < 0.8) return null;
-        if (gal < 2.5) return '1';
-        if (gal < 8) return '2';
-        if (gal < 25) return '3';
-        if (gal < 80) return '4';
-        if (gal < 140) return '5-';
-        if (gal < 250) return '5+';
-        if (gal < 440) return '6-';
-        if (gal < 800) return '6+';
-        return '7';
-    }
-
-    const api = { pgaColor, pgaLabel, parseStationText, parseRecord, decodeMseed, peakGal, intensityFromGal };
+    const api = { mmiFromGal, parseStationText, parseRecord, decodeMseed, peakGal };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (typeof window === 'undefined') return;
     window.KSH_GEONET_NZ = api;
@@ -217,8 +192,9 @@
         const now = Date.now();
         const out = [];
         readings.forEach((reading, key) => {
-            if (now - reading.at > 30_000 || !pgaLabel(reading.gal)) return;
-            out.push({ system: 'jma', value: reading.intensity, label: pgaLabel(reading.gal), color: pgaColor(reading.gal), region: '뉴질랜드 GeoNet', name: reading.id || key });
+            const shown = getKoreaSeismometerIntensity(reading.mmi);
+            if (now - reading.at > 30_000 || !(shown >= 0.5)) return;
+            out.push({ system: 'jma', value: shown, label: seismometerIntensityLabel(shown), color: getKoreaSeismometerColor(reading.mmi), region: '뉴질랜드 GeoNet', name: reading.id || key });
         });
         return out;
     });
@@ -253,7 +229,7 @@
             buffers.set(key, buffer);
             const peak = peakGal(buffer.points, station.scale);
             if (!peak) return;
-            readings.set(key, { id: station.id, lat: station.lat, lng: station.lng, gal: peak.gal, intensity: intensityFromGal(peak.gal), at });
+            readings.set(key, { id: station.id, lat: station.lat, lng: station.lng, gal: peak.gal, mmi: mmiFromGal(peak.gal), at });
         });
     }
 
@@ -291,7 +267,7 @@
                 markers.delete(key); readings.delete(key); badges.remove(key);
                 return;
             }
-            const color = pgaColor(reading.gal);
+            const color = getKoreaSeismometerColor(reading.mmi);
             const set = markers.get(key);
             if (!set) {
                 markers.set(key, [-360, 0, 360].map(offset => {
@@ -304,7 +280,7 @@
                 set.forEach(marker => marker.setStyle({ fillColor: color }));
             }
             markers.get(key).color = color;
-            badges.set(key, reading.lat, reading.lng, pgaLabel(reading.gal));
+            badges.set(key, reading.lat, reading.lng, seismometerIntensityLabel(getKoreaSeismometerIntensity(reading.mmi)));
         });
     }
 
@@ -314,9 +290,9 @@
         const escape = typeof escapeHtml === 'function' ? escapeHtml : String;
         openDetailPanel('지진계 관측소', `
             <div class="detail-place">🇳🇿 뉴질랜드 지진계 · ${escape(reading.id)}</div>
-            <div class="detail-primary"><span>PGA ${reading.gal.toFixed(2)} gal${pgaLabel(reading.gal) ? ` · 진도 ${pgaLabel(reading.gal)}` : ''}</span><span>갱신 ${new Date(reading.at).toLocaleTimeString('ko-KR', { hour12: false })}</span></div>
+            <div class="detail-primary"><span>MMI ${reading.mmi.toFixed(1)}</span><span>갱신 ${new Date(reading.at).toLocaleTimeString('ko-KR', { hour12: false })}</span></div>
             <dl class="detail-grid">
-                <div><dt>근사 계측진도(수직 성분)</dt><dd>${reading.intensity.toFixed(1)}</dd></div>
+                <div><dt>최대 가속도(수직, 최근 ${WINDOW_SEC}초)</dt><dd>${reading.gal.toFixed(2)} gal</dd></div>
                 <div><dt>출처</dt><dd>GeoNet(GNS Science), CC BY 4.0 · 약 20~30초 지연 · 공식 진도 아님</dd></div>
             </dl>`);
     }

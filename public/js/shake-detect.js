@@ -11,11 +11,12 @@
     const WINDOW_MS = 10_000;
     const EVAL_EVERY_MS = 1_000;
 
-    // riseMin: 10초 상승폭 기준, radiusKm/neighbors: 확인할 이웃 범위와 최소 수(1이면 이웃 1곳과 함께 모두 2곳이 오를 때 감지), notifyMin: 알림을 내는 최소 값
+    // riseMin: 10초 상승폭 기준, radiusKm/neighbors: 확인할 이웃 범위와 최소 수(1이면 이웃 1곳과 함께 모두 2곳이 오를 때 감지),
+// confirm: 이 횟수(약 1초 간격)만큼 연속으로 조건을 만족해야 흔들림으로 인정(오탐 줄이기), notifyMin: 알림을 내는 최소 값
     const SOURCES = {
-        kmoni: { label: '일본 강진모니터', riseMin: 0.8, radiusKm: 35, neighbors: 1, notifyMin: -1.0, outlierMin: 3 },
-        trem: { label: '대만 TREM', riseMin: 0.8, radiusKm: 25, neighbors: 1, notifyMin: -1.0, outlierMin: 3 },
-        korea: { label: '한국 지진계', riseMin: 0.5, radiusKm: 50, neighbors: 1, notifyMin: 0.5, outlierMin: 3 }
+        kmoni: { label: '일본 강진모니터', riseMin: 1.0, radiusKm: 25, neighbors: 1, confirm: 3, notifyMin: -1.0, outlierMin: 3 },
+        trem: { label: '대만 TREM', riseMin: 1.0, radiusKm: 25, neighbors: 1, confirm: 3, notifyMin: -1.0, outlierMin: 3 },
+        korea: { label: '한국 지진계', riseMin: 0.6, radiusKm: 40, neighbors: 1, confirm: 3, notifyMin: 0.5, outlierMin: 3 }
     };
 
     // 이벤트의 최대값으로 정하는 강도 단계(아래부터). 올라갈 때만 다시 알린다.
@@ -108,8 +109,8 @@
             this.stations.forEach(station => { const s = this.stats(station, now); if (s && now - s.at <= 15_000) stats.set(station.id, s); });
             const rising = id => { const s = stats.get(id); return s && s.current - s.min >= this.config.riseMin; };
 
-            // 흔들림 관측점 판정
-            const shakingNow = new Set();
+            // 흔들림 후보 판정
+            const candidates = new Set();
             this.stations.forEach(station => {
                 const s = stats.get(station.id);
                 if (!s) return;
@@ -122,7 +123,17 @@
                 const neighbors = this.neighborsOf(station).filter(other => !other.excluded);
                 if (!neighbors.length) return; // 이웃이 없으면 확인할 수 없다.
                 const need = Math.min(this.config.neighbors, neighbors.length);
-                if (neighbors.filter(other => rising(other.id)).length >= need) shakingNow.add(station.id);
+                if (neighbors.filter(other => rising(other.id)).length >= need) candidates.add(station.id);
+            });
+
+            // 조건을 연속으로 confirm번 만족한 관측점만 흔들림으로 인정한다(이미 이벤트에 속한 관측점은 바로 유지).
+            const shakingNow = new Set();
+            const confirm = this.config.confirm || 1;
+            this.stations.forEach(station => {
+                if (candidates.has(station.id)) {
+                    station.streak = (station.streak || 0) + 1;
+                    if (station.streak >= confirm || station.event) shakingNow.add(station.id);
+                } else station.streak = 0;
             });
 
             // 이벤트에 묶기(이웃이 속한 이벤트 중 가장 오래된 것으로 합친다)
@@ -166,6 +177,20 @@
                     this.onEvent({ type: 'update', event: this.snapshot(event, stats) });
                 }
             });
+        }
+
+        // 알림 단계에 이른 이벤트별 묶음(관측점 판에서 감지 지역을 나눠 보여 주는 데 쓴다).
+        groups() {
+            const out = [];
+            this.events.forEach(event => {
+                if (event.notifiedLevel < 0) return;
+                const members = [...event.stations].map(id => this.stations.get(id)).filter(Boolean);
+                if (!members.length) return;
+                const lat = members.reduce((sum, st) => sum + st.lat, 0) / members.length;
+                const lng = members.reduce((sum, st) => sum + st.lng, 0) / members.length;
+                out.push({ id: event.id, startedAt: event.startedAt, count: members.length, maxValue: event.maxValue, levelText: event.level >= 0 ? LEVELS[event.level].text : '', lat, lng, memberIds: members.map(st => st.id), label: members[0].label || '' });
+            });
+            return out;
         }
 
         // 알림 단계에 이른 이벤트에 참여 중인 관측점 id들(지진파가 퍼져 나가는 것으로 감지된 관측점).
@@ -263,6 +288,12 @@
         try { detectorFor(source).feed(readings, now); } catch (error) { console.warn('흔들림 감지 오류:', error); }
     };
     api.isEnabled = () => enabled;
+    // 현재 감지 이벤트 묶음 목록(지진계 종류별 감지기를 합친다).
+    api.groups = () => {
+        const out = [];
+        if (enabled) Object.keys(detectors).forEach(source => detectors[source].groups().forEach(group => out.push({ ...group, source, key: `${source}:${group.id}` })));
+        return out.sort((a, b) => a.startedAt - b.startedAt);
+    };
     // 모든 지진계 감지기의 참여 관측점 id 합집합(지진 목록 대신 보이는 관측점 판이 진도 0 관측점까지 보여 주는 데 쓴다).
     api.memberKeys = () => {
         const ids = new Set();

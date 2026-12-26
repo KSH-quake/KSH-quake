@@ -148,21 +148,18 @@ const degradedResponse = async (request: Request, env: Env, reason: unknown) => 
 
 const PUSH_BODY_LIMIT = 4_000;
 
-// 푸시 구독 관리. 구독 정보는 PushHub 하나가 가진다. VAPID 키가 없으면 /api/push/config가 503을 돌려 화면이 설정 필요 안내를 띄운다.
+// 푸시 구독 관리. 구독 정보는 PushHub 하나가 가진다. VAPID 키는 PushHub가 처음 필요할 때 스스로 만들어 저장한다(시크릿으로 직접 넣으면 그 값을 쓴다).
 const pushResponse = async (request: Request, env: Env, cors: Headers): Promise<Response> => {
   const url = new URL(request.url);
-  if (url.pathname === '/api/push/config' && request.method === 'GET') {
-    if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return json({ error: 'push is not configured on the server' }, 503, cors);
-    return json({ publicKey: env.VAPID_PUBLIC_KEY, sources: ['KMA', 'JMA', 'CWA'] }, 200, cors);
-  }
-  const routes: Record<string, string> = { '/api/push/subscribe': '/subscribe', '/api/push/unsubscribe': '/unsubscribe', '/api/push/test': '/test' };
+  const routes: Record<string, string> = { '/api/push/config': '/config', '/api/push/subscribe': '/subscribe', '/api/push/unsubscribe': '/unsubscribe', '/api/push/test': '/test' };
   const target = routes[url.pathname];
-  if (!target || request.method !== 'POST') return json({ error: 'Not found' }, 404, cors);
-  const text = await request.text();
+  const wantsGet = url.pathname === '/api/push/config';
+  if (!target || request.method !== (wantsGet ? 'GET' : 'POST')) return json({ error: 'Not found' }, 404, cors);
+  const text = wantsGet ? '' : await request.text();
   if (text.length > PUSH_BODY_LIMIT) return json({ error: 'Body too large' }, 413, cors);
   try {
     const stub = env.PUSH_HUB.get(env.PUSH_HUB.idFromName('push-hub'));
-    const response = await stub.fetch(`https://push-hub${target}`, { method: 'POST', body: text, headers: { 'Content-Type': 'application/json' } });
+    const response = await stub.fetch(`https://push-hub${target}`, wantsGet ? undefined : { method: 'POST', body: text, headers: { 'Content-Type': 'application/json' } });
     return json(await response.json(), response.status, cors);
   } catch (error) {
     return json({ error: error instanceof Error ? error.message : String(error) }, 502, cors);

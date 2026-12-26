@@ -52,7 +52,7 @@ export type SourceStatus = {
 export interface Env {
   QUAKE_HUB: DurableObjectNamespace;
   PUSH_HUB: DurableObjectNamespace;
-  // Web Push(VAPID). 둘 다 Cloudflare 시크릿으로 넣는다(저장소에 올리지 않는다). 없으면 푸시 기능만 꺼진다.
+  // Web Push(VAPID). 선택 사항: 없으면 PushHub가 키를 자동 생성해 저장한다. 직접 넣을 때는 시크릿으로만 넣는다.
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;

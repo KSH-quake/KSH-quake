@@ -33,7 +33,21 @@
         return state;
     }
 
-    const api = { summarize, elapsedText, nextShakeState, MIN_STATIONS, HOLD_MS };
+    // 순수 함수(테스트 대상): 관측점을 감지 이벤트별 묶음과 "감지 밖 진도 1 이상 관측"으로 나눈다. 묶음 안은 큰 값 순.
+    function partition(items, groups) {
+        const list = (Array.isArray(items) ? items : []).filter(item => item && Number.isFinite(item.value) && item.label);
+        const taken = new Set();
+        const detected = (Array.isArray(groups) ? groups : []).map(group => {
+            const ids = new Set(group.memberIds || []);
+            const rows = list.filter(item => item.key !== undefined && ids.has(item.key)).sort((a, b) => b.value - a.value);
+            rows.forEach(item => taken.add(item));
+            return { group, rows };
+        }).filter(entry => entry.rows.length);
+        const observed = list.filter(item => !taken.has(item) && item.value >= 0.5).sort((a, b) => b.value - a.value);
+        return { detected, observed };
+    }
+
+    const api = { summarize, partition, elapsedText, nextShakeState, MIN_STATIONS, HOLD_MS };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (typeof window === 'undefined') return;
     window.KSH_EEW_BOARD = api;
@@ -49,21 +63,33 @@
         return all;
     }
 
-    function render(board, mode, summary) {
+    function rowHtml(item) {
+        const name = item.name || item.region || '';
+        const sub = item.name && item.region ? `<small>${escape(item.region)}</small>` : '';
+        return `<li class="eew-st-row"><span class="eew-st-badge" style="background:${/^#[0-9a-f]{3,8}$/i.test(item.color) ? item.color : '#4dabf7'}">${escape(item.label)}</span>`
+            + `<span class="eew-st-name"><b>${escape(name)}</b> ${sub}</span>`
+            + `<span class="eew-st-val">${item.value.toFixed(1)}</span></li>`;
+    }
+
+    function section(title, note, rows, limit) {
+        const shown = rows.slice(0, limit);
+        return `<section class="eew-st-group"><h4>${title}<small>${note}</small></h4><ul class="eew-st-list">${shown.map(rowHtml).join('')}</ul>${rows.length > shown.length ? `<p class="eew-st-more">외 ${rows.length - shown.length}곳</p>` : ''}</section>`;
+    }
+
+    function render(board, mode, summary, items) {
         const kyoshinOn = document.getElementById('kyoshin-toggle')?.dataset.on === 'true';
-        const rows = summary.rows.map(item => {
-            const name = item.name || item.region || '';
-            const sub = item.name && item.region ? `<small>${escape(item.region)}</small>` : '';
-            return `<li class="eew-st-row"><span class="eew-st-badge" style="background:${/^#[0-9a-f]{3,8}$/i.test(item.color) ? item.color : '#4dabf7'}">${escape(item.label)}</span>`
-                + `<span class="eew-st-name"><b>${escape(name)}</b> ${sub}</span>`
-                + `<span class="eew-st-val">${item.value.toFixed(1)}</span></li>`;
-        }).join('');
+        const groups = (window.KSH_SHAKE && window.KSH_SHAKE.groups) ? window.KSH_SHAKE.groups() : [];
+        const { detected, observed } = partition(items, groups);
+        const blocks = detected.map((entry, index) => section(
+            `감지 ${index + 1} · ${escape(entry.group.label || '지진파 감지')} 부근`,
+            ` ${entry.rows.length}곳 · ${elapsedText(entry.group.startedAt, Date.now())} 경과 · 진도 0 포함`, entry.rows, 40));
+        if (observed.length) blocks.push(section('관측 진도 1 이상', ` ${observed.length}곳${detected.length ? ' · 감지 지역 밖' : ''}`, observed, MAX_ROWS));
         const empty = kyoshinOn
             ? '<p class="eew-st-empty">지금 진도 1 이상으로 흔들리는 관측점이 없습니다. 지진파가 도달하면 여기에 나타납니다.</p>'
             : '<p class="eew-st-empty">지진계가 꺼져 있어 관측점 진도를 받지 못하고 있습니다.</p><button type="button" class="eew-st-action" data-act="kyoshin">지진계 켜기</button>';
-        const zeros = summary.total - summary.strong;
         const timer = mode === 'eew' ? `발표 후 ${elapsedText(currentEew.time.getTime(), Date.now())}` : `감지 후 ${elapsedText(shake.since, Date.now())}`;
         const note = mode === 'shake' ? '<div class="eew-board-note">긴급지진속보 없이 지진계가 감지한 흔들림입니다. 자동 감지라 오탐일 수 있습니다.</div>' : '';
+        const zeros = summary.total - summary.strong;
         board.innerHTML = `
             <div class="eew-board-head">
                 <strong>관측점별 실시간 진도</strong>
@@ -71,8 +97,8 @@
                 <button type="button" class="eew-st-action" data-act="${mode === 'eew' ? 'peek' : 'peek-obs'}">지진 목록 보기</button>
             </div>
             ${note}
-            <div class="eew-board-sub">${summary.total ? `진도 1 이상 ${summary.strong}곳${zeros ? ` · 지진파 감지 ${zeros}곳(진도 0)` : ''}${summary.strong ? ` · 최대 ${escape(summary.top.label)}` : ''}` : '진도 1 이상 관측점 없음'}</div>
-            ${summary.total ? `<ul class="eew-st-list">${rows}</ul>${summary.hidden ? `<p class="eew-st-more">외 ${summary.hidden}곳</p>` : ''}` : empty}`;
+            <div class="eew-board-sub">${summary.total ? `진도 1 이상 ${summary.strong}곳${detected.length ? ` · 감지 ${detected.length}건` : ''}${zeros ? ` · 진도 0 감지 ${zeros}곳` : ''}${summary.strong ? ` · 최대 ${escape(summary.top.label)}` : ''}` : '진도 1 이상 관측점 없음'}</div>
+            ${blocks.length ? blocks.join('') : empty}`;
     }
 
     function tick() {
@@ -89,7 +115,7 @@
         if (!mode) { board.hidden = true; board.innerHTML = ''; lastMode = null; return; }
         board.hidden = false;
         lastMode = mode;
-        render(board, mode, summary);
+        render(board, mode, summary, items);
     }
 
     window.addEventListener('ksh:eew', event => { currentEew = event.detail && event.detail.eew; tick(); });

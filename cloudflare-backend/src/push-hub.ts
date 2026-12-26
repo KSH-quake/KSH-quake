@@ -2,7 +2,7 @@
 // Cron(1분마다)이 /tick을 불러 한국·일본·대만 지진 발표를 확인해 새 지진을 구독자에게 보낸다.
 // 구독자가 없으면 외부 요청을 하지 않는다.
 import { earthquakeSources, limitReportsPerSource, mergeReportsLikeBrowser } from './sources.ts';
-import { isAllowedPushEndpoint, sendWebPush, type VapidConfig } from './webpush.ts';
+import { generateVapidKeys, isAllowedPushEndpoint, sendWebPush, type VapidConfig } from './webpush.ts';
 import type { EarthquakeEvent, Env } from './types';
 
 export const PUSH_SOURCES = ['KMA', 'JMA', 'CWA'] as const;
@@ -12,19 +12,40 @@ const MAX_PER_TICK = 5;
 const RECENT_MS = 3 * 60 * 60 * 1_000;
 const SEEN_KEEP_MS = 3 * 24 * 60 * 60 * 1_000;
 
-export type PushPrefs = { sources: string[]; minMag: number };
+export const RADIUS_CHOICES = [0, 50, 100, 200, 300, 500, 1000, 2000];
+// lat/lng가 null이면 위치 조건 없음. 위치는 소수 첫째 자리(약 10km)로 반올림해 저장한다.
+export type PushPrefs = { sources: string[]; minMag: number; lat: number | null; lng: number | null; radiusKm: number };
 
 export const sanitizePrefs = (input: any): PushPrefs => {
   const sources = Array.isArray(input?.sources) ? PUSH_SOURCES.filter(code => input.sources.includes(code)) : [...PUSH_SOURCES];
   const mag = Number(input?.minMag);
-  return { sources: sources.length ? sources : [...PUSH_SOURCES], minMag: Number.isFinite(mag) ? Math.max(0, Math.min(9, mag)) : 0 };
+  const lat = Number(input?.lat); const lng = Number(input?.lng); const radius = Number(input?.radiusKm);
+  const located = input?.lat !== null && input?.lng !== null && input?.lat !== undefined && input?.lng !== undefined
+    && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  const radiusKm = RADIUS_CHOICES.includes(radius) ? radius : 0;
+  return {
+    sources: sources.length ? sources : [...PUSH_SOURCES],
+    minMag: Number.isFinite(mag) ? Math.max(0, Math.min(9, mag)) : 0,
+    lat: located ? Math.round(lat * 10) / 10 : null, lng: located ? Math.round(lng * 10) / 10 : null,
+    radiusKm: located ? radiusKm : 0
+  };
+};
+
+const toRad = (degree: number) => (degree * Math.PI) / 180;
+export const distanceKm = (aLat: number, aLng: number, bLat: number, bLng: number) => {
+  const h = Math.sin(toRad(bLat - aLat) / 2) ** 2 + Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(toRad(bLng - aLng) / 2) ** 2;
+  return 12742 * Math.asin(Math.min(1, Math.sqrt(h)));
 };
 
 const keyOk = (value: unknown, min: number, max: number): value is string => typeof value === 'string' && value.length >= min && value.length <= max && /^[A-Za-z0-9_-]+$/.test(value);
 
 // 순수 함수(테스트 대상): 이 구독자가 이 지진 알림을 받아야 하는가.
-export const matchesPrefs = (event: Pick<EarthquakeEvent, 'sources' | 'mag'>, prefs: PushPrefs): boolean => {
+export const matchesPrefs = (event: Pick<EarthquakeEvent, 'sources' | 'mag' | 'lat' | 'lng'>, prefs: PushPrefs): boolean => {
   if (!event.sources.some(code => prefs.sources.includes(code))) return false;
+  if (prefs.lat !== null && prefs.lng !== null && prefs.radiusKm > 0) {
+    if (!Number.isFinite(event.lat) || !Number.isFinite(event.lng)) return false;
+    if (distanceKm(prefs.lat, prefs.lng, event.lat, event.lng) > prefs.radiusKm) return false;
+  }
   if (event.mag === null || !Number.isFinite(event.mag)) return prefs.minMag <= 0;
   return event.mag >= prefs.minMag;
 };
@@ -62,16 +83,23 @@ export class PushHub {
     return [...this.ctx.storage.sql.exec(query, ...bindings)] as T[];
   }
 
-  private vapid(): VapidConfig | null {
-    const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = this.env;
-    if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) return null;
-    return { publicKey: VAPID_PUBLIC_KEY, privateKey: VAPID_PRIVATE_KEY, subject: VAPID_SUBJECT || 'https://github.com/KSH-quake/KSH-quake' };
+  // 키는 (1) Cloudflare 시크릿에 직접 넣었으면 그것을, (2) 아니면 이 저장소에 자동 생성해 둔 것을 쓴다.
+  private async vapid(): Promise<VapidConfig> {
+    const subject = this.env.VAPID_SUBJECT || 'https://github.com/KSH-quake/KSH-quake';
+    const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY } = this.env;
+    if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) return { publicKey: VAPID_PUBLIC_KEY, privateKey: VAPID_PRIVATE_KEY, subject };
+    const stored = this.rows<{ value: string }>("SELECT value FROM meta WHERE key = 'vapid'")[0];
+    if (stored) { try { const keys = JSON.parse(stored.value); if (keys.publicKey && keys.privateKey) return { ...keys, subject }; } catch { /* 아래에서 다시 만든다 */ } }
+    const keys = await generateVapidKeys();
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('vapid', ?)", JSON.stringify(keys));
+    return { ...keys, subject };
   }
 
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
     const ok = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } });
     try {
+      if (path === '/config') return ok({ publicKey: (await this.vapid()).publicKey, sources: PUSH_SOURCES });
       if (path === '/subscribe') {
         const body: any = await request.json();
         const endpoint = body?.subscription?.endpoint;
@@ -91,8 +119,7 @@ export class PushHub {
       }
       if (path === '/test') {
         const body: any = await request.json();
-        const vapid = this.vapid();
-        if (!vapid) return ok({ error: 'push is not configured' }, 503);
+        const vapid = await this.vapid();
         const row = this.rows<SubRow>('SELECT * FROM subs WHERE endpoint = ?', String(body?.endpoint || ''))[0];
         if (!row) return ok({ error: 'not subscribed' }, 404);
         const result = await sendWebPush(row, { title: 'KSH QUAKE 테스트 알림', body: '이 알림이 보이면 푸시 설정이 정상입니다.', url: './', tag: 'ksh-test' }, vapid, { ttl: 300 });
@@ -108,9 +135,9 @@ export class PushHub {
   }
 
   private async tick() {
-    const vapid = this.vapid();
     const subs = this.rows<SubRow>('SELECT * FROM subs');
-    if (!vapid || !subs.length) return { skipped: true, subscribers: subs.length };
+    if (!subs.length) return { skipped: true, subscribers: 0 };
+    const vapid = await this.vapid();
 
     const results = await Promise.allSettled(PUSH_SOURCES.map(code => earthquakeSources.find(source => source.code === code)!.fetcher()));
     const reports = results.flatMap(result => (result.status === 'fulfilled' ? limitReportsPerSource(result.value) : []));

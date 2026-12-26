@@ -101,3 +101,11 @@ export const sendWebPush = async (sub: PushSubscriptionInput, payload: unknown, 
   });
   return { ok: response.ok, status: response.status, gone: response.status === 404 || response.status === 410 };
 };
+
+// 서버가 스스로 VAPID 키 쌍을 만든다(사용자가 키를 만들어 넣을 필요가 없도록). 개인키는 Durable Object 저장소 밖으로 나가지 않는다.
+export const generateVapidKeys = async (): Promise<{ publicKey: string; privateKey: string }> => {
+  const pair = await subtle().generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']) as CryptoKeyPair;
+  const jwk = await subtle().exportKey('jwk', pair.privateKey);
+  const raw = new Uint8Array(await subtle().exportKey('raw', pair.publicKey));
+  return { publicKey: b64urlEncode(raw), privateKey: jwk.d as string };
+};

@@ -68,3 +68,16 @@ test('helpers', () => {
   assert.equal(levelOf(5.2), 4);
   assert.ok(holdMs(-3) === 15_000 && holdMs(10) === 90_000);
 });
+
+test('two neighbouring stations are enough, but only after the rise lasts the confirmation time', () => {
+  const brief = make();
+  const stations = grid(3);
+  const pair = new Set(['s11', 's12']);
+  run(brief.d, stations, 40, (s, t) => (pair.has(s.id) && t >= 15 && t < 17 ? 0 : -2.5));
+  assert.equal(brief.events.filter(e => e.type === 'start').length, 0, '2초짜리 상승은 오탐으로 본다');
+  const lasting = make();
+  run(lasting.d, stations, 40, (s, t) => (pair.has(s.id) && t >= 15 ? 0 : -2.5));
+  const starts = lasting.events.filter(e => e.type === 'start');
+  assert.equal(starts.length, 1);
+  assert.equal(starts[0].event.count, 2);
+});

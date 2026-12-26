@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { summarize, elapsedText, nextShakeState, MIN_STATIONS, HOLD_MS } = require('../public/js/eew-board.js');
+const { summarize, partition, elapsedText, nextShakeState, MIN_STATIONS, HOLD_MS } = require('../public/js/eew-board.js');
 
 test('summarize sorts by value and drops unusable rows', () => {
   const s = summarize([
@@ -46,4 +46,17 @@ test('shake board opens on enough intensity-1 stations or a detection and closes
   assert.equal(state.active, true);
   state = nextShakeState(state, 5000 + HOLD_MS + 1, { strong: 0, detected: false });
   assert.equal(state.active, false);
+});
+
+test('partition splits detected events into separate groups and leaves other observed stations apart', () => {
+  const items = [
+    { key: 'a1', value: 0.1, label: '0', name: 'A1' }, { key: 'a2', value: 0.2, label: '0', name: 'A2' },
+    { key: 'b1', value: -0.4, label: '0', name: 'B1' }, { key: 'b2', value: 0.0, label: '0', name: 'B2' },
+    { key: 'c1', value: 1.6, label: '2', name: 'C1' }, { key: 'd1', value: 0.1, label: '0', name: 'D1' }
+  ];
+  const { detected, observed } = partition(items, [{ id: 1, memberIds: ['a1', 'a2'] }, { id: 2, memberIds: ['b1', 'b2'] }]);
+  assert.equal(detected.length, 2);
+  assert.deepEqual(detected[0].rows.map(r => r.name), ['A2', 'A1']);
+  assert.deepEqual(detected[1].rows.map(r => r.name), ['B2', 'B1']);
+  assert.deepEqual(observed.map(r => r.name), ['C1']);
 });

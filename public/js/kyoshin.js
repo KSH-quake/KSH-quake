@@ -1094,7 +1094,7 @@ document.getElementById('kyoshin-toggle').addEventListener('click', function() {
             if (!(shindo >= 0.5 || (members && members.has(key))) || (bo.ignored && bo.ignored[index])) return;
             const meta = key && kyoshinStationMetadata.BO.get(key);
             if (!meta) return;
-            out.push({ system: 'jma', value: shindo, label: seismometerIntensityLabel(shindo) || '0', color: getJapanSeismometerColor(shindo), region: meta.region || '', name: meta.name || '' });
+            out.push({ key, system: 'jma', value: shindo, label: seismometerIntensityLabel(shindo) || '0', color: getJapanSeismometerColor(shindo), region: meta.region || '', name: meta.name || '' });
         });
     }
     kyoshinReadings.KS.forEach((mmi, index) => {
@@ -1102,7 +1102,7 @@ document.getElementById('kyoshin-toggle').addEventListener('click', function() {
         if (!(value >= 0.5 || (members && members.has(`KS${index}`)))) return;
         const meta = kyoshinStationMetadata.KS[index];
         if (!meta) return;
-        out.push({ system: 'kma', value, label: seismometerIntensityLabel(value) || '0', color: getKoreaSeismometerColor(mmi), region: meta.region || '', name: meta.name || '' });
+        out.push({ key: `KS${index}`, system: 'kma', value, label: seismometerIntensityLabel(value) || '0', color: getKoreaSeismometerColor(mmi), region: meta.region || '', name: meta.name || '' });
     });
     return out;
 });

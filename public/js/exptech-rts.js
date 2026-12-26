@@ -90,7 +90,7 @@
         const out = [];
         readings.forEach((reading, id) => {
             if (now - reading.at > 10_000 || !(reading.intensity >= 0.5 || (members && members.has(id)))) return;
-            out.push({ system: 'jma', value: reading.intensity, label: (typeof seismometerIntensityLabel === 'function' ? seismometerIntensityLabel(reading.intensity) : String(Math.round(reading.intensity))) || '0', color: colorFor(reading.intensity), region: '대만 TREM', name: id });
+            out.push({ key: id, system: 'jma', value: reading.intensity, label: (typeof seismometerIntensityLabel === 'function' ? seismometerIntensityLabel(reading.intensity) : String(Math.round(reading.intensity))) || '0', color: colorFor(reading.intensity), region: '대만 TREM', name: id });
         });
         return out;
     });

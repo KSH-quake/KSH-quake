@@ -144,7 +144,9 @@
         
         if (eq.lat && eq.lng) {
             const selectedSourceCount = getSelectedFilterSources().length;
-            const targetZoom = selectedSourceCount === 1 ? 7 : 6;
+            // 기본 줌은 규모에 비례한다: 클수록 넓게(규모 7 이상 5, 6 이상 6, 5 이상 7, 그 아래 8). 일본 지진은 이어서 관측 범위에 맞춰 다시 조절된다.
+            const magnitude = Number(eq.mag);
+            const targetZoom = !Number.isFinite(magnitude) ? 7 : magnitude >= 7 ? 5 : magnitude >= 6 ? 6 : magnitude >= 5 ? 7 : 8;
             // 자동 선택은 첫 로딩 때 한 번만 지도를 옮기고(애니메이션 없이 → 타일 요청이 한 번에 끝난다),
             // 그 뒤 새 지진이 올라올 때는 카드만 고르고 지도는 움직이지 않는다. 직접 고르면 부드럽게 이동한다.
             if (options.auto) {

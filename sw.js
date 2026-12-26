@@ -3,7 +3,7 @@
 // 긴급지진속보(EEW)·실시간 지진계는 오래된 값이 현재처럼 보이면 위험하므로 절대 캐시하지 않는다.
 'use strict';
 
-const VERSION = '0.47.0';
+const VERSION = '0.48.0';
 const SHELL_CACHE = `ksh-shell-${VERSION}`;
 const STATIC_CACHE = 'ksh-static-cdn';
 const FEED_CACHE = 'ksh-feeds';
@@ -70,4 +70,34 @@ self.addEventListener('fetch', event => {
     if (FEED_HOSTS.includes(url.hostname)) {
         event.respondWith(networkFirst(request, FEED_CACHE));
     }
+});
+
+// ---- 푸시 알림: 사이트가 닫혀 있어도 Worker가 보낸 새 지진 알림을 보여 준다 ----
+self.addEventListener('push', event => {
+    let data = {};
+    try { data = event.data ? event.data.json() : {}; } catch (error) { data = { body: event.data ? event.data.text() : '' }; }
+    const title = String(data.title || 'KSH QUAKE');
+    event.waitUntil(self.registration.showNotification(title, {
+        body: String(data.body || ''),
+        tag: data.tag ? String(data.tag) : undefined,
+        icon: 'public/icon-192.png',
+        badge: 'public/icon-192.png',
+        data: { url: typeof data.url === 'string' ? data.url : './' }
+    }));
+});
+
+self.addEventListener('notificationclick', event => {
+    event.notification.close();
+    const target = new URL((event.notification.data && event.notification.data.url) || './', self.registration.scope).href;
+    event.waitUntil((async () => {
+        const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const client of windows) {
+            if (client.url.startsWith(self.registration.scope) && 'focus' in client) {
+                await client.focus();
+                if ('navigate' in client) await client.navigate(target).catch(() => null);
+                return;
+            }
+        }
+        await self.clients.openWindow(target);
+    })());
 });

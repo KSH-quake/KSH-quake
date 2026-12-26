@@ -11,12 +11,21 @@ enabled = true
 
 [durable_objects]
 bindings = [
-  { name = "QUAKE_HUB", class_name = "QuakeHub" }
+  { name = "QUAKE_HUB", class_name = "QuakeHub" },
+  { name = "PUSH_HUB", class_name = "PushHub" }
 ]
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["QuakeHub"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["PushHub"]
+
+# 푸시 알림: 1분마다 새 지진을 확인한다(구독자가 없으면 아무 외부 요청도 하지 않는다).
+[triggers]
+crons = ["* * * * *"]
 
 [vars]
 # This API has no credentials and serves public, read-only earthquake data.

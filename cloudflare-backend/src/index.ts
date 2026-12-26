@@ -1,11 +1,12 @@
 import { QuakeHub } from './quake-hub';
+import { PushHub } from './push-hub';
 import { earthquakeSources, limitEventsAcrossSources, limitReportsPerSource, mergeReportsLikeBrowser } from './sources';
 import { buildCorsHeaders, RateLimiter } from './http';
 import { cwaReportResponse, jmaAlertsResponse, kmaIntensityResponse } from './relay';
 import { geonetStationsResponse, geonetWaveformResponse } from './geonet';
 import type { Env } from './types';
 
-export { QuakeHub };
+export { QuakeHub, PushHub };
 
 const corsHeaders = (request: Request, env: Env) => buildCorsHeaders(request.headers.get('Origin'), env.ALLOWED_ORIGINS);
 
@@ -145,7 +146,36 @@ const degradedResponse = async (request: Request, env: Env, reason: unknown) => 
   return json({ error: 'Not found' }, 404, cors);
 };
 
+const PUSH_BODY_LIMIT = 4_000;
+
+// 푸시 구독 관리. 구독 정보는 PushHub 하나가 가진다. VAPID 키가 없으면 /api/push/config가 503을 돌려 화면이 설정 필요 안내를 띄운다.
+const pushResponse = async (request: Request, env: Env, cors: Headers): Promise<Response> => {
+  const url = new URL(request.url);
+  if (url.pathname === '/api/push/config' && request.method === 'GET') {
+    if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return json({ error: 'push is not configured on the server' }, 503, cors);
+    return json({ publicKey: env.VAPID_PUBLIC_KEY, sources: ['KMA', 'JMA', 'CWA'] }, 200, cors);
+  }
+  const routes: Record<string, string> = { '/api/push/subscribe': '/subscribe', '/api/push/unsubscribe': '/unsubscribe', '/api/push/test': '/test' };
+  const target = routes[url.pathname];
+  if (!target || request.method !== 'POST') return json({ error: 'Not found' }, 404, cors);
+  const text = await request.text();
+  if (text.length > PUSH_BODY_LIMIT) return json({ error: 'Body too large' }, 413, cors);
+  try {
+    const stub = env.PUSH_HUB.get(env.PUSH_HUB.idFromName('push-hub'));
+    const response = await stub.fetch(`https://push-hub${target}`, { method: 'POST', body: text, headers: { 'Content-Type': 'application/json' } });
+    return json(await response.json(), response.status, cors);
+  } catch (error) {
+    return json({ error: error instanceof Error ? error.message : String(error) }, 502, cors);
+  }
+};
+
 export default {
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil((async () => {
+      try { await env.PUSH_HUB.get(env.PUSH_HUB.idFromName('push-hub')).fetch('https://push-hub/tick', { method: 'POST' }); }
+      catch (error) { console.warn('push tick failed', error); }
+    })());
+  },
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const cors = corsHeaders(request, env);
@@ -164,6 +194,7 @@ export default {
     if (url.pathname === '/api/jma-alerts' && request.method === 'GET') return jmaAlertsResponse(request, ctx, cors);
     if (url.pathname === '/api/geonet/stations' && request.method === 'GET') return geonetStationsResponse(request, ctx, cors);
     if (url.pathname === '/api/geonet/waveform' && request.method === 'GET') return geonetWaveformResponse(request, ctx, cors);
+    if (url.pathname.startsWith('/api/push/')) return pushResponse(request, env, cors);
     const id = env.QUAKE_HUB.idFromName('global-ksh-quake-hub');
     try {
       const response = await env.QUAKE_HUB.get(id).fetch(request);

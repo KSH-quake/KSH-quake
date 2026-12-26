@@ -11,11 +11,11 @@
     const WINDOW_MS = 10_000;
     const EVAL_EVERY_MS = 1_000;
 
-    // riseMin: 10초 상승폭 기준, radiusKm/neighbors: 확인할 이웃 범위와 최소 수, notifyMin: 알림을 내는 최소 값
+    // riseMin: 10초 상승폭 기준, radiusKm/neighbors: 확인할 이웃 범위와 최소 수(1이면 이웃 1곳과 함께 모두 2곳이 오를 때 감지), notifyMin: 알림을 내는 최소 값
     const SOURCES = {
-        kmoni: { label: '일본 강진모니터', riseMin: 0.8, radiusKm: 35, neighbors: 3, notifyMin: -1.0, outlierMin: 3 },
-        trem: { label: '대만 TREM', riseMin: 0.8, radiusKm: 25, neighbors: 3, notifyMin: -1.0, outlierMin: 3 },
-        korea: { label: '한국 지진계', riseMin: 0.5, radiusKm: 50, neighbors: 2, notifyMin: 0.5, outlierMin: 3 }
+        kmoni: { label: '일본 강진모니터', riseMin: 0.8, radiusKm: 35, neighbors: 1, notifyMin: -1.0, outlierMin: 3 },
+        trem: { label: '대만 TREM', riseMin: 0.8, radiusKm: 25, neighbors: 1, notifyMin: -1.0, outlierMin: 3 },
+        korea: { label: '한국 지진계', riseMin: 0.5, radiusKm: 50, neighbors: 1, notifyMin: 0.5, outlierMin: 3 }
     };
 
     // 이벤트의 최대값으로 정하는 강도 단계(아래부터). 올라갈 때만 다시 알린다.

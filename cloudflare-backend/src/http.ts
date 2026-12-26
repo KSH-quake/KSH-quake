@@ -9,7 +9,7 @@ export const parseAllowedOrigins = (value: string | undefined): string[] => {
 export const buildCorsHeaders = (origin: string | null, allowedValue: string | undefined): Headers => {
   const allowed = parseAllowedOrigins(allowedValue);
   const headers = new Headers({
-    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Last-Event-ID',
     'Vary': 'Origin'
   });

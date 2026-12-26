@@ -54,13 +54,15 @@ test('an always-high station is excluded as an outlier and never alerts', () => 
 test('event strength only goes up and upgrades notify once per level', () => {
   const { events, d } = make();
   const stations = grid();
-  const wave = new Set(['s11', 's12', 's21', 's22', 's23', 's32']);
-  run(d, stations, 60, (s, t) => (wave.has(s.id) ? (t < 15 ? -2.5 : t < 30 ? -0.5 : t < 45 ? 1.5 : -2.5) : -2.5));
+  const wave = ['s11', 's12', 's21', 's22', 's23', 's32']; // 지진파가 한 곳씩 퍼져 나간다
+  const startAt = id => 15 + wave.indexOf(id) * 2;
+  run(d, stations, 70, (s, t) => (wave.includes(s.id) && t >= startAt(s.id) ? (t < 30 ? -0.5 : t < 45 ? 1.5 : -2.5) : -2.5));
   const levels = events.filter(e => e.type === 'start' || e.type === 'upgrade').map(e => e.event.level);
-  assert.deepEqual(levels, [...levels].sort((a, b) => a - b));
   assert.ok(levels.length >= 2);
+  assert.deepEqual(levels, [...levels].sort((a, b) => a - b));
   assert.equal(new Set(levels).size, levels.length);
 });
+
 
 test('helpers', () => {
   assert.equal(levelOf(-3), -1);
@@ -80,4 +82,30 @@ test('two neighbouring stations are enough, but only after the rise lasts the co
   const starts = lasting.events.filter(e => e.type === 'start');
   assert.equal(starts.length, 1);
   assert.equal(starts[0].event.count, 2);
+});
+
+test('a detection that does not spread for 5 seconds is switched off and its stations are muted for a while', () => {
+  const { events, d } = make();
+  const stations = grid(3);
+  const pair = new Set(['s11', 's12']);
+  run(d, stations, 40, (s, t) => (pair.has(s.id) && t >= 15 ? -0.5 : -2.5));
+  const starts = events.filter(e => e.type === 'start');
+  const ends = events.filter(e => e.type === 'end');
+  assert.equal(starts.length, 1);
+  assert.ok(ends.length >= 1, '퍼지지 않으면 감지가 꺼진다');
+  assert.equal(d.memberIds().size, 0);
+  // 꺼진 뒤 바로 다시 감지하지 않는다(30초 쉬기)
+  assert.equal(events.filter(e => e.type === 'start').length, 1);
+});
+
+test('a detection that keeps spreading stays on, and one that already reached intensity 1 is kept even without spreading', () => {
+  const spreading = make();
+  const stations = grid(3);
+  const order = ['s11', 's12', 's21', 's22', 's10'];
+  run(spreading.d, stations, 28, (s, t) => (order.includes(s.id) && t >= 15 + order.indexOf(s.id) * 2 ? -0.5 : -2.5));
+  assert.ok(spreading.d.memberIds().size >= 4);
+  const strong = make();
+  const pair = new Set(['s11', 's12']);
+  run(strong.d, stations, 40, (s, t) => (pair.has(s.id) && t >= 15 ? 1.4 : -2.5));
+  assert.equal(strong.d.memberIds().size, 2);
 });

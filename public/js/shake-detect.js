@@ -10,6 +10,11 @@
 
     const WINDOW_MS = 10_000;
     const EVAL_EVERY_MS = 1_000;
+    // 지진파가 "퍼져 나가는지" 확인한다: 이벤트에 새 관측점이 이만큼 들어오지 않으면 오탐으로 보고 감지를 끈다.
+    // 다만 이미 진도 1 이상(잡음으로는 나오지 않는 값)이 나온 이벤트는 퍼짐과 상관없이 유지한다.
+    const SPREAD_TIMEOUT_MS = 5_000;
+    const SPREAD_KEEP_VALUE = 1.0;
+    const SUPPRESS_MS = 30_000;
 
     // riseMin: 10초 상승폭 기준, radiusKm/neighbors: 확인할 이웃 범위와 최소 수(1이면 이웃 1곳과 함께 모두 2곳이 오를 때 감지),
 // confirm: 이 횟수(약 1초 간격)만큼 연속으로 조건을 만족해야 흔들림으로 인정(오탐 줄이기), notifyMin: 알림을 내는 최소 값
@@ -119,7 +124,7 @@
                     if (s.max - s.min < 1 && s.current >= this.config.outlierMin) { station.excluded = true; return; }
                     if (station.excluded && s.current < this.config.outlierMin) station.excluded = false;
                 }
-                if (station.excluded || !rising(station.id)) return;
+                if (station.excluded || !rising(station.id) || now < (station.suppressUntil || 0)) return;
                 const neighbors = this.neighborsOf(station).filter(other => !other.excluded);
                 if (!neighbors.length) return; // 이웃이 없으면 확인할 수 없다.
                 const need = Math.min(this.config.neighbors, neighbors.length);
@@ -145,10 +150,11 @@
                 let eventId = ids[0];
                 if (!eventId) {
                     eventId = this.nextEventId++;
-                    this.events.set(eventId, { id: eventId, startedAt: now, stations: new Set(), maxValue: -Infinity, level: -1, notifiedLevel: -1 });
+                    this.events.set(eventId, { id: eventId, startedAt: now, lastGrowthAt: now, stations: new Set(), maxValue: -Infinity, level: -1, notifiedLevel: -1 });
                 }
                 ids.slice(1).forEach(otherId => this.mergeInto(eventId, otherId));
                 const event = this.events.get(eventId);
+                if (!event.stations.has(id)) event.lastGrowthAt = now; // 새 관측점이 들어옴 = 지진파가 퍼짐
                 station.event = eventId;
                 event.stations.add(id);
                 station.endAt = now + holdMs(s.current);
@@ -163,6 +169,14 @@
                 }
             });
             this.events.forEach((event, id) => {
+                // 5초 넘게 퍼지지 않고 진도 1 미만이면 오탐으로 보고 감지를 끈다. 관측점은 잠시 후보에서 뺀다.
+                if (event.stations.size && now - (event.lastGrowthAt || event.startedAt) >= (this.config.spreadMs || SPREAD_TIMEOUT_MS) && event.maxValue < SPREAD_KEEP_VALUE) {
+                    event.stations.forEach(sid => { const st = this.stations.get(sid); if (st) { st.event = null; st.suppressUntil = now + SUPPRESS_MS; st.streak = 0; } });
+                    event.stations.clear();
+                    this.events.delete(id);
+                    this.onEvent({ type: 'end', event: this.snapshot(event, stats) });
+                    return;
+                }
                 if (!event.stations.size) { this.events.delete(id); this.onEvent({ type: 'end', event: this.snapshot(event, stats) }); return; }
                 let maxValue = -Infinity;
                 event.stations.forEach(sid => { const s = stats.get(sid); if (s) maxValue = Math.max(maxValue, s.current); });
@@ -206,6 +220,7 @@
             if (!keep || !drop || keepId === dropId) return;
             drop.stations.forEach(sid => { keep.stations.add(sid); const st = this.stations.get(sid); if (st) st.event = keepId; });
             keep.maxValue = Math.max(keep.maxValue, drop.maxValue);
+            keep.lastGrowthAt = Math.max(keep.lastGrowthAt || 0, drop.lastGrowthAt || 0);
             keep.level = Math.max(keep.level, drop.level);
             keep.notifiedLevel = Math.max(keep.notifiedLevel, drop.notifiedLevel);
             this.events.delete(dropId);

@@ -1217,15 +1217,27 @@ function showLiveStationDetail(token, build) {
     }
 }
 
+// v0.51.0 때의 대만 CWA 지진계 색(PGA gal 임계값 표). "기존 방식"에서 그대로 쓴다.
+const LEGACY_TAIWAN_PGA_COLORS = [
+    [0.001, '#0006D2'], [0.2, '#0064E1'], [0.35, '#00A4AD'], [0.5, '#00C096'], [0.66, '#99FE16'], [0.8, '#E9FF03'],
+    [1.0, '#FCFF00'], [1.5, '#FFF000'], [2.5, '#FFE000'], [4.0, '#ffd900'], [8.0, '#ffa600'], [11.0, '#ff9900'],
+    [25.0, '#ff7300'], [75.0, '#ff4800'], [80.0, '#FC3100'], [140.0, '#F60500'], [340.0, '#CD0000'], [600.0, '#B20000']
+];
+function legacyTaiwanPgaColor(pga) {
+    let picked = 'transparent';
+    LEGACY_TAIWAN_PGA_COLORS.forEach(([limit, color]) => { if (pga >= limit) picked = color; });
+    return picked;
+}
+
 // 대만 지진계 색: 일본과 따로 정한다. 새 방식은 PGA 0gal을 일본 -3, 0.8gal(대만 0급 끝)을 일본 0으로 맞춰
 // 0급 구간 안에서도 어두운 남색→청록으로 변하고, 그 위는 대만 계급 경계에 맞춘 진도로 칠한다.
 function getTaiwanSeismometerColor(pga) {
+    if (stationColorMode !== 'new') return Number.isFinite(pga) ? legacyTaiwanPgaColor(pga) : 'transparent';
     if (!Number.isFinite(pga)) return 'transparent';
     if (stationColorMode === 'new') {
         const intensity = pga <= 0.8 ? -3 + (3 * Math.max(0, pga)) / 0.8 : taiwanPgaToIntensity(pga);
         return colourForIntensity(intensity, JAPAN_DIM_ANCHORS);
     }
-    return colourForIntensity(taiwanPgaToIntensity(pga), JAPAN_INTENSITY_ANCHORS);
 }
 
 // ── ExpTech TREM 실시간 관측점 ──
@@ -1322,7 +1334,7 @@ function getTaiwanSeismometerColor(pga) {
         readings.forEach((reading, id) => {
             const effective = effectiveIntensity(reading);
             if (now - reading.at > 10_000 || !(effective >= 0.5 || (members && members.has(id)))) return;
-            out.push({ key: id, country: 'TW', system: 'jma', value: effective, label: (typeof seismometerIntensityLabel === 'function' ? seismometerIntensityLabel(effective) : String(Math.round(effective))) || '0', color: reading.pga !== null && reading.pga !== undefined ? getTaiwanSeismometerColor(reading.pga) : colorFor(reading.intensity), region: '대만 TREM', name: id });
+            out.push({ key: id, country: 'TW', system: 'jma', value: effective, label: (typeof seismometerIntensityLabel === 'function' ? seismometerIntensityLabel(effective) : String(Math.round(effective))) || '0', color: reading.pga !== null && reading.pga !== undefined && stationColorMode === 'new' ? getTaiwanSeismometerColor(reading.pga) : colorFor(reading.intensity), region: '대만 TREM', name: id });
         });
         return out;
     });
@@ -1355,7 +1367,7 @@ function getTaiwanSeismometerColor(pga) {
             }
             const effective = effectiveIntensity(reading);
             const quiet = effective < QUIET;
-            const style = { fillColor: reading.pga !== null && reading.pga !== undefined ? getTaiwanSeismometerColor(reading.pga) : colorFor(reading.intensity), radius: quiet ? 3 : 6, fillOpacity: quiet ? 0.6 : 0.95 };
+            const style = { fillColor: reading.pga !== null && reading.pga !== undefined && stationColorMode === 'new' ? getTaiwanSeismometerColor(reading.pga) : colorFor(reading.intensity), radius: quiet ? 3 : 6, fillOpacity: quiet ? 0.6 : 0.95 };
             const tip = `대만 TREM 관측점 ${id}<br>연속 진도 ${reading.intensity.toFixed(1)}`
                 + (reading.pga === null ? '' : ` · PGA ${reading.pga.toFixed(2)} gal`)
                 + '<br><small>출처: ExpTech Studio TREM · 비상업 · 비공식</small>';

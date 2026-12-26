@@ -721,3 +721,19 @@
     #live-intensity .lw-mmi .lw-col { width: 11px; }
     #live-intensity .lw-col i { font-size: 8px; }
 }
+
+/* 내 위치까지 지진파 도착 카운트다운(긴급지진속보 중에만) */
+#arrival-card { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 2100; min-width: 220px; padding: 10px 18px 10px; text-align: center; color: #e6edf1;
+    background: rgba(10, 15, 19, 0.94); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55); display: flex; flex-direction: column; gap: 2px; }
+#arrival-card[hidden] { display: none; }
+#arrival-card small { font-size: 11px; color: #9fb0bc; font-weight: 700; }
+#arrival-card strong { font-size: 44px; line-height: 1.05; font-weight: 800; font-variant-numeric: tabular-nums; }
+#arrival-card strong em { font-size: 16px; font-style: normal; margin-left: 3px; color: #9fb0bc; }
+#arrival-card span { font-size: 11px; color: #b9c5cf; }
+#arrival-card .arrival-note { font-size: 9px; color: #6f7d88; }
+#arrival-card.arrival-near { border-color: #ff7a45; box-shadow: 0 0 0 2px rgba(255, 122, 69, 0.55), 0 8px 24px rgba(0, 0, 0, 0.55); }
+#arrival-card.arrival-near strong { color: #ffb347; }
+#arrival-card.arrival-done strong { color: #f0344f; }
+#arrival-card.arrival-hint { max-width: 280px; min-width: 0; font-size: 12px; }
+#arrival-card.arrival-hint strong { font-size: 13px; }
+@media (max-width: 820px) { #arrival-card { top: 56px; min-width: 180px; } #arrival-card strong { font-size: 34px; } }

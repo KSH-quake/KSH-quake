@@ -149,20 +149,24 @@ function getKoreaSeismometerIntensity(rawMmi) {
     return Math.max(0, (receivedMmi - 1.0) * 0.72);
 }
 
-// 지진계 색상 방식: 'new'는 범례(intensity-display.js)와 같은 계급색, 'classic'은 기존 연속 색상.
+// 지진계 색상 방식: 'new'는 낮은 진도를 어둡게 한 연속 색, 'classic'은 기존 선명한 연속 색상.
 const STATION_COLOR_MODE_KEY = 'ksh-station-color-mode';
 let stationColorMode = 'new';
 try { if (localStorage.getItem(STATION_COLOR_MODE_KEY) === 'classic') stationColorMode = 'classic'; } catch (error) { /* 기본값 */ }
-// 범례의 일본·대만(JMA·CWA) 열과 같은 색. 범례 색을 바꾸면 여기도 함께 바꿔야 한다.
-const LEGEND_STATION_COLORS = { '0': '#5b6772', '1': '#55a7ff', '2': '#62d66b', '3': '#d9dc45', '4': '#ffb347', '5-': '#ff7a45', '5+': '#f0344f', '6-': '#d81b60', '6+': '#a3166f', '7': '#7b2cbf' };
-function legendColorForIntensity(intensity) {
-    if (!Number.isFinite(intensity)) return 'transparent';
-    return LEGEND_STATION_COLORS[seismometerIntensityLabel(intensity) || '0'];
-}
+// '새 방식': 낮은 진도는 살짝 어두운 연속 색, 진도 1 근처부터 기존 선명한 색으로 이어진다.
+const JAPAN_DIM_ANCHORS = [
+    [-3, '#2a364e'], [-2.5, '#2a3c58'], [-2, '#2a4268'], [-1.5, '#2a5a72'],
+    [-1, '#2a6672'], [-0.5, '#367e72'], [0, '#368a66'], [0.5, '#369660'],
+    [0.8, '#2aa242'], [1.0, '#58cf2e'], [1.25, '#b5ec10'], [1.5, '#d0ff00']
+].concat(JAPAN_INTENSITY_ANCHORS.filter(anchor => anchor[0] > 1.5));
+const KOREA_DIM_ANCHORS = [
+    [0, '#2a364e'], [0.1, '#2a3c58'], [0.2, '#2a4268'], [0.35, '#2a5a72'],
+    [0.5, '#2a6672'], [0.66, '#367e72'], [0.8, '#2aa242'], [1.0, '#58cf2e'], [1.25, '#b5ec10']
+].concat(KOREA_INTENSITY_ANCHORS.filter(anchor => anchor[0] > 1.25));
 
 function getKoreaSeismometerColor(rawMmi) {
-    if (stationColorMode === 'new') return legendColorForIntensity(getKoreaSeismometerIntensity(rawMmi));
-    return colourForIntensity(getKoreaSeismometerIntensity(rawMmi), KOREA_INTENSITY_ANCHORS);
+    const anchors = stationColorMode === 'new' ? KOREA_DIM_ANCHORS : KOREA_INTENSITY_ANCHORS;
+    return colourForIntensity(getKoreaSeismometerIntensity(rawMmi), anchors);
 }
 
 // 기상청 진도 계급 경계(0.5, 1.5, 2.5, 3.5, 4.5, 5.0, 5.5, 6.0, 6.5)로 숫자 라벨을 정한다. 1 미만은 null.
@@ -260,8 +264,7 @@ function updateStationBadge(group, index, intensity, stationKey = String(index))
 }
 
 function getJapanSeismometerColor(rawShindo) {
-    if (stationColorMode === 'new') return legendColorForIntensity(Number(rawShindo));
-    return colourForIntensity(Number(rawShindo), JAPAN_INTENSITY_ANCHORS);
+    return colourForIntensity(Number(rawShindo), stationColorMode === 'new' ? JAPAN_DIM_ANCHORS : JAPAN_INTENSITY_ANCHORS);
 }
 
 // 색상 방식을 바꾸면 모든 지진계 점을 새 색으로 다시 칠한다.
@@ -1155,7 +1158,7 @@ document.getElementById('kyoshin-toggle').addEventListener('click', function() {
             if (!(shindo >= 0.5 || (members && members.has(key))) || (bo.ignored && bo.ignored[index])) return;
             const meta = key && kyoshinStationMetadata.BO.get(key);
             if (!meta) return;
-            out.push({ key, system: 'jma', value: shindo, label: seismometerIntensityLabel(shindo) || '0', color: getJapanSeismometerColor(shindo), region: meta.region || '', name: meta.name || '' });
+            out.push({ key, country: 'JP', system: 'jma', value: shindo, label: seismometerIntensityLabel(shindo) || '0', color: getJapanSeismometerColor(shindo), region: meta.region || '', name: meta.name || '' });
         });
     }
     kyoshinReadings.KS.forEach((mmi, index) => {
@@ -1163,7 +1166,461 @@ document.getElementById('kyoshin-toggle').addEventListener('click', function() {
         if (!(value >= 0.5 || (members && members.has(`KS${index}`)))) return;
         const meta = kyoshinStationMetadata.KS[index];
         if (!meta) return;
-        out.push({ key: `KS${index}`, system: 'kma', value, label: seismometerIntensityLabel(value) || '0', color: getKoreaSeismometerColor(mmi), region: meta.region || '', name: meta.name || '' });
+        out.push({ key: `KS${index}`, country: 'KR', mmi: (value / 0.72) + 1, system: 'kma', value, label: seismometerIntensityLabel(value) || '0', color: getKoreaSeismometerColor(mmi), region: meta.region || '', name: meta.name || '' });
     });
     return out;
+});
+
+// ─────────────────────────────────────────────────────────────
+// 대만 지진계 (구 tw.js · exptech-rts.js를 이 파일로 합침)
+// ─────────────────────────────────────────────────────────────
+
+// 대만 관측점 상세 창: 열려 있는 동안 1초마다 값과 갱신 시각을 최신으로 바꾼다. build()가 { place, value, updated(Date|null), rows }를 돌려준다.
+let liveDetailState = null;
+let liveDetailTimer = null;
+function paintLiveDetail(first) {
+    const data = liveDetailState.build();
+    const updated = data.updated instanceof Date ? `${Math.max(0, Math.round((Date.now() - data.updated.getTime()) / 1000))}초 전` : '정보 없음';
+    if (!first) {
+        const value = document.getElementById('live-detail-value');
+        const stamp = document.getElementById('live-detail-updated');
+        if (value) value.textContent = data.value;
+        if (stamp) stamp.textContent = `갱신 ${updated}`;
+        return;
+    }
+    openDetailPanel('지진계 관측소', `
+        <div class="detail-place" data-live-station="${escapeHtml(liveDetailState.token)}">${escapeHtml(data.place)}</div>
+        <div class="detail-primary"><span id="live-detail-value">${escapeHtml(data.value)}</span><span id="live-detail-updated">갱신 ${updated}</span></div>
+        <dl class="detail-grid">${data.rows.map(([name, text]) => `<div><dt>${escapeHtml(name)}</dt><dd>${escapeHtml(text)}</dd></div>`).join('')}</dl>
+    `);
+}
+function showLiveStationDetail(token, build) {
+    if (typeof openDetailPanel !== 'function') return;
+    liveDetailState = { token, build };
+    paintLiveDetail(true);
+    if (!liveDetailTimer) {
+        liveDetailTimer = window.setInterval(() => {
+            const open = liveDetailState && document.querySelector(`[data-live-station="${CSS.escape(liveDetailState.token)}"]`);
+            if (!open) { liveDetailState = null; window.clearInterval(liveDetailTimer); liveDetailTimer = null; return; }
+            paintLiveDetail(false);
+        }, 1000);
+    }
+}
+
+// ── ExpTech TREM 실시간 관측점 ──
+// ExpTech(대만 TREM) 실시간 관측점을 지도에 표시한다. 약 0.5초마다 관측점별 연속 진도(i)가 들어온다.
+// 설정창 체크박스로 켜고 끄며 선택은 기억한다. 켠 동안만 SSE에 연결한다.
+// 데이터는 비상업 사용 조건이다(출처 표기 필수, 공식 정보 아님). 설정창과 툴팁에 그렇게 밝힌다.
+(() => {
+    'use strict';
+
+    const STORAGE_KEY = 'ksh-exptech-rts';
+    const STREAM_URL = 'https://api.lb.exptech.dev/api/v1/trem/sse/rts?mode=live';
+    const STATION_URL = 'https://static.core-tnn1.exptech.dev/resource/station';
+    const STALE_MS = 30_000;
+    const RENDER_MS = 1500;
+    const QUIET = 0.5;
+
+    // 순수 함수(테스트 대상): 관측점 목록(CSV 텍스트)에서 id별 좌표를 뽑는다. 작동 중(work=1)이고 좌표가 있는 것만.
+    function parseStationCsv(text) {
+        const map = new Map();
+        const [header, ...lines] = String(text || '').trim().split('\n');
+        if (!header) return map;
+        const cols = header.trim().split(',');
+        lines.forEach(line => {
+            const values = line.trim().split(',');
+            const row = Object.fromEntries(cols.map((col, index) => [col, values[index]]));
+            const lat = Number(row.lat);
+            const lng = Number(row.lon);
+            if (!row.id || row.lat === '' || row.lon === '' || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+            if (Math.abs(lat) > 90 || Math.abs(lng) > 180 || (Math.abs(lat) < 0.01 && Math.abs(lng) < 0.01)) return;
+            if (row.work !== undefined && row.work !== '1') return;
+            map.set(row.id, { lat, lng });
+        });
+        return map;
+    }
+
+    // 순수 함수: RTS 한 건(JSON 텍스트)을 관측값 목록으로 바꾼다. 좌표를 모르는 관측점과 신호 없음(i ≤ -3)은 뺀다.
+    function parseSnapshot(text, stations) {
+        let data;
+        try { data = JSON.parse(text); } catch (error) { return []; }
+        const source = data && typeof data === 'object' ? data.stations : null;
+        if (!source || typeof source !== 'object') return [];
+        const out = [];
+        Object.entries(source).forEach(([id, entry]) => {
+            const known = stations && stations.get(id);
+            const intensity = Number(entry && entry.i);
+            if (!known || !Number.isFinite(intensity) || intensity <= -3) return;
+            const pga = Number(entry.pga);
+            out.push({ id, lat: known.lat, lng: known.lng, intensity, pga: entry.pga !== undefined && Number.isFinite(pga) ? pga : null, alert: entry.alert === 1 });
+        });
+        return out;
+    }
+
+    const api = { parseStationCsv, parseSnapshot };
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+    if (typeof window === 'undefined') return;
+    window.KSH_EXPTECH_RTS = api;
+
+    const getMapInstance = () => (typeof map !== 'undefined' ? map : null);
+    const readings = new Map();
+    const markers = new Map();
+    let layer = null;
+    let source = null;
+    let renderTimer = null;
+    let retryTimer = null;
+    let watchdog = null;
+    let retry = 0;
+    let wanted = false;
+    let stations = new Map();
+    let stationsLoaded = false;
+
+    async function loadStations() {
+        if (stationsLoaded) return;
+        stationsLoaded = true;
+        try {
+            const response = await fetch(STATION_URL);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            stations = parseStationCsv(await response.text());
+        } catch (error) {
+            stationsLoaded = false;
+            console.warn('ExpTech 관측점 목록 수신 실패:', error);
+        }
+    }
+
+    // 각 이벤트의 data는 gzip 압축 후 base64로 온다.
+    async function decodeData(b64) {
+        const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+        const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+        return new Response(stream).text();
+    }
+
+    (window.KSH_LIVE = window.KSH_LIVE || { providers: [] }).providers.push(members => {
+        const now = Date.now();
+        const out = [];
+        readings.forEach((reading, id) => {
+            if (now - reading.at > 10_000 || !(reading.intensity >= 0.5 || (members && members.has(id)))) return;
+            out.push({ key: id, country: 'TW', system: 'jma', value: reading.intensity, label: (typeof seismometerIntensityLabel === 'function' ? seismometerIntensityLabel(reading.intensity) : String(Math.round(reading.intensity))) || '0', color: colorFor(reading.intensity), region: '대만 TREM', name: id });
+        });
+        return out;
+    });
+
+    function readPreference() { try { return localStorage.getItem(STORAGE_KEY) === '1'; } catch (error) { return false; } }
+    function savePreference(on) { try { localStorage.setItem(STORAGE_KEY, on ? '1' : '0'); } catch (error) { /* 저장 불가 */ } }
+
+    function colorFor(intensity) {
+        if (intensity < QUIET) return '#6b7785';
+        if (typeof getJapanSeismometerColor === 'function') return getJapanSeismometerColor(intensity);
+        return intensity >= 4 ? '#e5383b' : intensity >= 2 ? '#ffd23f' : '#4dabf7';
+    }
+
+    function render() {
+        const instance = getMapInstance();
+        if (!instance || !window.L) return;
+        if (!layer) layer = L.layerGroup().addTo(instance);
+        const now = Date.now();
+        readings.forEach((reading, id) => {
+            if (now - reading.at > STALE_MS) {
+                (markers.get(id) || []).forEach(marker => layer.removeLayer(marker));
+                markers.delete(id);
+                readings.delete(id);
+                return;
+            }
+            const quiet = reading.intensity < QUIET;
+            const style = { fillColor: colorFor(reading.intensity), radius: quiet ? 3 : 6, fillOpacity: quiet ? 0.6 : 0.95 };
+            const tip = `대만 TREM 관측점 ${id}<br>연속 진도 ${reading.intensity.toFixed(1)}`
+                + (reading.pga === null ? '' : ` · PGA ${reading.pga.toFixed(2)} gal`)
+                + '<br><small>출처: ExpTech Studio TREM · 비상업 · 비공식</small>';
+            const set = markers.get(id);
+            if (!set) {
+                markers.set(id, [-360, 0, 360].map(offset => L.circleMarker([reading.lat, reading.lng + offset], {
+                    ...style, color: '#0b0f14', weight: 0.8
+                }).bindTooltip(tip, { direction: 'top' }).on('click', () => showDetail(id)).addTo(layer)));
+            } else {
+                set.forEach(marker => { marker.setStyle(style); marker.setTooltipContent(tip); });
+            }
+        });
+    }
+
+    // 관측점을 누르면 상세 창을 열고, 창이 열려 있는 동안 값과 갱신 시각을 계속 바꾼다.
+    function showDetail(id) {
+        const known = stations.get(id);
+        if (!known) return;
+        showLiveStationDetail(`TW:TREM:${id}`, () => {
+            const reading = readings.get(id);
+            const intensity = reading ? reading.intensity : NaN;
+            return {
+                place: `🇹🇼 대만 지진계 · ${id}`,
+                value: reading ? `계측진도 ${intensity.toFixed(2)}${seismometerIntensityLabel(intensity) ? ` · 진도 ${seismometerIntensityLabel(intensity)}` : ''}` : '수신 대기',
+                updated: reading ? new Date(reading.at) : null,
+                rows: [['관측소 코드', id], ['관측망', 'TREM (ExpTech)'], ['PGA', reading && reading.pga !== null ? `${reading.pga.toFixed(2)} gal` : '정보 없음'], ['위도', `${known.lat.toFixed(4)}°`], ['경도', `${known.lng.toFixed(4)}°`]]
+            };
+        });
+    }
+
+    function scheduleRetry() {
+        if (!wanted || retryTimer) return;
+        retry += 1;
+        // 문서 권장: 3초에서 시작해 두 배씩 늘려 최대 60초(+무작위 지연).
+        const wait = Math.min(60_000, 3_000 * 2 ** (retry - 1)) + Math.random() * 1_000;
+        retryTimer = setTimeout(() => { retryTimer = null; connect(); }, wait);
+    }
+
+    function closeSource() {
+        clearInterval(watchdog); watchdog = null;
+        if (source) { source.onerror = null; source.close(); source = null; }
+    }
+
+    function connect() {
+        if (!wanted || source) return;
+        let lastByte = Date.now();
+        try { source = new EventSource(STREAM_URL); } catch (error) { source = null; scheduleRetry(); return; }
+        source.addEventListener('info', () => { retry = 0; lastByte = Date.now(); });
+        source.addEventListener('trem.rts.v1', async event => {
+            lastByte = Date.now();
+            try {
+                const text = await decodeData(event.data);
+                const at = Date.now();
+                const parsed = parseSnapshot(text, stations);
+                parsed.forEach(reading => readings.set(reading.id, { ...reading, at }));
+                // 약한 흔들림 감지에도 넘긴다(대만 관측점은 0.5초마다 오므로 감지기가 1초 간격으로만 판정한다).
+                if (window.KSH_SHAKE) window.KSH_SHAKE.feed('trem', parsed.map(reading => ({ id: reading.id, lat: reading.lat, lng: reading.lng, value: reading.intensity })), at);
+            } catch (error) { /* 깨진 한 건은 건너뜀 */ }
+        });
+        source.addEventListener('close', () => { closeSource(); scheduleRetry(); });
+        // 서버는 30초마다 ping(주석 줄)을 보내 EventSource에는 보이지 않으므로, 90초 동안 아무 이벤트가 없으면 끊긴 것으로 본다.
+        watchdog = setInterval(() => { if (Date.now() - lastByte > 90_000) { closeSource(); scheduleRetry(); } }, 10_000);
+        source.onerror = () => {
+            // 200이 아닌 응답이면 EventSource가 스스로 닫히므로 직접 다시 연결한다.
+            if (source && source.readyState === 2) { closeSource(); scheduleRetry(); }
+        };
+    }
+
+    function start() {
+        wanted = true;
+        loadStations().finally(() => connect());
+        if (!renderTimer) renderTimer = setInterval(render, RENDER_MS);
+    }
+
+    function stop() {
+        wanted = false;
+        clearTimeout(retryTimer); retryTimer = null;
+        clearInterval(renderTimer); renderTimer = null;
+        closeSource();
+        const instance = getMapInstance();
+        if (layer && instance) instance.removeLayer(layer);
+        layer = null;
+        markers.clear();
+        readings.clear();
+        retry = 0;
+    }
+
+    function init() {
+        const checkbox = document.getElementById('exptech-rts-toggle');
+        if (!checkbox) return;
+        checkbox.checked = readPreference();
+        checkbox.addEventListener('change', () => {
+            savePreference(checkbox.checked);
+            if (checkbox.checked) start(); else stop();
+        });
+        if (checkbox.checked) setTimeout(start, 900);
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+})();
+
+// ── 대만 CWA PGA 지진계 ('지진계' 켜기 버튼에 연동) ──
+document.addEventListener('DOMContentLoaded', () => {
+    if (typeof map === 'undefined' || !map || !window.L) return;
+        // 대만 지진계 레이어는 유지하되, 별도 상태창은 표시하지 않는다.
+        // 1. 대만 지진계용 전역 변수 설정
+        let ttsMarkers = {};
+        const ttsStationInfo = {};
+        const ttsLatest = {};
+        let ttsLayerGroup = L.layerGroup();
+        // 진도 1 이상(CWA 가속도 기준 0.8gal 이상)인 관측소는 숫자 마커로 보여준다.
+        const ttsBadgeSet = createStationBadgeSet(ttsLayerGroup, { interactive: false });
+        function taiwanPgaLabel(pga) {
+            if (!Number.isFinite(pga) || pga < 0.8) return null;
+            if (pga < 2.5) return '1';
+            if (pga < 8) return '2';
+            if (pga < 25) return '3';
+            if (pga < 80) return '4';
+            if (pga < 140) return '5-';
+            if (pga < 250) return '5+';
+            if (pga < 440) return '6-';
+            if (pga < 800) return '6+';
+            return '7';
+        }
+        let isTtsLoaded = false;
+        let ttsTimeoutId = null;
+        let isTtsEnabled = false;
+
+        // 2. 기존 "지진계 끄기/켜기" 버튼에 대만 기능 연동 (이중 리스너 방식)
+        const ttsToggle = document.getElementById('kyoshin-toggle');
+        if (ttsToggle) ttsToggle.addEventListener('click', function() {
+            // 기존 일본 지진계 이벤트가 버튼 글자를 바꿀 시간을 살짝(50ms) 기다림
+            setTimeout(() => {
+                isTtsEnabled = this.innerText.includes('켜짐');
+            
+                if (isTtsEnabled) {
+                    map.addLayer(ttsLayerGroup);
+                    // 최초 1회만 CSV 로드, 이후엔 실시간 통신만 재개
+                    if (!isTtsLoaded) {
+                        loadTTSCSV();
+                    } else {
+                        fetchTTSRealTime();
+                    }
+                } else {
+                    map.removeLayer(ttsLayerGroup);
+                    clearTimeout(ttsTimeoutId); // 통신 중단
+                }
+            }, 50);
+        });
+
+        function showTaiwanPgaDetail(stationId) {
+            const info = ttsStationInfo[stationId];
+            if (!info) return;
+            showLiveStationDetail(`TW:CWA:${stationId}`, () => {
+                const latest = ttsLatest[stationId];
+                const label = latest ? taiwanPgaLabel(latest.pga) : null;
+                return {
+                    place: `🇹🇼 대만 지진계 · ${stationId}`,
+                    value: latest ? `PGA ${latest.pga.toFixed(2)} gal${label ? ` · 진도 ${label}` : ''}` : '수신 대기',
+                    updated: latest ? new Date(latest.at) : null,
+                    rows: [['관측소 코드', stationId], ['관측망', 'CWA (대만 중앙기상서)'], ['위도', `${info.lat.toFixed(4)}°`], ['경도', `${info.lon.toFixed(4)}°`]]
+                };
+            });
+        }
+
+        // 3. 지도 줌(Zoom) 변경 시 대만 마커 크기 조절
+        function getDynamicTtsRadius() {
+            const zoom = map.getZoom();
+            return Math.max(1.0, (zoom * 0.8) - 1.5);
+        }
+
+        map.on('zoomend', function() {
+            if (isTtsEnabled && isTtsLoaded) {
+                const newRadius = getDynamicTtsRadius();
+                for (let id in ttsMarkers) {
+                    ttsMarkers[id].forEach(m => m.setRadius(newRadius));
+                }
+            }
+        });
+
+        // 4. FFF.csv 파싱 및 초기 마커 생성 함수
+        function loadTTSCSV() {
+            fetch('public/FFF.csv')
+                .then(res => res.text())
+                .then(csvText => {
+                    Papa.parse(csvText, {
+                        header: true, skipEmptyLines: true,
+                        complete: function(results) {
+                            let count = 0;
+                            results.data.forEach(row => {
+                                const lat = parseFloat(row.lat || row.LAT);
+                                const lon = parseFloat(row.lon || row.lng || row.LON);
+                                const stationId = (row.station || row.STATION || "").trim().toUpperCase();
+                                const endAt = String(row.end_at || row.END_AT || "");
+
+                                if (!isNaN(lat) && !isNaN(lon) && stationId && endAt.startsWith('9999')) {
+                                    const markersForPoint = [];
+                                    // 무한 스크롤 맵 대응 (-360, 0, 360)
+                                    [-360, 0, 360].forEach(offset => {
+                                        const m = L.circleMarker([lat, lon + offset], {
+                                            radius: getDynamicTtsRadius(),
+                                            fillColor: "transparent", color: "transparent", weight: 0, fillOpacity: 1.0, interactive: true
+                                        }).on('click', () => showTaiwanPgaDetail(stationId));
+                                        ttsLayerGroup.addLayer(m);
+                                        markersForPoint.push(m);
+                                    });
+                                    ttsMarkers[stationId] = markersForPoint;
+                                    ttsStationInfo[stationId] = { lat, lon };
+                                    count++;
+                                }
+                            });
+                        
+                            if(count > 0) {
+                                isTtsLoaded = true;
+                                fetchTTSRealTime(); // 파싱 직후 실시간 모니터링 즉시 시작
+                            }
+                        }
+                    });
+                }).catch(() => console.error('대만 지진계 관측소 목록을 불러오지 못했습니다.'));
+        }
+
+        // 5. 실시간 대만 PGA 데이터 수신 및 색상 업데이트 함수
+        function fetchTTSRealTime() {
+            // 버튼이 꺼졌다면 로직 즉시 중단
+            if (!isTtsEnabled || !isTtsLoaded) return;
+        
+            const proxyUrl = "https://small-dust-3884.jaikon-kimi.workers.dev";
+            const payload = {
+                "query": "query ($recordTime: Float, $type: Int, $token: String) {\n  realtimePGA(recordTime: $recordTime, type: $type, token: $token) {\n    dataVals\n    timestamp\n  }\n}",
+                "variables": { "recordTime": 0, "token": "", "type": 0 }
+            };
+
+            fetch(proxyUrl, {
+                method: 'POST',
+                body: JSON.stringify(payload)
+            }).then(res => res.json())
+              .then(result => {
+                  let pgaData = result.data.realtimePGA.dataVals;
+                  if (typeof pgaData === 'string') pgaData = JSON.parse(pgaData);
+
+                  for (let raw_id in pgaData) {
+                      let station_id = String(raw_id).trim().toUpperCase();
+                      if (ttsMarkers[station_id]) {
+                          let pga = parseFloat(pgaData[raw_id]);
+                          ttsLatest[station_id] = { pga, at: Date.now() };
+                      
+                          // 대만 전용 PGA 임계값 색상
+                          let pickedColor = 'transparent';
+                          if (pga >= 0.001)  pickedColor = '#0006D2';//0
+                          if (pga >= 0.05)   pickedColor = '#0006D2';
+                          if (pga >= 0.1)    pickedColor = '#0006D2';
+                          if (pga >= 0.2)    pickedColor = '#0064E1';
+                          if (pga >= 0.35)   pickedColor = '#00A4AD';
+                          if (pga >= 0.5)    pickedColor = '#00C096';
+                          if (pga >= 0.66)   pickedColor = '#99FE16';
+                          if (pga >= 0.8)    pickedColor = '#E9FF03';//1
+                          if (pga >= 1.0)    pickedColor = '#FCFF00';
+                          if (pga >= 1.5)    pickedColor = '#FFF000';
+                          if (pga >= 2.5)    pickedColor = '#FFE000';//2
+                          if (pga >= 4.0)    pickedColor = '#ffd900';
+                          if (pga >= 6.0)    pickedColor = '#ffd900';
+                          if (pga >= 8.0)    pickedColor = '#ffa600';//3
+                          if (pga >= 11.0)   pickedColor = '#ff9900';
+                          if (pga >= 18.0)   pickedColor = '#ff9900';
+                          if (pga >= 25.0)   pickedColor = '#ff7300';//4
+                          if (pga >= 40.0)   pickedColor = '#ff7300';
+                          if (pga >= 75.0)   pickedColor = '#ff4800';
+                          if (pga >= 80.0)   pickedColor = '#FC3100';//5-
+                          if (pga >= 95.0)   pickedColor = '#FC3100';
+                          if (pga >= 120.0)   pickedColor = '#FC3100';
+                          if (pga >= 140.0)   pickedColor = '#F60500';//5+
+                          if (pga >= 180.0)   pickedColor = '#F60500';
+                          if (pga >= 200.0)   pickedColor = '#F60500';
+                          if (pga >= 250.0)   pickedColor = '#F60500';//6-
+                          if (pga >= 340.0)   pickedColor = '#CD0000';
+                          if (pga >= 440.0)   pickedColor = '#CD0000';//6+
+                          if (pga >= 600.0)   pickedColor = '#B20000';   
+                          if (pga >= 800.0)   pickedColor = '#B20000';//7
+                      
+                          ttsMarkers[station_id].forEach(marker => {
+                              marker.setStyle({ fillColor: pickedColor });
+                          });
+                          const center = ttsMarkers[station_id][1].getLatLng();
+                          ttsBadgeSet.set(station_id, center.lat, center.lng, taiwanPgaLabel(pga));
+                      }
+                  }
+              }).catch(err => {
+                  console.error("대만 지진계 통신 지연:", err);
+              }).finally(() => {
+                  if (isTtsEnabled) {
+                      ttsTimeoutId = setTimeout(fetchTTSRealTime, 1500); 
+                  }
+              });
+        }
 });

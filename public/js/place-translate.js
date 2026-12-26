@@ -8,7 +8,7 @@
     const FAIL_TTL_MS = 3 * 24 * 60 * 60 * 1000;
     const API = 'https://www.wikidata.org/w/api.php';
     const RUN_PATTERN = /[\u3040-\u30ff\u3400-\u9fff]{2,}/g;
-    const SELECTOR = '.eq-place, .int-place, .regional-areas, .alert-area, .toast, .agency-report dd, .alert-hypo';
+    const SELECTOR = '.lw-place, .eew-st-name, .detail-place, .eq-place, .int-place, .regional-areas, .alert-area, .toast, .agency-report dd, .alert-hypo';
     const SUFFIXES = '현시구군주향진성도읍촌';
     const MAX_PER_MINUTE = 40;
 

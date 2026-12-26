@@ -194,7 +194,7 @@
         readings.forEach((reading, key) => {
             const shown = getKoreaSeismometerIntensity(reading.mmi);
             if (now - reading.at > 30_000 || !(shown >= 0.5)) return;
-            out.push({ key, system: 'jma', value: shown, label: seismometerIntensityLabel(shown), color: getKoreaSeismometerColor(reading.mmi), region: '뉴질랜드 GeoNet', name: reading.id || key });
+            out.push({ key, country: 'NZ', mmi: (shown / 0.72) + 1, system: 'jma', value: shown, label: seismometerIntensityLabel(shown), color: getKoreaSeismometerColor(reading.mmi), region: '뉴질랜드 GeoNet', name: reading.id || key });
         });
         return out;
     });

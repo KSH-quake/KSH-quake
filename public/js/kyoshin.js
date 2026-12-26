@@ -12,6 +12,16 @@ let kyoshinStationLayoutSignature = '';
 const KSH_SEISMOMETER_WS_URL = 'wss://jpkreq.com:2053/ws?stationDelta=1';
 // 한국(KS)·대만 등(OR)은 jpkreq, 일본(BO)은 api.earthquake.kr 의 kmoni(NIED 강진모니터) 웹소켓과 고정 관측점 목록을 쓴다.
 const KSH_STATION_GROUPS = ['KS', 'OR'];
+// 일본 지진계 이름 한국어 번역표(public/data/station-names-ko.json). 못 찾으면 원문 그대로 둔다.
+let stationNamesKo = new Map();
+if (typeof fetch === 'function') {
+    fetch('public/data/station-names-ko.json').then(response => response.json()).then(table => { stationNamesKo = new Map(Object.entries(table)); }).catch(() => { /* 번역표 없이도 동작 */ });
+}
+function koStationName(name) {
+    const text = String(name || '');
+    return stationNamesKo.get(text) || text;
+}
+
 const KSH_JAPAN_WS_URL = 'wss://api.earthquake.kr/ws';
 const KSH_JAPAN_STATIONS_URL = 'public/data/jp-stations-kmoni.json?v=1';
 
@@ -363,7 +373,7 @@ function showKyoshinStationDetails(group, stationIndex, stationKey = String(stat
     const { receivedValue, updateText, classText } = kyoshinDetailValues(group, effectiveIndex, stationKey);
     const escape = escapeHtml;
     const country = isJapan ? '🇯🇵 일본 지진계' : '🇰🇷 한국 지진계';
-    const stationName = metadata.name || metadata.code || '관측소';
+    const stationName = koStationName(metadata.name) || metadata.code || '관측소';
     const descriptor = metadata.region || metadata.code || group;
     kyoshinOpenDetail = { group, effectiveIndex, stationKey, token: `${group}:${stationKey}` };
 
@@ -1158,7 +1168,7 @@ document.getElementById('kyoshin-toggle').addEventListener('click', function() {
             if (!(shindo >= 0.5 || (members && members.has(key))) || (bo.ignored && bo.ignored[index])) return;
             const meta = key && kyoshinStationMetadata.BO.get(key);
             if (!meta) return;
-            out.push({ key, country: 'JP', system: 'jma', value: shindo, label: seismometerIntensityLabel(shindo) || '0', color: getJapanSeismometerColor(shindo), region: meta.region || '', name: meta.name || '' });
+            out.push({ key, country: 'JP', system: 'jma', value: shindo, label: seismometerIntensityLabel(shindo) || '0', color: getJapanSeismometerColor(shindo), region: meta.region || '', name: koStationName(meta.name) });
         });
     }
     kyoshinReadings.KS.forEach((mmi, index) => {
@@ -1299,14 +1309,20 @@ function showLiveStationDetail(token, build) {
         const now = Date.now();
         const out = [];
         readings.forEach((reading, id) => {
-            if (now - reading.at > 10_000 || !(reading.intensity >= 0.5 || (members && members.has(id)))) return;
-            out.push({ key: id, country: 'TW', system: 'jma', value: reading.intensity, label: (typeof seismometerIntensityLabel === 'function' ? seismometerIntensityLabel(reading.intensity) : String(Math.round(reading.intensity))) || '0', color: colorFor(reading.intensity), region: '대만 TREM', name: id });
+            const effective = effectiveIntensity(reading);
+            if (now - reading.at > 10_000 || !(effective >= 0.5 || (members && members.has(id)))) return;
+            out.push({ key: id, country: 'TW', system: 'jma', value: effective, label: (typeof seismometerIntensityLabel === 'function' ? seismometerIntensityLabel(effective) : String(Math.round(effective))) || '0', color: colorFor(effective), region: '대만 TREM', name: id });
         });
         return out;
     });
 
     function readPreference() { try { return localStorage.getItem(STORAGE_KEY) === '1'; } catch (error) { return false; } }
     function savePreference(on) { try { localStorage.setItem(STORAGE_KEY, on ? '1' : '0'); } catch (error) { /* 저장 불가 */ } }
+
+    // 대만 진도는 0급(0.8gal 미만)부터 시작하므로, PGA가 있으면 대만 계급 경계로 바꾼 값을 쓴다(없으면 TREM 연속 진도 그대로).
+    function effectiveIntensity(reading) {
+        return reading.pga !== null && reading.pga !== undefined && typeof taiwanPgaToIntensity === 'function' ? taiwanPgaToIntensity(reading.pga) : reading.intensity;
+    }
 
     function colorFor(intensity) {
         if (intensity < QUIET) return '#6b7785';
@@ -1326,8 +1342,9 @@ function showLiveStationDetail(token, build) {
                 readings.delete(id);
                 return;
             }
-            const quiet = reading.intensity < QUIET;
-            const style = { fillColor: colorFor(reading.intensity), radius: quiet ? 3 : 6, fillOpacity: quiet ? 0.6 : 0.95 };
+            const effective = effectiveIntensity(reading);
+            const quiet = effective < QUIET;
+            const style = { fillColor: colorFor(effective), radius: quiet ? 3 : 6, fillOpacity: quiet ? 0.6 : 0.95 };
             const tip = `대만 TREM 관측점 ${id}<br>연속 진도 ${reading.intensity.toFixed(1)}`
                 + (reading.pga === null ? '' : ` · PGA ${reading.pga.toFixed(2)} gal`)
                 + '<br><small>출처: ExpTech Studio TREM · 비상업 · 비공식</small>';
@@ -1348,7 +1365,7 @@ function showLiveStationDetail(token, build) {
         if (!known) return;
         showLiveStationDetail(`TW:TREM:${id}`, () => {
             const reading = readings.get(id);
-            const intensity = reading ? reading.intensity : NaN;
+            const intensity = reading ? effectiveIntensity(reading) : NaN;
             return {
                 place: `🇹🇼 대만 지진계 · ${id}`,
                 value: reading ? `계측진도 ${intensity.toFixed(2)}${seismometerIntensityLabel(intensity) ? ` · 진도 ${seismometerIntensityLabel(intensity)}` : ''}` : '수신 대기',

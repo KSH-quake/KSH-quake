@@ -23,7 +23,7 @@
         if (!timeStr) return new Date();
         let cleanStr = timeStr.replace(/-/g, '/');
         if (!cleanStr.includes('+') && !cleanStr.includes('Z')) {
-            if (source.includes('일본')) cleanStr += '+09:00';
+            if (source.includes('일본') || source.includes('한국')) cleanStr += '+09:00';
             else cleanStr += '+08:00';
         }
         return new Date(cleanStr);
@@ -108,7 +108,43 @@
                 // 패치 에러 발생 시 무시하고 다음 API로 넘어감
             }
         }
+        if (!latestActive) latestActive = await fetchKoreaEEW();
         updateEEWUI(latestActive);
+    }
+
+    // 한국(KMA): api.earthquake.kr/eqk 의 지진속보·조기경보 발표를 EEW로 쓴다(진앙·규모 추정치, 최근 3분 이내만).
+    // 기상청 공식 EEW 직결 피드는 키가 필요해 쓰지 않으므로, 이 목록이 늦으면 늦게 뜬다.
+    async function fetchKoreaEEW() {
+        try {
+            const res = await fetch('https://api.earthquake.kr/eqk?limit=10', { cache: 'no-store' });
+            const data = await res.json();
+            const now = Date.now();
+            for (const item of (data && data.items) || []) {
+                const kind = `${item.type || ''} ${item.kind || ''} ${item.typeName || ''}`;
+                if (!/quick_report|early|eew|속보|조기경보/i.test(kind)) continue;
+                if (item.cancelled || /취소/.test(item.title || '')) continue;
+                const lat = Number(item.latitude);
+                const lng = Number(item.longitude);
+                if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+                const originTime = parseEEWTime(String(item.occurredAt || '').replace('T', ' ').replace(/\.\d+/, ''), '한국(KMA)');
+                const age = (now - originTime.getTime()) / 1000;
+                if (!(age >= -10 && age < 180)) continue;
+                const mag = Number(item.magnitude);
+                return {
+                    id: item.eqkId || originTime.getTime(),
+                    source: '한국(KMA)',
+                    time: originTime,
+                    lat, lng,
+                    mag: mag > 0 ? `M${mag.toFixed(1)}` : 'M 분석중',
+                    depth: Number(item.depthKm) > 0 ? `${Math.round(Number(item.depthKm))}km` : '분석중',
+                    place: item.location || '위치 확인 중',
+                    reportNum: item.renotified ? '2' : '1',
+                    isFinal: false,
+                    maxInt: item.maxIntensity || ''
+                };
+            }
+        } catch (error) { /* 이번 회차는 건너뜀 */ }
+        return null;
     }
 
     function updateEEWUI(eew) {

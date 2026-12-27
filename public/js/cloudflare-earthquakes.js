@@ -184,6 +184,7 @@
         const selected = getSelectedFilterSources();
         const visible = events.filter(matchesSelectedFilters).map(event => presentEvent(event, selected));
         renderListAndMap(visible);
+        if (events.length > 0) window.dispatchEvent(new Event('ksh-initial-load'));
         if (visible.length === 0) {
             const unavailable = selected.filter(source => sourceStatus[source]?.ok === false);
             const noData = document.getElementById('no-data');

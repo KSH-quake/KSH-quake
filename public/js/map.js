@@ -108,6 +108,32 @@
     }
 
     let initialAutoFocusDone = false;
+    // 처음 접속하면 기관별 지진이 시간차를 두고 들어와 자동 줌이 세계를 돌아다닌다.
+    // 모든 기관의 첫 수신이 끝날 때까지(최대 15초) 지도는 사용자 위치에 두고, 끝나면 한 번만 최근 지진으로 옮긴다.
+    let initialHold = true;
+    let userLocationMarker = null;
+    function releaseInitialHold() {
+        if (!initialHold) return;
+        initialHold = false;
+        const target = window.KSH_AUTOZOOM && window.KSH_AUTOZOOM.latest;
+        if (target && window.KSH_AUTOZOOM.enabled && !initialAutoFocusDone) {
+            initialAutoFocusDone = true;
+            map.setView([target.lat, target.lng], target.zoom, { animate: false });
+        }
+    }
+    window.addEventListener('ksh-initial-load', releaseInitialHold);
+    setTimeout(releaseInitialHold, 15000);
+    (function locateUser() {
+        if (!navigator.geolocation) return;
+        navigator.geolocation.getCurrentPosition(position => {
+            const here = [position.coords.latitude, position.coords.longitude];
+            if (typeof map === 'undefined' || !map) return;
+            userLocationMarker = L.circleMarker(here, { radius: 7, color: '#fff', weight: 2, fillColor: '#2f81f7', fillOpacity: 1, pane: 'markerPane' })
+                .bindTooltip('내 위치', { direction: 'top' }).addTo(map);
+            window.KSH_USER_LOCATION = { lat: here[0], lng: here[1] };
+            if (initialHold && window.KSH_AUTOZOOM && window.KSH_AUTOZOOM.enabled) map.setView(here, 7, { animate: false });
+        }, () => { /* 거부·실패하면 기본 지도 위치를 그대로 둔다 */ }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 });
+    })();
 
     // 자동 줌: 켜져 있으면 가장 최근 지진으로 지도를 옮긴다. 다른 지진을 누르거나 직접 확대·축소하면 꺼지고,
     // 가장 최근 지진을 직접 누르면 다시 켜진다. ui.js의 noteUserSelection이 clickLatest를 알려 준다.
@@ -156,6 +182,7 @@
             // 그 뒤 새 지진이 올라올 때는 카드만 고르고 지도는 움직이지 않는다. 직접 고르면 부드럽게 이동한다.
             if (options.auto) {
                 autoZoom.latest = { lat: eq.lat, lng: eq.lng, zoom: targetZoom };
+                if (initialHold) return drawActiveData(eq);
                 if (autoZoom.enabled) {
                     if (!initialAutoFocusDone) { initialAutoFocusDone = true; map.setView([eq.lat, eq.lng], targetZoom, { animate: false }); }
                     else map.flyTo([eq.lat, eq.lng], targetZoom, { duration: 0.9 });

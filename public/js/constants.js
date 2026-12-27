@@ -1,5 +1,5 @@
 // 앱 버전. CHANGELOG.md 맨 위 항목과 같아야 한다(test/version.test.js가 확인).
-window.KSH_VERSION = '0.67.0';
+window.KSH_VERSION = '0.68.0';
     let currentFilter = 'all';
     // Empty means the unified feed. Otherwise these keys are ORed together.
     const selectedFilterKeys = new Set();
@@ -12,7 +12,7 @@ window.KSH_VERSION = '0.67.0';
     
     let isSoundEnabled = false;
     const alertSound = new Audio('https://assets.mixkit.co/active_storage/sfx/2574/2574-preview.mp3');
-    let isMarkersVisible = true;
+    let isMarkersVisible = false;
     const SOURCE_FILTER_MAP = {
         all: null,
         korea: 'KMA',

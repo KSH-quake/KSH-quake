@@ -1055,7 +1055,13 @@
         return mergeEarthquakes(normalizedData);
     }
 
+    let initialLoadAnnounced = false;
     function updateConnectionStatus(textOverride = null, colorOverride = null) {
+        // 모든 기관이 첫 수신(성공이든 실패든)을 마치면 지도가 최근 지진으로 한 번 옮겨 가도록 알린다.
+        if (!initialLoadAnnounced && EARTHQUAKE_SOURCE_FETCHERS.every(source => (sourceState[source.code] || {}).lastFinishedAt)) {
+            initialLoadAnnounced = true;
+            window.dispatchEvent(new Event('ksh-initial-load'));
+        }
         const statusEl = document.getElementById('conn-status');
         if (!statusEl) return;
 

@@ -10,6 +10,10 @@ let kyoshinReconnectAttempt = 0;
 let kyoshinStationLayoutSignature = '';
 
 const KSH_SEISMOMETER_WS_URL = 'wss://jpkreq.com:2053/ws?stationDelta=1';
+// 직접 연결이 데이터 없이 바로 끊기면(서버가 접속 사이트를 확인해 거부) Worker 중계로 바꿔 연결한다.
+const KSH_SEISMOMETER_RELAY_URL = 'wss://ksh-quake-api.jaikon-kimi.workers.dev/api/seis-relay';
+let kyoshinUseRelay = false;
+let kyoshinDirectFailures = 0;
 // 한국(KS)·대만 등(OR)은 jpkreq, 일본(BO)은 api.earthquake.kr 의 kmoni(NIED 강진모니터) 웹소켓과 고정 관측점 목록을 쓴다.
 const KSH_STATION_GROUPS = ['KS', 'OR'];
 // 일본 지진계 이름 한국어 번역표(public/data/station-names-ko.json). 못 찾으면 원문 그대로 둔다.
@@ -1088,7 +1092,9 @@ function openKyoshinSocket() {
     toggle.title = '한국·일본 지진계 서버에 연결 중입니다.';
 
     try {
-        const socket = new WebSocket(KSH_SEISMOMETER_WS_URL);
+        const socket = new WebSocket(kyoshinUseRelay ? KSH_SEISMOMETER_RELAY_URL : KSH_SEISMOMETER_WS_URL);
+        let gotData = false;
+        const openedAt = Date.now();
         kyoshinSocket = socket;
         kyoshinLastMessageAt = Date.now();
         kyoshinLastKoreaAt = Date.now();
@@ -1100,7 +1106,7 @@ function openKyoshinSocket() {
             toggle.title = '한국·일본 지진계가 실시간으로 연결되었습니다.';
         });
 
-        socket.addEventListener('message', handleKyoshinMessage);
+        socket.addEventListener('message', event => { gotData = true; kyoshinDirectFailures = 0; handleKyoshinMessage(event); });
 
         socket.addEventListener('error', () => {
             if (kyoshinSocket === socket) {
@@ -1111,6 +1117,11 @@ function openKyoshinSocket() {
         socket.addEventListener('close', () => {
             if (kyoshinSocket !== socket) return;
             kyoshinSocket = null;
+            // 직접 연결이 데이터 없이 5초 안에 두 번 끊기면 중계로 바꾼다. 중계도 안 되면 직접 연결로 되돌려 번갈아 시도한다.
+            if (!gotData && Date.now() - openedAt < 5000) {
+                kyoshinDirectFailures += 1;
+                if (kyoshinDirectFailures >= 2) { kyoshinUseRelay = !kyoshinUseRelay; kyoshinDirectFailures = 0; }
+            }
             if (isKyoshinEnabled) {
                 toggle.title = '한국·일본 지진계 연결이 끊겼습니다. 자동으로 재접속합니다.';
                 scheduleKyoshinReconnect();

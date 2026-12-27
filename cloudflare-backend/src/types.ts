@@ -58,4 +58,5 @@ export interface Env {
   VAPID_SUBJECT?: string;
   ALLOWED_ORIGINS?: string;
   JPKREQ_WS_URL?: string;
+  JPKREQ_ORIGIN?: string;
 }

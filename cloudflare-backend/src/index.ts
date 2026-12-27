@@ -22,9 +22,9 @@ const json = (payload: unknown, status: number, headers: Headers) => {
 };
 
 const parseLimit = (value: string | null) => {
-  if (value === null) return 600;
+  if (value === null) return 3000;
   const number = Number(value);
-  return Number.isFinite(number) ? Math.max(1, Math.min(600, Math.floor(number))) : 600;
+  return Number.isFinite(number) ? Math.max(1, Math.min(3000, Math.floor(number))) : 3000;
 };
 
 const DEGRADED_CACHE_SECONDS = 30;

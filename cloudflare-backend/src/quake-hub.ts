@@ -245,7 +245,7 @@ export class QuakeHub {
       this.ctx.waitUntil(this.wake());
       await this.ensureBootstrapped();
       await this.queueCurrentSourceBatch();
-      const limit = parseLimit(url.searchParams.get('limit'), 600, 600);
+      const limit = parseLimit(url.searchParams.get('limit'), 3000, 3000);
       const requestedSources = (url.searchParams.get('sources') || '')
         .split(',')
         .map(value => value.trim().toUpperCase())
@@ -329,7 +329,7 @@ export class QuakeHub {
     return new Response(JSON.stringify(payload), { status, headers });
   }
 
-  private currentEvents(limit = 600, requestedSources: string[] = []) {
+  private currentEvents(limit = 3000, requestedSources: string[] = []) {
     // Parsing every stored event is the expensive part of a request. The merged
     // list only changes when a report is written or pruned, so reuse it until
     // then (with a 3 min ceiling because the merge also depends on today's date).

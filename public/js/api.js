@@ -5,7 +5,7 @@
     const EARTHQUAKE_HISTORY_DAYS = 30; // 모든 기관 최근 1달(30일)
     const KMA_HISTORY_DAYS = 30;
     const EXTENDED_HISTORY_SOURCE_DAYS = 30;
-    const UNIFIED_EARTHQUAKE_LIMIT = 600;
+    const UNIFIED_EARTHQUAKE_LIMIT = 3000; // 기관 약 30곳 × 100건 + 병합 후 남는 양을 모두 담는다
     const UNIFIED_DATA_POLL_INTERVAL_MS = 15000;
     let unifiedFetchInFlight = false;
     let queuedUnifiedFetch = false;
@@ -1058,8 +1058,8 @@
             notificationsPrimed = true;
         }
 
-        // Worker가 보내는 목록과 같은 규칙(기관별 균등 배분 후 최대 600건)으로 줄인 다음 선택한 기관으로 거른다.
-        const displayData = limitEventsFairly(mergedData, UNIFIED_EARTHQUAKE_LIMIT).filter(matchesSelectedFilters)
+        // Worker가 보내는 목록과 같은 규칙(기관별 균등 배분 후 최대 3000건)으로 줄인 다음 선택한 기관으로 거른다.
+        const displayData = limitEventsFairly(mergedData.filter(matchesSelectedFilters), UNIFIED_EARTHQUAKE_LIMIT)
             .map(event => presentEvent(event, getSelectedFilterSources()));
 
         const renderFingerprint = displayData

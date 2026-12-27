@@ -292,11 +292,55 @@ function getJapanSeismometerColor(rawShindo) {
     return colourForIntensity(Number(rawShindo), stationColorMode === 'new' ? JAPAN_DIM_ANCHORS : JAPAN_INTENSITY_ANCHORS);
 }
 
+// 지진계 색 범례: 지진계가 켜져 있을 때만 지도 왼쪽 아래에 보인다. 진도 1 미만(0 이하)도 따로 보여 준다.
+// 색은 점을 칠하는 함수와 같은 것(getJapanSeismometerColor)이라 색상 방식(새/기존)을 바꾸면 함께 바뀐다. 눌러서 접을 수 있다.
+const STATION_LEGEND_ROWS = [
+    ['7', 6.7], ['6+', 6.2], ['6-', 5.7], ['5+', 5.2], ['5-', 4.7], ['4', 4], ['3', 3], ['2', 2], ['1', 1],
+    ['0.5~1 미만', 0.7], ['0~0.5', 0.25], ['-1~0', -0.5], ['-2~-1', -1.5], ['-3 이하', -2.8]
+];
+const STATION_LEGEND_COLLAPSE_KEY = 'ksh-station-legend-collapsed';
+let stationLegendControl = null;
+function renderStationLegend() {
+    if (!stationLegendControl) return;
+    const element = stationLegendControl.getContainer();
+    const rows = STATION_LEGEND_ROWS.map(([label, value]) => `<div class="sl-row"><i style="background:${getJapanSeismometerColor(value)}"></i><span>${escapeHtml(label)}</span></div>`).join('');
+    element.innerHTML = '<div class="sl-head">지진계 진도</div><div class="sl-body">' + rows + '<div class="sl-note">계측진도 기준 · 대만은 PGA를 환산</div></div>';
+}
+function setStationLegendVisible(visible) {
+    if (typeof map === 'undefined' || !map) return;
+    if (!visible) {
+        if (stationLegendControl) { stationLegendControl.remove(); stationLegendControl = null; }
+        return;
+    }
+    if (stationLegendControl) { renderStationLegend(); return; }
+    const Control = L.Control.extend({
+        options: { position: 'bottomleft' },
+        onAdd() {
+            const element = L.DomUtil.create('div', 'station-legend');
+            let collapsed = false;
+            try { collapsed = localStorage.getItem(STATION_LEGEND_COLLAPSE_KEY) === '1'; } catch (error) { /* 기본 펼침 */ }
+            element.classList.toggle('collapsed', collapsed);
+            element.title = '눌러서 접기/펼치기';
+            element.addEventListener('click', () => {
+                const next = !element.classList.contains('collapsed');
+                element.classList.toggle('collapsed', next);
+                try { localStorage.setItem(STATION_LEGEND_COLLAPSE_KEY, next ? '1' : '0'); } catch (error) { /* 저장 불가 */ }
+            });
+            L.DomEvent.disableClickPropagation(element);
+            return element;
+        }
+    });
+    stationLegendControl = new Control();
+    stationLegendControl.addTo(map);
+    renderStationLegend();
+}
+
 // 색상 방식을 바꾸면 모든 지진계 점을 새 색으로 다시 칠한다.
 function setStationColorMode(mode) {
     stationColorMode = mode === 'classic' ? 'classic' : 'new';
     try { localStorage.setItem(STATION_COLOR_MODE_KEY, stationColorMode); } catch (error) { /* 저장 불가 */ }
     kyoshinJapanMarkerColorsByKey.clear();
+    renderStationLegend();
     Object.keys(kyoshinMarkerColors).forEach(group => { kyoshinMarkerColors[group] = []; });
     kyoshinReadings.BO.shindo.forEach((value, index) => refreshJapanStation(index));
     ['KS', 'OR'].forEach(group => (kyoshinReadings[group] || []).forEach((value, index) => refreshKoreanStation(group, index)));
@@ -1207,6 +1251,7 @@ function closeKyoshinSocket() {
 
 document.getElementById('kyoshin-toggle').addEventListener('click', function() {
     isKyoshinEnabled = !isKyoshinEnabled;
+    setStationLegendVisible(isKyoshinEnabled);
     if (isKyoshinEnabled) {
         this.innerText = '지진계 켜짐';
         this.dataset.on = 'true';

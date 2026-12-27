@@ -628,6 +628,18 @@
 .il-cell:last-child { border-bottom: 0; }
 .intensity-legend.collapsed .il-body { display: none; }
 .intensity-legend.collapsed .il-head { margin-bottom: 0; }
+/* 지진계 색 범례(지도 왼쪽 아래) */
+.station-legend {
+    margin: 0 0 22px 8px; padding: 6px 8px 7px; min-width: 112px; box-sizing: border-box; cursor: pointer;
+    border: 1px solid var(--border-strong); border-radius: 10px; background: rgba(16, 23, 29, 0.92);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); backdrop-filter: blur(6px); user-select: none; color: #e6edf1;
+}
+.sl-head { font: 800 0.66rem var(--font); color: #9fb0bf; margin-bottom: 4px; }
+.sl-row { display: flex; align-items: center; gap: 7px; height: 15px; font: 700 0.68rem var(--font-display); font-variant-numeric: tabular-nums; }
+.sl-row i { width: 22px; height: 10px; border-radius: 3px; border: 1px solid rgba(255, 255, 255, 0.18); flex: none; }
+.sl-note { margin-top: 4px; font: 500 0.56rem var(--font); color: #8697a5; max-width: 124px; line-height: 1.3; }
+.station-legend.collapsed .sl-body { display: none; }
+.station-legend.collapsed .sl-head { margin-bottom: 0; }
 .kyo-badge { border-width: max(1px, calc(var(--kyo-badge-size, 16px) * 0.07)); }
 
 /* 일본 쓰나미·장주기지진동 정보 패널 */

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ksh-quake.jaikon-kimi.workers.dev/sitemap.xml

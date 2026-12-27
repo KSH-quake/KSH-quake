@@ -112,9 +112,14 @@
     // 자동 줌: 켜져 있으면 가장 최근 지진으로 지도를 옮긴다. 다른 지진을 누르거나 직접 확대·축소하면 꺼지고,
     // 가장 최근 지진을 직접 누르면 다시 켜진다. ui.js의 noteUserSelection이 clickLatest를 알려 준다.
     const autoZoom = window.KSH_AUTOZOOM = { enabled: true, clickLatest: true, latest: null };
+    // 약한 흔들림 감지 따라가기가 끝나면 그 전에 보던 지진으로 돌아간다: 자동 줌이 켜져 있으면 가장 최근 지진,
+    // 꺼져 있으면(다른 지진을 직접 골랐으면) 마지막으로 직접 고른 지진.
+    autoZoom.selected = null;
     autoZoom.returnToLatest = () => {
-        if (!autoZoom.enabled || !autoZoom.latest || typeof map === 'undefined' || !map) return;
-        map.flyTo([autoZoom.latest.lat, autoZoom.latest.lng], autoZoom.latest.zoom, { duration: 0.9 });
+        if (typeof map === 'undefined' || !map) return;
+        const target = autoZoom.enabled ? autoZoom.latest : autoZoom.selected;
+        if (!target) return;
+        map.flyTo([target.lat, target.lng], target.zoom, { duration: 0.9 });
     };
     (function watchManualZoom() {
         const container = document.getElementById('map');
@@ -158,6 +163,7 @@
             } else {
                 // 직접 고름: 가장 최근 지진이면 자동 줌을 다시 켜고, 다른 지진이면 끈다.
                 autoZoom.enabled = autoZoom.clickLatest !== false;
+                autoZoom.selected = { lat: eq.lat, lng: eq.lng, zoom: targetZoom };
                 if (autoZoom.enabled) autoZoom.latest = { lat: eq.lat, lng: eq.lng, zoom: targetZoom };
                 map.flyTo([eq.lat, eq.lng], targetZoom, { duration: 0.9 });
             }

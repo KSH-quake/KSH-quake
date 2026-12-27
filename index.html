@@ -3,7 +3,22 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>KSH QUAKE</title>
+    <title>KSH QUAKE – 실시간 지진 정보·긴급지진속보 대시보드 (일본·한국·대만 지진계)</title>
+    <meta name="description" content="일본·한국·대만 등 전 세계 약 30개 기관의 최근 지진과 긴급지진속보(EEW), 실시간 지진계 진도, 지역별 진도, 쓰나미 정보를 한 지도에서 확인하는 무료 실시간 지진 대시보드.">
+    <meta name="keywords" content="실시간 지진, 지진 속보, 긴급지진속보, 일본 지진, 한국 지진, 대만 지진, 기상청 지진, 지진계, 쓰나미, KSH QUAKE, earthquake, real-time earthquake map, EEW">
+    <meta name="robots" content="index, follow, max-image-preview:large">
+    <link rel="canonical" href="https://ksh-quake.jaikon-kimi.workers.dev/">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="KSH QUAKE">
+    <meta property="og:locale" content="ko_KR">
+    <meta property="og:title" content="KSH QUAKE – 실시간 지진 정보·긴급지진속보">
+    <meta property="og:description" content="일본·한국·대만 등 전 세계 약 30개 기관의 지진과 긴급지진속보, 실시간 지진계를 한 지도에서.">
+    <meta property="og:url" content="https://ksh-quake.jaikon-kimi.workers.dev/">
+    <meta property="og:image" content="https://ksh-quake.jaikon-kimi.workers.dev/public/icon-512.png">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="KSH QUAKE – 실시간 지진 정보·긴급지진속보">
+    <meta name="twitter:description" content="일본·한국·대만 등 전 세계 약 30개 기관의 지진과 긴급지진속보, 실시간 지진계를 한 지도에서.">
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"KSH QUAKE","alternateName":"KSH 지진 대시보드","url":"https://ksh-quake.jaikon-kimi.workers.dev/","applicationCategory":"UtilitiesApplication","operatingSystem":"Any","inLanguage":"ko","description":"전 세계 지진 기관의 최근 지진, 긴급지진속보, 실시간 지진계를 한 지도에 보여주는 무료 대시보드","offers":{"@type":"Offer","price":"0","priceCurrency":"KRW"}}</script>
     <link rel="icon" type="image/svg+xml" href="public/favicon.svg">
     <link rel="manifest" href="manifest.webmanifest">
     <meta name="theme-color" content="#0a0f13">
@@ -16,9 +31,13 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/sun-typeface/SUITE@2/fonts/static/woff2/SUITE.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/moonspam/NanumSquare@2.0/nanumsquare.css" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" />
-    <link rel="stylesheet" href="public/css/style.css?v=0.61.1" />
+    <link rel="stylesheet" href="public/css/style.css?v=0.62.0" />
 </head>
 <body>
+<noscript>
+    <h1>KSH QUAKE – 실시간 지진 정보 대시보드</h1>
+    <p>일본(JMA)·한국(KMA)·대만(CWA)·미국(USGS)·유럽(EMSC) 등 전 세계 약 30개 기관의 최근 지진과 긴급지진속보, 실시간 지진계 진도를 지도에서 확인합니다. 이 페이지는 JavaScript가 필요합니다.</p>
+</noscript>
 
 <div id="layout">
     <div id="realtime-clock">
@@ -341,43 +360,43 @@
     if (!window.L) document.write('<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>');
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js" defer></script>
-<script src="public/js/constants.js?v=0.61.1"></script>
-<script src="public/js/cloudflare-config.js?v=0.61.1"></script>
-<script src="public/js/utils.js?v=0.61.1"></script>
-<script src="public/js/settings.js?v=0.61.1"></script>
-<script src="public/js/map.js?v=0.61.1"></script>
-<script src="public/js/follow.js?v=0.61.1"></script>
-<script src="public/js/share.js?v=0.61.1"></script>
-<script src="public/js/shake-detect.js?v=0.61.1"></script>
-<script src="public/js/pwa.js?v=0.61.1"></script>
-<script src="public/js/intensity-display.js?v=0.61.1"></script>
-<script src="public/js/region-badges.js?v=0.61.1"></script>
-<script src="public/js/jma-intensity.js?v=0.61.1"></script>
-<script src="public/js/intensity-estimate.js?v=0.61.1"></script>
-<script src="public/js/regional-intensity.js?v=0.61.1"></script>
-<script src="public/js/tw-intensity.js?v=0.61.1"></script>
-<script src="public/js/kr-intensity.js?v=0.61.1"></script>
-<script src="public/js/plate-boundaries.js?v=0.61.1"></script>
-<script src="public/js/region-borders.js?v=0.61.1"></script>
-<script src="public/js/seismic-stations.js?v=0.61.1"></script>
-<script src="public/js/seisjs.js?v=0.61.1"></script>
-<script src="public/js/borders-map.js?v=0.61.1"></script>
-<script src="public/js/ui.js?v=0.61.1"></script>
-<script src="public/js/api.js?v=0.61.1"></script>
-<script src="public/js/cloudflare-earthquakes.js?v=0.61.1"></script>
-<script src="public/js/source-status.js?v=0.61.1"></script>
-<script src="public/js/settings-dialog.js?v=0.61.1"></script>
-<script src="public/js/mobile-nav.js?v=0.61.1"></script>
-<script src="public/js/tsunami-coast.js?v=0.61.1"></script>
-<script src="public/js/jma-alerts.js?v=0.61.1"></script>
-<script src="public/js/eew.js?v=0.61.1"></script>
-<script src="public/js/eew-board.js?v=0.61.1"></script>
-<script src="public/js/kyoshin.js?v=0.61.1"></script>
-<script src="public/js/geonet-nz.js?v=0.61.1"></script>
-<script src="public/js/live-intensity.js?v=0.61.1"></script>
-<script src="public/js/arrival.js?v=0.61.1"></script>
-<script src="public/js/push.js?v=0.61.1"></script>
-<script src="public/js/place-translate.js?v=0.61.1"></script>
-<script src="public/js/main.js?v=0.61.1"></script>
+<script src="public/js/constants.js?v=0.62.0"></script>
+<script src="public/js/cloudflare-config.js?v=0.62.0"></script>
+<script src="public/js/utils.js?v=0.62.0"></script>
+<script src="public/js/settings.js?v=0.62.0"></script>
+<script src="public/js/map.js?v=0.62.0"></script>
+<script src="public/js/follow.js?v=0.62.0"></script>
+<script src="public/js/share.js?v=0.62.0"></script>
+<script src="public/js/shake-detect.js?v=0.62.0"></script>
+<script src="public/js/pwa.js?v=0.62.0"></script>
+<script src="public/js/intensity-display.js?v=0.62.0"></script>
+<script src="public/js/region-badges.js?v=0.62.0"></script>
+<script src="public/js/jma-intensity.js?v=0.62.0"></script>
+<script src="public/js/intensity-estimate.js?v=0.62.0"></script>
+<script src="public/js/regional-intensity.js?v=0.62.0"></script>
+<script src="public/js/tw-intensity.js?v=0.62.0"></script>
+<script src="public/js/kr-intensity.js?v=0.62.0"></script>
+<script src="public/js/plate-boundaries.js?v=0.62.0"></script>
+<script src="public/js/region-borders.js?v=0.62.0"></script>
+<script src="public/js/seismic-stations.js?v=0.62.0"></script>
+<script src="public/js/seisjs.js?v=0.62.0"></script>
+<script src="public/js/borders-map.js?v=0.62.0"></script>
+<script src="public/js/ui.js?v=0.62.0"></script>
+<script src="public/js/api.js?v=0.62.0"></script>
+<script src="public/js/cloudflare-earthquakes.js?v=0.62.0"></script>
+<script src="public/js/source-status.js?v=0.62.0"></script>
+<script src="public/js/settings-dialog.js?v=0.62.0"></script>
+<script src="public/js/mobile-nav.js?v=0.62.0"></script>
+<script src="public/js/tsunami-coast.js?v=0.62.0"></script>
+<script src="public/js/jma-alerts.js?v=0.62.0"></script>
+<script src="public/js/eew.js?v=0.62.0"></script>
+<script src="public/js/eew-board.js?v=0.62.0"></script>
+<script src="public/js/kyoshin.js?v=0.62.0"></script>
+<script src="public/js/geonet-nz.js?v=0.62.0"></script>
+<script src="public/js/live-intensity.js?v=0.62.0"></script>
+<script src="public/js/arrival.js?v=0.62.0"></script>
+<script src="public/js/push.js?v=0.62.0"></script>
+<script src="public/js/place-translate.js?v=0.62.0"></script>
+<script src="public/js/main.js?v=0.62.0"></script>
 </body>
 </html>

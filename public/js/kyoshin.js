@@ -620,6 +620,7 @@ function applyKoreanReadings(group, update) {
 
 // ---- 일본 지진계: api.earthquake.kr kmoni ----
 let japanStationsPromise = null;
+const japanIndexByCode = new Map(); // 관측소 코드 → kmoni 관측점 번호(NYJquake nied 값을 위치에 맞출 때 쓴다)
 let japanSocket = null;
 let japanReconnectTimer = null;
 let japanReconnectAttempt = 0;
@@ -643,6 +644,8 @@ function loadJapanStations() {
                 if (stations.length !== 1_568) {
                     throw new Error(`예상한 1,568개 대신 ${stations.length}개 관측점을 받았습니다.`);
                 }
+                japanIndexByCode.clear();
+                stations.forEach(station => japanIndexByCode.set(station.code, station.idx));
                 const descriptors = getStationDescriptors({ BO: stations }, 'BO');
                 reconcileJapanStationMetadata(descriptors);
                 japanStationCount = descriptors.length;
@@ -660,7 +663,40 @@ function loadJapanStations() {
 }
 
 // vals[i] 는 kmoni 관측점 파일의 idx i 와 같은 순서이고, 값은 계측진도 ×10(-29 = -2.9), null 은 결측이다.
+// NYJquake WSS(nied)로 일본 값이 최근에 오고 있으면 같은 관측점을 덮어쓰지 않도록 kmoni 값은 건너뛴다. nied가 끊기면 5초 뒤 kmoni로 돌아간다.
+function japanNyjIsFresh() {
+    return !!(window.KSH_NYJ && window.KSH_NYJ.isFresh && window.KSH_NYJ.isFresh());
+}
+
+// NYJquake WSS의 nied 관측점 값(계측진도 s)을 기존 일본 관측점 위치에 반영한다. 코드가 기존 위치 목록에 없으면 위치를 지어내지 않고 건너뛰며 개수만 돌려준다.
+function applyNiedReadings(list) {
+    const result = { matched: 0, unmatched: 0 };
+    if (!Array.isArray(list) || japanStationCount === 0) return result;
+    const reading = kyoshinReadings.BO;
+    const now = new Date();
+    const forShake = [];
+    list.forEach(({ code, intensity }) => {
+        const index = japanIndexByCode.get(code);
+        if (index === undefined || !Number.isFinite(intensity)) { result.unmatched += 1; return; }
+        result.matched += 1;
+        if (reading.shindo[index] !== intensity || reading.ignored[index] !== false) {
+            reading.shindo[index] = intensity;
+            reading.ignored[index] = false;
+            refreshJapanStation(index);
+        }
+        const key = kyoshinJapanStationKeyBySourceIndex[index];
+        if (key) {
+            kyoshinStationLastUpdatedAt.BO.set(key, now);
+            const meta = kyoshinStationMetadata.BO.get(key);
+            if (meta) forShake.push({ id: key, lat: meta.lat, lng: meta.lon, value: intensity, label: meta.region || meta.name || '' });
+        }
+    });
+    if (forShake.length && window.KSH_SHAKE && window.KSH_SHAKE.isEnabled()) window.KSH_SHAKE.feed('kmoni', forShake);
+    return result;
+}
+
 function applyJapanKmoni(data) {
+    if (japanNyjIsFresh()) return;
     const vals = data && data.vals;
     if (!Array.isArray(vals)) return;
     if (vals.length !== japanStationCount) {
@@ -759,6 +795,7 @@ function openJapanSocket() {
 }
 
 function closeJapanSocket() {
+    if (window.KSH_NYJ) window.KSH_NYJ.stop();
     if (japanReconnectTimer) window.clearTimeout(japanReconnectTimer);
     japanReconnectTimer = null;
     if (japanWatchdogTimer) window.clearInterval(japanWatchdogTimer);
@@ -769,7 +806,7 @@ function closeJapanSocket() {
 }
 
 function startJapanSeismometers() {
-    loadJapanStations().then(openJapanSocket).catch(() => {});
+    loadJapanStations().then(() => { openJapanSocket(); if (window.KSH_NYJ) window.KSH_NYJ.start(); }).catch(() => {});
 }
 
 function applyJapanReadings(update) {
@@ -1312,6 +1349,19 @@ function getTaiwanSeismometerColor(pga) {
     if (typeof window === 'undefined') return;
     window.KSH_EXPTECH_RTS = api;
 
+    // NYJquake WSS(palert·exptech)의 대만 관측점 값을 같은 지도 층에 넣는다. 값은 서버가 준 진도(s)를 그대로 쓰고 색도 일본식 연속 팔레트로 칠한다.
+    api.ingest = (list, at) => {
+        if (!Array.isArray(list) || !list.length) return;
+        list.forEach(item => {
+            stations.set(item.id, { lat: item.lat, lng: item.lng });
+            readings.set(item.id, { id: item.id, lat: item.lat, lng: item.lng, intensity: item.intensity, pga: null, shownPga: item.pga, alert: false, at, wss: true, author: item.author });
+        });
+        if (!renderTimer) renderTimer = setInterval(render, RENDER_MS);
+        if (window.KSH_SHAKE) window.KSH_SHAKE.feed('nyj-tw', list.map(item => ({ id: item.id, lat: item.lat, lng: item.lng, value: item.intensity })), at);
+    };
+    // WSS 연결이 끝났고 TREM SSE를 쓰지 않을 때 대만 층을 치운다.
+    api.release = () => { if (!wanted) stop(); };
+
     const getMapInstance = () => (typeof map !== 'undefined' ? map : null);
     const readings = new Map();
     const markers = new Map();
@@ -1384,8 +1434,10 @@ function getTaiwanSeismometerColor(pga) {
             }
             const effective = effectiveIntensity(reading);
             const quiet = effective < QUIET;
-            const style = { fillColor: reading.pga !== null && reading.pga !== undefined && stationColorMode === 'new' ? getTaiwanSeismometerColor(reading.pga) : colorFor(reading.intensity), radius: quiet ? 3 : 6, fillOpacity: quiet ? 0.6 : 0.95 };
-            const tip = `대만 TREM 관측점 ${id}<br>연속 진도 ${reading.intensity.toFixed(1)}`
+            const style = { fillColor: reading.wss && typeof getJapanSeismometerColor === 'function' ? getJapanSeismometerColor(reading.intensity) : reading.pga !== null && reading.pga !== undefined && stationColorMode === 'new' ? getTaiwanSeismometerColor(reading.pga) : colorFor(reading.intensity), radius: quiet ? 3 : 6, fillOpacity: quiet ? 0.6 : 0.95 };
+            const tip = reading.wss
+                ? `대만 관측점 ${id.replace(/^[a-z]+:/, '')}<br>계측진도 ${reading.intensity.toFixed(1)}${reading.shownPga !== null && reading.shownPga !== undefined ? ` · PGA ${reading.shownPga.toFixed(2)} gal` : ''}<br><small>출처: NYJquake (${reading.author}) · 비공식</small>`
+                : `대만 TREM 관측점 ${id}<br>연속 진도 ${reading.intensity.toFixed(1)}`
                 + (reading.pga === null ? '' : ` · PGA ${reading.pga.toFixed(2)} gal`)
                 + '<br><small>출처: ExpTech Studio TREM · 비상업 · 비공식</small>';
             const set = markers.get(id);
@@ -1410,7 +1462,7 @@ function getTaiwanSeismometerColor(pga) {
                 place: `🇹🇼 대만 지진계 · ${id}`,
                 value: reading ? `계측진도 ${intensity.toFixed(2)}${seismometerIntensityLabel(intensity) ? ` · 진도 ${seismometerIntensityLabel(intensity)}` : ''}` : '수신 대기',
                 updated: reading ? new Date(reading.at) : null,
-                rows: [['관측소 코드', id], ['관측망', 'TREM (ExpTech)'], ['PGA', reading && reading.pga !== null ? `${reading.pga.toFixed(2)} gal` : '정보 없음'], ['위도', `${known.lat.toFixed(4)}°`], ['경도', `${known.lng.toFixed(4)}°`]]
+                rows: [['관측소 코드', id], ['관측망', reading && reading.wss ? `NYJquake (${reading.author})` : 'TREM (ExpTech)'], ['PGA', reading && reading.pga !== null ? `${reading.pga.toFixed(2)} gal` : (reading && reading.shownPga !== null && reading.shownPga !== undefined ? `${reading.shownPga.toFixed(2)} gal` : '정보 없음')], ['위도', `${known.lat.toFixed(4)}°`], ['경도', `${known.lng.toFixed(4)}°`]]
             };
         });
     }

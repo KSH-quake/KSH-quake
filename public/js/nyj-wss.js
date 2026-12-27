@@ -110,7 +110,7 @@
     let isNew = createDeduper();
     let taiwanStations = new Map();
     let taiwanLoading = null;
-    const stats = { via: 'direct', connected: false, messages: 0, duplicates: 0, nied: 0, niedUnmatched: 0, palert: 0, exptech: 0, taiwanSkipped: 0, lastError: '' };
+    const stats = { via: 'direct', connected: false, messages: 0, duplicates: 0, nied: 0, niedUnmatched: 0, palert: 0, exptech: 0, taiwanSkipped: 0, ignored: 0, lastIgnored: '', lastError: '' };
 
     api.status = () => ({ ...stats, via: useRelay ? 'relay' : 'direct', wanted, lastMessageAt });
     // 일본 값이 최근에 이 연결로 오고 있는지(kyoshin.js가 kmoni 값과 섞이지 않도록 확인한다).
@@ -129,7 +129,11 @@
 
     function handle(text) {
         const parsed = parseMessage(text);
-        if (!parsed) return;
+        if (!parsed) {
+            // 인사·ntp 등 관측값이 아닌 메시지(또는 형식이 달라 못 읽은 메시지)를 세고 마지막 하나를 보관한다(KSH_NYJ.status()로 확인).
+            stats.ignored += 1; stats.lastIgnored = String(text).slice(0, 300);
+            return;
+        }
         stats.messages += 1;
         if (!isNew(parsed.author, parsed.at)) { stats.duplicates += 1; return; }
         lastMessageAt = Date.now();
@@ -149,7 +153,9 @@
             if (window.KSH_TW_PGA && window.KSH_TW_PGA.apply(list)) lastPalertAt = Date.now();
             return;
         }
-        const ingest = window.KSH_EXPTECH_RTS && window.KSH_EXPTECH_RTS.ingest;
+        // exptech 관측점은 설정창에서 켠 경우에만 쓴다.
+        if (!(window.KSH_EXPTECH_RTS && window.KSH_EXPTECH_RTS.isWanted && window.KSH_EXPTECH_RTS.isWanted())) return;
+        const ingest = window.KSH_EXPTECH_RTS.ingest;
         if (typeof ingest !== 'function') return;
         const convert = () => {
             const { readings, skipped } = toTaiwanReadings(parsed, taiwanStations);

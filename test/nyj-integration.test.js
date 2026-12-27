@@ -47,3 +47,11 @@ test('Taiwan ingest stores wss readings with the server intensity', () => {
   assert.doesNotThrow(() => api.ingest([{ id: 'palert:D001', lat: 23.9, lng: 121.5, intensity: -0.4, pga: 0.18, author: 'palert' }], Date.now()));
   api.release();
 });
+
+test('source settings default to off and ExpTech ingest is ignored unless wanted', () => {
+  const sandbox = loadSandbox();
+  sandbox.localStorage = { getItem: () => null, setItem() {} };
+  assert.equal(vm.runInContext("kshSourceOn('kmoni')", sandbox), false);
+  assert.equal(vm.runInContext("kshSourceOn('smalldust')", sandbox), false);
+  assert.equal(sandbox.window.KSH_EXPTECH_RTS.isWanted(), false);
+});

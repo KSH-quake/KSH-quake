@@ -54,6 +54,11 @@ const kyoshinJapanMarkersByKey = new Map();
 const kyoshinJapanMarkerColorsByKey = new Map();
 const kyoshinStationMetadata = { KS: [], OR: [], BO: new Map() };
 const kyoshinStationLastUpdatedAt = { KS: [], OR: [], BO: new Map() };
+
+// 지진계 출처 설정(설정창). small-dust(대만 CWA 중계)·kmoni(api.earthquake.kr)는 기본 꺼짐이고 NYJquake WSS만 기본으로 쓴다.
+const KSH_SRC_KEYS = { kmoni: 'ksh-src-kmoni', smalldust: 'ksh-src-smalldust' };
+function kshSourceOn(name) { try { return localStorage.getItem(KSH_SRC_KEYS[name]) === '1'; } catch (error) { return false; } }
+window.KSH_SRC = { isOn: kshSourceOn, set(name, on) { try { localStorage.setItem(KSH_SRC_KEYS[name], on ? '1' : '0'); } catch (error) { /* 저장 불가 */ } window.dispatchEvent(new CustomEvent('ksh-src-change', { detail: { name, on: !!on } })); } };
 const kyoshinReadings = {
     KS: [],
     OR: [],
@@ -589,9 +594,10 @@ function applyKoreanReadings(group, update) {
     const applyReading = (rawIndex, mmi) => {
         const index = Number(rawIndex);
         if (!Number.isInteger(index) || index < 0) return;
+        // 값이 같아도 방금 받은 것이므로 갱신 시각은 항상 새로 쓴다(관측점 위젯이 실시간으로 보이도록).
+        kyoshinStationLastUpdatedAt[group][index] = new Date();
         if (Object.is(kyoshinReadings[group][index], mmi)) return;
         kyoshinReadings[group][index] = mmi;
-        kyoshinStationLastUpdatedAt[group][index] = new Date();
         refreshKoreanStation(group, index);
         const meta = group === 'KS' ? kyoshinStationMetadata.KS[index] : null;
         if (meta && window.KSH_SHAKE && window.KSH_SHAKE.isEnabled()) {
@@ -713,13 +719,13 @@ function applyJapanKmoni(data) {
         const value = vals[index];
         const missing = typeof value !== 'number' || !Number.isFinite(value);
         const shindo = missing ? NaN : value / 10;
-        if (reading.shindo[index] === shindo && reading.ignored[index] === missing) continue;
-        reading.shindo[index] = shindo;
-        reading.ignored[index] = missing;
         if (!missing) {
             const key = kyoshinJapanStationKeyBySourceIndex[index];
             if (key) kyoshinStationLastUpdatedAt.BO.set(key, now);
         }
+        if (reading.shindo[index] === shindo && reading.ignored[index] === missing) continue;
+        reading.shindo[index] = shindo;
+        reading.ignored[index] = missing;
         refreshJapanStation(index);
     }
     feedShakeDetectorJapan(vals);
@@ -758,7 +764,7 @@ function handleJapanMessage(event) {
 }
 
 function openJapanSocket() {
-    if (!isKyoshinEnabled) return;
+    if (!isKyoshinEnabled || !kshSourceOn('kmoni')) return;
     if (japanSocket && (japanSocket.readyState === WebSocket.OPEN || japanSocket.readyState === WebSocket.CONNECTING)) return;
     if (japanReconnectTimer) window.clearTimeout(japanReconnectTimer);
     japanReconnectTimer = null;
@@ -796,6 +802,10 @@ function openJapanSocket() {
 
 function closeJapanSocket() {
     if (window.KSH_NYJ) window.KSH_NYJ.stop();
+    closeKmoniSocket();
+}
+
+function closeKmoniSocket() {
     if (japanReconnectTimer) window.clearTimeout(japanReconnectTimer);
     japanReconnectTimer = null;
     if (japanWatchdogTimer) window.clearInterval(japanWatchdogTimer);
@@ -804,6 +814,21 @@ function closeJapanSocket() {
     japanSocket = null;
     if (socket) socket.close(1000, '지진계 레이어를 사용자가 끔');
 }
+
+window.addEventListener('ksh-src-change', event => {
+    if (!event.detail || event.detail.name !== 'kmoni' || !isKyoshinEnabled) return;
+    if (event.detail.on) openJapanSocket(); else closeKmoniSocket();
+});
+
+(function initSourceToggles() {
+    const wire = () => [['src-kmoni-toggle', 'kmoni'], ['src-smalldust-toggle', 'smalldust']].forEach(([id, name]) => {
+        const box = document.getElementById(id);
+        if (!box) return;
+        box.checked = kshSourceOn(name);
+        box.addEventListener('change', () => window.KSH_SRC.set(name, box.checked));
+    });
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire); else wire();
+})();
 
 function startJapanSeismometers() {
     loadJapanStations().then(() => { openJapanSocket(); if (window.KSH_NYJ) window.KSH_NYJ.start(); }).catch(() => {});
@@ -1350,8 +1375,9 @@ function getTaiwanSeismometerColor(pga) {
     window.KSH_EXPTECH_RTS = api;
 
     // NYJquake WSS(palert·exptech)의 대만 관측점 값을 같은 지도 층에 넣는다. 값은 서버가 준 진도(s)를 그대로 쓰고 색도 일본식 연속 팔레트로 칠한다.
+    api.isWanted = () => wanted;
     api.ingest = (list, at) => {
-        if (!Array.isArray(list) || !list.length) return;
+        if (!wanted || !Array.isArray(list) || !list.length) return;
         list.forEach(item => {
             stations.set(item.id, { lat: item.lat, lng: item.lng });
             readings.set(item.id, { id: item.id, lat: item.lat, lng: item.lng, intensity: item.intensity, pga: null, shownPga: item.pga, alert: false, at, wss: true, author: item.author });
@@ -1588,6 +1614,13 @@ document.addEventListener('DOMContentLoaded', () => {
         // 대만 서버가 빈 응답을 3번 연속 주면 버튼에 "대만 응답 없음"을 표시한다(점검·장애 구분용).
         const markTtsStatus = down => { const button = document.getElementById('kyoshin-toggle'); if (!button) return; if (down) button.dataset.twStatus = 'down'; else delete button.dataset.twStatus; };
 
+        window.addEventListener('ksh-src-change', event => {
+            if (!event.detail || event.detail.name !== 'smalldust' || !isTtsEnabled || !isTtsLoaded) return;
+            clearTimeout(ttsTimeoutId);
+            ttsTimeoutId = null;
+            if (event.detail.on) fetchTTSRealTime(); else { ttsEmptyCount = 0; markTtsStatus(false); }
+        });
+
         // 2. 기존 "지진계 끄기/켜기" 버튼에 대만 기능 연동 (이중 리스너 방식)
         const ttsToggle = document.getElementById('kyoshin-toggle');
         if (ttsToggle) ttsToggle.addEventListener('click', function() {
@@ -1707,6 +1740,8 @@ document.addEventListener('DOMContentLoaded', () => {
         function fetchTTSRealTime() {
             // 버튼이 꺼졌다면 로직 즉시 중단
             if (!isTtsEnabled || !isTtsLoaded) return;
+            // 설정창에서 small-dust(CWA 중계)를 켠 경우에만 대만 서버를 직접 조회한다. 기본은 NYJquake의 palert만 쓴다.
+            if (!kshSourceOn('smalldust')) { clearTimeout(ttsTimeoutId); ttsTimeoutId = null; return; }
             // palert 값이 WSS로 오고 있으면 대만 서버에는 요청하지 않는다.
             if (window.KSH_NYJ && window.KSH_NYJ.isPalertFresh && window.KSH_NYJ.isPalertFresh()) {
                 ttsTimeoutId = setTimeout(fetchTTSRealTime, 3000);

@@ -37,7 +37,23 @@
         };
     }
 
-    const api = { buildShareUrl, parseShareKey, cardInfo };
+    // 순수 함수(테스트 대상): 오늘(한국 시간 0시부터) 지진 중 규모 큰 순으로 최대 count건을 뽑는다. 오늘 지진이 없으면 최근 24시간으로 대신한다.
+    function dailySummary(events, now = Date.now(), count = 5) {
+        const kstOffset = 9 * 3600 * 1000;
+        const dayStart = Math.floor((now + kstOffset) / 86400000) * 86400000 - kstOffset;
+        const timeOf = eq => (eq && eq.time instanceof Date ? eq.time.getTime() : NaN);
+        const list = (Array.isArray(events) ? events : []).filter(eq => Number.isFinite(timeOf(eq)) && timeOf(eq) <= now);
+        let range = 'today';
+        let picked = list.filter(eq => timeOf(eq) >= dayStart);
+        if (!picked.length) { range = 'last24h'; picked = list.filter(eq => timeOf(eq) >= now - 86400000); }
+        const magOf = eq => (Number.isFinite(Number(eq.mag)) && eq.mag !== null && eq.mag !== '' ? Number(eq.mag) : -Infinity);
+        const top = [...picked].sort((a, b) => magOf(b) - magOf(a) || timeOf(b) - timeOf(a)).slice(0, count);
+        const label = new Date(range === 'today' ? dayStart + kstOffset : now + kstOffset);
+        const dateLabel = `${label.getUTCFullYear()}.${String(label.getUTCMonth() + 1).padStart(2, '0')}.${String(label.getUTCDate()).padStart(2, '0')}`;
+        return { range, dateLabel, total: picked.length, top };
+    }
+
+    const api = { buildShareUrl, parseShareKey, cardInfo, dailySummary };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (typeof window === 'undefined') return;
     window.KSH_SHARE = api;
@@ -138,6 +154,50 @@
         }, 'image/png'));
     }
 
+    async function saveDailyImage() {
+        const source = typeof window.KSH_RECENT_QUAKES === 'function' ? window.KSH_RECENT_QUAKES() : [];
+        const summary = dailySummary(source);
+        if (!summary.total) { toast('요약할 지진이 아직 없습니다.'); return; }
+        try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (error) { /* 글꼴 대기 실패는 무시 */ }
+        const rowH = 118;
+        const canvas = document.createElement('canvas');
+        canvas.width = 1200; canvas.height = 290 + rowH * summary.top.length + 90;
+        const ctx = canvas.getContext('2d');
+        const sans = '"SUITE", "Pretendard Variable", "Noto Sans JP", "Malgun Gothic", sans-serif';
+        const display = '"NanumSquare", "SUITE", "Noto Sans JP", sans-serif';
+        ctx.fillStyle = '#0a0f13'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#4dabf7'; ctx.fillRect(0, 0, 18, canvas.height);
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = '#a8dcf0'; ctx.font = `800 34px ${display}`; ctx.fillText('KSH QUAKE', 70, 85);
+        ctx.fillStyle = '#e6edf1'; ctx.font = `800 64px ${display}`;
+        ctx.fillText(summary.range === 'today' ? `${summary.dateLabel} 지진 요약` : '최근 24시간 지진 요약', 70, 175);
+        ctx.fillStyle = '#8a9ba7'; ctx.font = `500 28px ${sans}`;
+        ctx.fillText(`${summary.range === 'today' ? '오늘' : '최근 24시간'} 수신 ${summary.total}건 중 규모가 큰 ${summary.top.length}건`, 70, 225);
+        summary.top.forEach((eq, index) => {
+            const info = cardInfo(eq, null, '');
+            const y = 290 + index * rowH;
+            ctx.fillStyle = '#111a21'; ctx.fillRect(70, y, 1060, rowH - 14);
+            ctx.fillStyle = (eq.scaleInfo && /^#[0-9a-f]{6}$/i.test(eq.scaleInfo.color)) ? eq.scaleInfo.color : '#4dabf7';
+            ctx.fillRect(70, y, 10, rowH - 14);
+            ctx.font = `800 52px ${display}`; ctx.fillText(info.mag, 100, y + 68);
+            ctx.fillStyle = '#e6edf1'; ctx.font = `700 30px ${sans}`;
+            wrapLines(ctx, info.place, 700, 1).forEach(line => ctx.fillText(line, 350, y + 48));
+            ctx.fillStyle = '#8a9ba7'; ctx.font = `500 22px ${sans}`;
+            ctx.fillText(`${info.when.replace(' (KST)', '')} · 깊이 ${info.depth}${info.source ? ` · ${info.source}` : ''}`, 350, y + 82);
+        });
+        ctx.fillStyle = '#8a9ba7'; ctx.font = `500 22px ${sans}`; ctx.textAlign = 'right';
+        ctx.fillText('비공식 정보 · 공식 발표를 확인하세요', 1130, canvas.height - 36);
+        await new Promise(resolve => canvas.toBlob(blob => {
+            if (!blob) { toast('이미지를 만들지 못했습니다.'); resolve(); return; }
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `ksh-quake-summary-${summary.dateLabel.replace(/\./g, '')}.png`;
+            document.body.appendChild(link); link.click(); link.remove();
+            setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+            resolve();
+        }, 'image/png'));
+    }
+
     function ensureControl() {
         if (controlEl || typeof map === 'undefined' || !map || !window.L) return;
         const Control = L.Control.extend({
@@ -145,11 +205,11 @@
             onAdd() {
                 const box = L.DomUtil.create('div', 'share-control leaflet-bar');
                 box.hidden = true;
-                box.innerHTML = '<button type="button" data-act="link" title="선택한 지진 링크 공유">공유</button><button type="button" data-act="image" title="선택한 지진을 이미지로 저장">이미지</button>';
+                box.innerHTML = '<button type="button" data-act="link" title="선택한 지진 링크 공유">공유</button><button type="button" data-act="image" title="선택한 지진을 이미지로 저장">이미지</button><button type="button" data-act="daily" title="오늘 지진 요약을 이미지로 저장">요약</button>';
                 L.DomEvent.disableClickPropagation(box);
                 box.addEventListener('click', event => {
                     const act = event.target && event.target.dataset && event.target.dataset.act;
-                    if (act === 'link') shareLink(); else if (act === 'image') saveImage();
+                    if (act === 'link') shareLink(); else if (act === 'image') saveImage(); else if (act === 'daily') saveDailyImage();
                 });
                 controlEl = box;
                 return box;

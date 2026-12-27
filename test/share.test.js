@@ -28,3 +28,22 @@ test('cardInfo formats a quake and tolerates missing fields', () => {
   assert.equal(empty.depth, '정보 없음');
   assert.equal(empty.intensity, '');
 });
+
+test('dailySummary picks today (KST) quakes by magnitude and falls back to 24h', () => {
+  const { dailySummary } = require('../public/js/share.js');
+  const now = Date.parse('2026-12-27T07:00:00Z'); // 한국 16:00
+  const at = hoursAgo => new Date(now - hoursAgo * 3600000);
+  const events = [
+    { id: 'a', mag: 3.0, time: at(1) }, { id: 'b', mag: 5.1, time: at(4) }, { id: 'c', mag: 4.0, time: at(2) },
+    { id: 'old', mag: 7.0, time: at(20) }, // 어제(한국 시간 0시 이전)
+    { id: 'future', mag: 6.0, time: new Date(now + 3600000) }
+  ];
+  const today = dailySummary(events, now, 2);
+  assert.equal(today.range, 'today');
+  assert.equal(today.total, 3);
+  assert.deepEqual(today.top.map(eq => eq.id), ['b', 'c']);
+  assert.equal(today.dateLabel, '2026.12.27');
+  const early = dailySummary(events, Date.parse('2026-12-26T15:30:00Z'), 5); // 한국 00:30, 오늘 지진 없음
+  assert.equal(early.range, 'last24h');
+  assert.equal(dailySummary([], now).total, 0);
+});

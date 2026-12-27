@@ -65,3 +65,8 @@ test('bundled coordinate files cover the sample codes', () => {
   assert.ok(tw.stations.some(s => s[0] === 'D001'));
   assert.ok(jp.stations.length > 1700 && tw.stations.length > 700);
 });
+
+test('the greeting sent on open matches the protocol the server expects', () => {
+  const { CONNECT_MESSAGE } = require('../public/js/nyj-wss.js');
+  assert.deepEqual(JSON.parse(JSON.stringify(CONNECT_MESSAGE)), { type: 'connect', name: 'NYJquake', version: '0.2.7', kinds: ['stn', 'eew', 'eq', 'tsu', 'ntp', 'nyjquake'] });
+});

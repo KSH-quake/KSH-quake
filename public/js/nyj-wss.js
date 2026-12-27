@@ -10,6 +10,8 @@
     const TW_STATIONS_URL = 'public/data/tw-palert-stations.json?v=1';
     const SILENCE_LIMIT_MS = 30_000;
     const AUTHORS = new Set(['nied', 'palert', 'exptech']);
+    // 연결되면 서버에 먼저 보내는 인사 메시지. 서버는 이걸 받아야 "Successfully connected."를 돌려주고 데이터를 보내기 시작한다.
+    const CONNECT_MESSAGE = { type: 'connect', name: 'NYJquake', version: '0.2.7', kinds: ['stn', 'eew', 'eq', 'tsu', 'ntp', 'nyjquake'] };
 
     // 순수 함수(테스트 대상): originTime은 Unix 밀리초(숫자·숫자 문자열, 초 단위로 보이면 보정) 또는 ISO 문자열로 온다. 못 읽으면 null.
     function toMillis(value) {
@@ -89,7 +91,7 @@
         return { readings, skipped };
     }
 
-    const api = { toMillis, parseMessage, createDeduper, indexTaiwanStations, toTaiwanReadings };
+    const api = { CONNECT_MESSAGE, toMillis, parseMessage, createDeduper, indexTaiwanStations, toTaiwanReadings };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (typeof window === 'undefined') return;
     window.KSH_NYJ = api;
@@ -157,7 +159,10 @@
         let ws;
         try { ws = new WebSocket(WSS_URL); } catch (error) { stats.lastError = String(error && error.message || error); scheduleReconnect(); return; }
         socket = ws;
-        ws.addEventListener('open', () => { if (socket !== ws) return; attempt = 0; stats.connected = true; stats.lastError = ''; lastMessageAt = Date.now(); });
+        ws.addEventListener('open', () => {
+            if (socket !== ws) return;
+            try { ws.send(JSON.stringify(CONNECT_MESSAGE)); } catch (error) { stats.lastError = '인사 메시지 전송 실패'; }
+            attempt = 0; stats.connected = true; stats.lastError = ''; lastMessageAt = Date.now(); });
         ws.addEventListener('message', event => {
             if (socket !== ws) return;
             if (typeof event.data === 'string') handle(event.data);

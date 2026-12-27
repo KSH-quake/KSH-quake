@@ -19,6 +19,7 @@
         ['GEONET', [-48.0, -33.0, 165.0, 179.5]],
         ['NOA', [34.0, 42.0, 19.0, 30.0]],
         ['IPMA', [30.0, 43.0, -32.0, -6.0]],
+        ['IGN', [26.0, 44.5, -20.0, 5.0]],
         ['IGP', [-18.5, 0.0, -81.5, -68.5]],
         ['CSN', [-56.0, -17.5, -76.0, -66.0]],
         ['SASN', [-35.0, -22.0, 16.0, 33.0]],
@@ -89,7 +90,7 @@
         // 포르투갈(IPMA)
         'açores': '아조레스', 'acores': '아조레스', 'madeira': '마데이라', 'continente': '포르투갈 본토', 'algarve': '알가르브', 'lisboa': '리스본',
         'golfo de cadiz': '카디스만', 'golfo de cádiz': '카디스만', 'banco de gorringe': '고링게 해산', 'dorsal média-atlântica': '대서양 중앙해령',
-        'oceano atlântico': '대서양', 'atlântico': '대서양', 'portugal': '포르투갈', 'espanha': '스페인', 'marrocos': '모로코', 'argélia': '알제리',
+        'oceano atlântico': '대서양', 'atlántico-canarias': '대서양 카나리아 제도', 'atlántico': '대서양', 'canarias': '카나리아 제도', 'golfo de cádiz': '카디스만', 'península ibérica': '이베리아반도', 'mediterráneo': '지중해', 'alborán': '알보란해', 'pirineos': '피레네', 'españa': '스페인', 'atlântico': '대서양', 'portugal': '포르투갈', 'espanha': '스페인', 'marrocos': '모로코', 'argélia': '알제리',
         // 그리스(NOA)
         'dodecanese islands': '도데카니사 제도', 'dodecanese': '도데카니사', 'ionian islands': '이오니아 제도', 'ionian sea': '이오니아해',
         'aegean sea': '에게해', 'crete': '크레타', 'cyclades': '키클라데스', 'peloponnese': '펠로폰네소스', 'athens': '아테네',

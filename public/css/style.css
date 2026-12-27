@@ -406,6 +406,7 @@
         .src-afad { color: #ff7675; background: rgba(255, 118, 117, 0.16); }
         .src-bgr { color: #ffeaa7; background: rgba(255, 234, 167, 0.15); }
         .src-nrcan { color: #fd79a8; background: rgba(253, 121, 168, 0.16); }
+        .src-ign { color: #fab1a0; background: rgba(250, 177, 160, 0.16); }
         .src-ipma { color: #55efc4; background: rgba(85, 239, 196, 0.15); }
         .src-igp { color: #ff6b6b; background: rgba(255, 107, 107, 0.15); }
         .src-csn { color: #4dabf7; background: rgba(77, 171, 247, 0.15); }

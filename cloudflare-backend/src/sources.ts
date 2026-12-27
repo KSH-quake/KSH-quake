@@ -427,6 +427,44 @@ export const parseIpmaReports = (data: unknown): EarthquakeReport[] =>
     .sort((left: EarthquakeReport, right: EarthquakeReport) => right.timeMs - left.timeMs)
     .slice(0, 100);
 
+// Spain IGN RSS: UTC time in the title (dd/mm/yyyy h:mm:ss), geo:lat/geo:long, magnitude and region in the description. Last 10 days.
+export const parseIgnRss = (xml: string): EarthquakeReport[] => {
+  const items = String(xml || '').match(/<item[\s>][\s\S]*?<\/item>/gi) || [];
+  const tag = (block: string, name: string) => {
+    const match = new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`, 'i').exec(block);
+    return match ? match[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim() : '';
+  };
+  return items.map(block => {
+    const when = /(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})/.exec(tag(block, 'title'));
+    if (!when) return null;
+    const time = new Date(Date.UTC(+when[3], +when[2] - 1, +when[1], +when[4], +when[5], +when[6]));
+    const description = tag(block, 'description');
+    const magnitude = /Magnitud\s+([\d.,]+)/i.exec(description);
+    const region = /\sen\s+(.+?)\s*$/i.exec(description.replace(/\s+/g, ' '));
+    const evid = /evid=([A-Za-z0-9]+)/.exec(`${tag(block, 'guid')} ${tag(block, 'link')}`);
+    return makeReport({
+      id: `IGN_${evid ? evid[1] : time.getTime()}`,
+      source: 'IGN',
+      time: time.toISOString(),
+      assumeUtc: true,
+      lat: tag(block, 'geo:lat'),
+      lng: tag(block, 'geo:long'),
+      mag: magnitude ? parseFloat(magnitude[1].replace(',', '.')) : null,
+      depth: null,
+      place: region ? region[1] : 'Spain region'
+    });
+  })
+    .filter((value: EarthquakeReport | null): value is EarthquakeReport => value !== null)
+    .sort((left: EarthquakeReport, right: EarthquakeReport) => right.timeMs - left.timeMs)
+    .slice(0, 100);
+};
+
+const fetchIgn = async (): Promise<EarthquakeReport[]> => {
+  const reports = parseIgnRss(await fetchText('https://www.ign.es/ign/RssTools/sismologia.xml', { accept: 'application/xml,text/xml,*/*' }));
+  if (!reports.length) throw new Error('IGN response format not recognised');
+  return reports;
+};
+
 const fetchIpma = async (): Promise<EarthquakeReport[]> =>
   parseIpmaReports(await fetchJson('https://api.ipma.pt/open-data/observation/seismic/7.json'));
 
@@ -730,6 +768,7 @@ export const earthquakeSources: EarthquakeSource[] = [
   { code: 'BGR', cadence: 'regional', fetcher: fdsn('BGR', 'https://eida.bgr.de/fdsnws/event/1/query', 'Germany region', false, true) },
   { code: 'NRCAN', cadence: 'regional', fetcher: fdsn('NRCAN', 'https://earthquakescanada.nrcan.gc.ca/fdsnws/event/1/query', 'Canada region') },
   { code: 'IPMA', cadence: 'regional', fetcher: fetchIpma },
+  { code: 'IGN', cadence: 'regional', fetcher: fetchIgn },
   { code: 'IGP', cadence: 'regional', fetcher: fetchIgp },
   { code: 'CSN', cadence: 'regional', fetcher: fetchCsn },
   africaSource('SASN'),

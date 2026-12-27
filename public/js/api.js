@@ -528,6 +528,42 @@
             .slice(0, 100);
     }
 
+    // 스페인 국립지리원(IGN) RSS: 제목에 UTC 시각(dd/mm/yyyy h:mm:ss), geo:lat/geo:long, 설명에 규모와 지역이 들어 있다. 최근 10일치.
+    function parseIGN(xml) {
+        const items = String(xml || '').match(/<item[\s>][\s\S]*?<\/item>/gi) || [];
+        const tag = (block, name) => {
+            const match = new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`, 'i').exec(block);
+            return match ? match[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim() : '';
+        };
+        return items.map(block => {
+            const when = /(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})/.exec(tag(block, 'title'));
+            const lat = parseFloat(tag(block, 'geo:lat'));
+            const lng = parseFloat(tag(block, 'geo:long'));
+            if (!when || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+            const time = new Date(Date.UTC(+when[3], +when[2] - 1, +when[1], +when[4], +when[5], +when[6]));
+            const description = tag(block, 'description');
+            const magnitude = /Magnitud\s+([\d.,]+)/i.exec(description);
+            const region = /\sen\s+(.+?)\s*$/i.exec(description.replace(/\s+/g, ' '));
+            const evid = /evid=([A-Za-z0-9]+)/.exec(`${tag(block, 'guid')} ${tag(block, 'link')}`);
+            return {
+                id: `IGN_${evid ? evid[1] : time.getTime()}`,
+                source: 'IGN',
+                place: region ? region[1] : 'Spain region',
+                time, lat, lng,
+                mag: magnitude ? parseFloat(magnitude[1].replace(',', '.')) : null,
+                depth: '-',
+                rawIntensity: null
+            };
+        }).filter(Boolean).sort((left, right) => right.time - left.time).slice(0, 100);
+    }
+
+    async function fetchIGN() {
+        const xml = await fetchTextAny('https://www.ign.es/ign/RssTools/sismologia.xml', { accept: 'application/xml,text/xml,*/*', validate: text => /<item[\s>]/i.test(text) });
+        const items = parseIGN(xml);
+        if (!items.length) throw new Error('IGN response format not recognised');
+        return items;
+    }
+
     async function fetchIPMA() {
         return parseIPMA(await fetchJSONAny('https://api.ipma.pt/open-data/observation/seismic/7.json'));
     }
@@ -906,6 +942,7 @@
         { code: 'NRCAN', fetcher: fetchNRCAN },
         { code: 'BGR', fetcher: fetchBGR },
         { code: 'IPMA', fetcher: fetchIPMA },
+        { code: 'IGN', fetcher: fetchIGN },
         { code: 'IGP', fetcher: fetchIGP },
         { code: 'CSN', fetcher: fetchCSN },
         { code: 'SASN', fetcher: africaFetcher('SASN') }

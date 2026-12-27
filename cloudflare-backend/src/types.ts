@@ -59,4 +59,6 @@ export interface Env {
   ALLOWED_ORIGINS?: string;
   JPKREQ_WS_URL?: string;
   JPKREQ_ORIGIN?: string;
+  NYJ_WS_URL?: string;
+  NYJ_ORIGIN?: string;
 }

@@ -1434,7 +1434,11 @@ function getTaiwanSeismometerColor(pga) {
             }
             const effective = effectiveIntensity(reading);
             const quiet = effective < QUIET;
-            const style = { fillColor: reading.wss && typeof getJapanSeismometerColor === 'function' ? getJapanSeismometerColor(reading.intensity) : reading.pga !== null && reading.pga !== undefined && stationColorMode === 'new' ? getTaiwanSeismometerColor(reading.pga) : colorFor(reading.intensity), radius: quiet ? 3 : 6, fillOpacity: quiet ? 0.6 : 0.95 };
+            const wssPga = reading.wss && reading.shownPga !== null && reading.shownPga !== undefined ? reading.shownPga : null;
+            const style = reading.wss
+                // NYJquake 값은 원래 대만 지진계와 같은 모양(테두리 없음, 확대 단계별 크기, PGA 색)으로 그린다.
+                ? { fillColor: wssPga !== null ? getTaiwanSeismometerColor(wssPga) : getJapanSeismometerColor(reading.intensity), radius: Math.max(1.0, (map.getZoom() * 0.8) - 1.5), fillOpacity: 1.0, color: 'transparent', weight: 0 }
+                : { fillColor: reading.pga !== null && reading.pga !== undefined && stationColorMode === 'new' ? getTaiwanSeismometerColor(reading.pga) : colorFor(reading.intensity), radius: quiet ? 3 : 6, fillOpacity: quiet ? 0.6 : 0.95 };
             const tip = reading.wss
                 ? `대만 관측점 ${id.replace(/^[a-z]+:/, '')}<br>계측진도 ${reading.intensity.toFixed(1)}${reading.shownPga !== null && reading.shownPga !== undefined ? ` · PGA ${reading.shownPga.toFixed(2)} gal` : ''}<br><small>출처: NYJquake (${reading.author}) · 비공식</small>`
                 : `대만 TREM 관측점 ${id}<br>연속 진도 ${reading.intensity.toFixed(1)}`
@@ -1443,7 +1447,7 @@ function getTaiwanSeismometerColor(pga) {
             const set = markers.get(id);
             if (!set) {
                 markers.set(id, [-360, 0, 360].map(offset => L.circleMarker([reading.lat, reading.lng + offset], {
-                    ...style, color: '#0b0f14', weight: 0.8
+                    ...style, ...(reading.wss ? {} : { color: '#0b0f14', weight: 0.8 })
                 }).bindTooltip(tip, { direction: 'top' }).on('click', () => showDetail(id)).addTo(layer)));
             } else {
                 set.forEach(marker => { marker.setStyle(style); marker.setTooltipContent(tip); });
@@ -1678,10 +1682,36 @@ document.addEventListener('DOMContentLoaded', () => {
                 }).catch(() => console.error('대만 지진계 관측소 목록을 불러오지 못했습니다.'));
         }
 
+        // 관측점 하나의 PGA를 원래 대만 지진계 모양 그대로 반영한다(PGA → 계급 경계에 맞춘 색, 진도 1 이상은 숫자 마커).
+        function applyTaiwanPga(rawId, pga) {
+            const station_id = String(rawId).trim().toUpperCase();
+            if (!ttsMarkers[station_id] || !Number.isFinite(pga)) return false;
+            ttsLatest[station_id] = { pga, at: Date.now() };
+            const pickedColor = getTaiwanSeismometerColor(pga);
+            ttsMarkers[station_id].forEach(marker => marker.setStyle({ fillColor: pickedColor }));
+            const center = ttsMarkers[station_id][1].getLatLng();
+            ttsBadgeSet.set(station_id, center.lat, center.lng, taiwanPgaLabel(pga));
+            return true;
+        }
+        // NYJquake WSS(palert)가 같은 관측점의 PGA를 주면 여기로 넣는다. 대만 지진계 층이 아직 안 켜졌으면 false.
+        window.KSH_TW_PGA = {
+            apply(list) {
+                if (!isTtsEnabled || !isTtsLoaded) return false;
+                list.forEach(item => applyTaiwanPga(item.id, item.pga));
+                ttsEmptyCount = 0; markTtsStatus(false);
+                return true;
+            }
+        };
+
         // 5. 실시간 대만 PGA 데이터 수신 및 색상 업데이트 함수
         function fetchTTSRealTime() {
             // 버튼이 꺼졌다면 로직 즉시 중단
             if (!isTtsEnabled || !isTtsLoaded) return;
+            // palert 값이 WSS로 오고 있으면 대만 서버에는 요청하지 않는다.
+            if (window.KSH_NYJ && window.KSH_NYJ.isPalertFresh && window.KSH_NYJ.isPalertFresh()) {
+                ttsTimeoutId = setTimeout(fetchTTSRealTime, 3000);
+                return;
+            }
         
             const proxyUrl = "https://small-dust-3884.jaikon-kimi.workers.dev";
             const payload = {
@@ -1698,22 +1728,7 @@ document.addEventListener('DOMContentLoaded', () => {
                   if (typeof pgaData === 'string') pgaData = JSON.parse(pgaData);
                   if (!pgaData || Object.keys(pgaData).length === 0) { ttsEmptyCount += 1; if (ttsEmptyCount >= 3) markTtsStatus(true); } else { ttsEmptyCount = 0; markTtsStatus(false); }
 
-                  for (let raw_id in pgaData) {
-                      let station_id = String(raw_id).trim().toUpperCase();
-                      if (ttsMarkers[station_id]) {
-                          let pga = parseFloat(pgaData[raw_id]);
-                          ttsLatest[station_id] = { pga, at: Date.now() };
-                      
-                          // 다른 나라와 같은 색상 체계: PGA를 계급 경계(1=0.8gal … 7=800gal)에 맞춘 연속 진도로 바꿔 칠한다.
-                      const pickedColor = getTaiwanSeismometerColor(pga);
-                      
-                      ttsMarkers[station_id].forEach(marker => {
-                              marker.setStyle({ fillColor: pickedColor });
-                          });
-                          const center = ttsMarkers[station_id][1].getLatLng();
-                          ttsBadgeSet.set(station_id, center.lat, center.lng, taiwanPgaLabel(pga));
-                      }
-                  }
+                  for (let raw_id in pgaData) applyTaiwanPga(String(raw_id), parseFloat(pgaData[raw_id]));
               }).catch(err => {
                   console.error("대만 지진계 통신 지연:", err);
                   ttsEmptyCount += 1; if (ttsEmptyCount >= 3) markTtsStatus(true);

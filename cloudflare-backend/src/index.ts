@@ -4,7 +4,7 @@ import { earthquakeSources, limitEventsAcrossSources, limitReportsPerSource, mer
 import { buildCorsHeaders, RateLimiter } from './http';
 import { cwaReportResponse, jmaAlertsResponse, kmaIntensityResponse } from './relay';
 import { geonetStationsResponse, geonetWaveformResponse } from './geonet';
-import { seisRelayResponse } from './seis-relay';
+import { nyjRelayResponse, seisRelayResponse } from './seis-relay';
 import type { Env } from './types';
 
 export { QuakeHub, PushHub };
@@ -193,6 +193,7 @@ export default {
     if (url.pathname === '/api/geonet/stations' && request.method === 'GET') return geonetStationsResponse(request, ctx, cors);
     if (url.pathname === '/api/geonet/waveform' && request.method === 'GET') return geonetWaveformResponse(request, ctx, cors);
     if (url.pathname === '/api/seis-relay') return seisRelayResponse(request, env);
+    if (url.pathname === '/api/nyj-relay') return nyjRelayResponse(request, env);
     if (url.pathname.startsWith('/api/push/')) return pushResponse(request, env, cors);
     const id = env.QUAKE_HUB.idFromName('global-ksh-quake-hub');
     try {

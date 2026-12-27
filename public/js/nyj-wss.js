@@ -9,6 +9,8 @@
     const WSS_URL = 'wss://api.nyj36.xyz/';
     const TW_STATIONS_URL = 'public/data/tw-palert-stations.json?v=1';
     const SILENCE_LIMIT_MS = 30_000;
+    // 서버가 접속한 사이트의 Origin을 확인해 직접 연결을 거부하면, 서버 개발자가 허락한 방식(Origin을 https://page.nyj36.xyz 로)으로 Worker가 대신 연결한다.
+    const RELAY_URL = 'wss://ksh-quake-api.jaikon-kimi.workers.dev/api/nyj-relay';
     const AUTHORS = new Set(['nied', 'palert', 'exptech']);
     // 연결되면 서버에 먼저 보내는 인사 메시지. 서버는 이걸 받아야 "Successfully connected."를 돌려주고 데이터를 보내기 시작한다.
     const CONNECT_MESSAGE = { type: 'connect', name: 'NYJquake', version: '0.2.7', kinds: ['stn', 'eew', 'eq', 'tsu', 'ntp', 'nyjquake'] };
@@ -102,14 +104,18 @@
     let watchdogTimer = null;
     let attempt = 0;
     let lastMessageAt = 0;
+    let lastPalertAt = 0;
+    let useRelay = false;
+    let directFailures = 0;
     let isNew = createDeduper();
     let taiwanStations = new Map();
     let taiwanLoading = null;
-    const stats = { connected: false, messages: 0, duplicates: 0, nied: 0, niedUnmatched: 0, palert: 0, exptech: 0, taiwanSkipped: 0, lastError: '' };
+    const stats = { via: 'direct', connected: false, messages: 0, duplicates: 0, nied: 0, niedUnmatched: 0, palert: 0, exptech: 0, taiwanSkipped: 0, lastError: '' };
 
-    api.status = () => ({ ...stats, wanted, lastMessageAt });
+    api.status = () => ({ ...stats, via: useRelay ? 'relay' : 'direct', wanted, lastMessageAt });
     // 일본 값이 최근에 이 연결로 오고 있는지(kyoshin.js가 kmoni 값과 섞이지 않도록 확인한다).
     api.isFresh = () => Date.now() - lastMessageAt < 5_000;
+    api.isPalertFresh = () => Date.now() - lastPalertAt < 5_000;
 
     function loadTaiwanStations() {
         if (!taiwanLoading) {
@@ -136,6 +142,13 @@
             }
             return;
         }
+        if (parsed.author === 'palert') {
+            // 원래 대만 지진계(CWA PGA 층)와 같은 관측점·같은 모양으로 그린다. 그 층이 아직 안 켜졌으면 받은 값은 버린다.
+            const list = parsed.stations.filter(item => item.pga !== null).map(item => ({ id: item.code, pga: item.pga, intensity: item.intensity }));
+            stats.palert = list.length;
+            if (window.KSH_TW_PGA && window.KSH_TW_PGA.apply(list)) lastPalertAt = Date.now();
+            return;
+        }
         const ingest = window.KSH_EXPTECH_RTS && window.KSH_EXPTECH_RTS.ingest;
         if (typeof ingest !== 'function') return;
         const convert = () => {
@@ -157,14 +170,17 @@
     function connect() {
         if (!wanted || (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING))) return;
         let ws;
-        try { ws = new WebSocket(WSS_URL); } catch (error) { stats.lastError = String(error && error.message || error); scheduleReconnect(); return; }
+        try { ws = new WebSocket(useRelay ? RELAY_URL : WSS_URL); } catch (error) { stats.lastError = String(error && error.message || error); scheduleReconnect(); return; }
         socket = ws;
+        const openedAt = Date.now();
+        let gotData = false;
         ws.addEventListener('open', () => {
             if (socket !== ws) return;
             try { ws.send(JSON.stringify(CONNECT_MESSAGE)); } catch (error) { stats.lastError = '인사 메시지 전송 실패'; }
             attempt = 0; stats.connected = true; stats.lastError = ''; lastMessageAt = Date.now(); });
         ws.addEventListener('message', event => {
             if (socket !== ws) return;
+            gotData = true; directFailures = 0;
             if (typeof event.data === 'string') handle(event.data);
             else if (event.data instanceof Blob) event.data.text().then(handle).catch(() => {});
         });
@@ -173,6 +189,11 @@
             if (socket !== ws) return;
             socket = null;
             stats.connected = false;
+            // 데이터 없이 5초 안에 두 번 끊기면 직접 연결과 중계를 번갈아 시도한다.
+            if (!gotData && Date.now() - openedAt < 5_000) {
+                directFailures += 1;
+                if (directFailures >= 2) { useRelay = !useRelay; directFailures = 0; }
+            }
             // 끊기면 새 연결에서 같은 시각의 데이터가 다시 와도 중복으로 걸러지도록 deduper는 유지한다.
             scheduleReconnect();
         });

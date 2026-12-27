@@ -7,15 +7,15 @@ import type { Env } from './types';
 const DEFAULT_UPSTREAM = 'wss://jpkreq.com:2053/ws?stationDelta=1';
 const DEFAULT_ORIGIN = 'https://jpkreq.com';
 
-export const seisRelayResponse = async (request: Request, env: Env): Promise<Response> => {
+const relayWebSocket = async (request: Request, target: string, origin: string): Promise<Response> => {
   if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
     return new Response('Expected a WebSocket upgrade', { status: 426 });
   }
-  const upstreamUrl = (env.JPKREQ_WS_URL || DEFAULT_UPSTREAM).replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
+  const upstreamUrl = target.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
   let upstream: WebSocket | null = null;
   try {
     const response = await fetch(upstreamUrl, {
-      headers: { Upgrade: 'websocket', Origin: env.JPKREQ_ORIGIN || DEFAULT_ORIGIN }
+      headers: { Upgrade: 'websocket', Origin: origin }
     });
     upstream = response.webSocket;
   } catch (error) {
@@ -41,3 +41,12 @@ export const seisRelayResponse = async (request: Request, env: Env): Promise<Res
 
   return new Response(null, { status: 101, webSocket: client });
 };
+
+export const seisRelayResponse = (request: Request, env: Env): Promise<Response> =>
+  relayWebSocket(request, env.JPKREQ_WS_URL || DEFAULT_UPSTREAM, env.JPKREQ_ORIGIN || DEFAULT_ORIGIN);
+
+// NYJquake(api.nyj36.xyz): 서버 개발자가 Origin을 https://page.nyj36.xyz 로 해서 연결해도 된다고 허락했다(사용자 전달, 2026-12-27).
+const NYJ_UPSTREAM = 'wss://api.nyj36.xyz/';
+const NYJ_ORIGIN = 'https://page.nyj36.xyz';
+export const nyjRelayResponse = (request: Request, env: Env): Promise<Response> =>
+  relayWebSocket(request, env.NYJ_WS_URL || NYJ_UPSTREAM, env.NYJ_ORIGIN || NYJ_ORIGIN);

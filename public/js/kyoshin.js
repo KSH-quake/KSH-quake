@@ -1528,6 +1528,9 @@ document.addEventListener('DOMContentLoaded', () => {
         let isTtsLoaded = false;
         let ttsTimeoutId = null;
         let isTtsEnabled = false;
+        let ttsEmptyCount = 0;
+        // 대만 서버가 빈 응답을 3번 연속 주면 버튼에 "대만 응답 없음"을 표시한다(점검·장애 구분용).
+        const markTtsStatus = down => { const button = document.getElementById('kyoshin-toggle'); if (!button) return; if (down) button.dataset.twStatus = 'down'; else delete button.dataset.twStatus; };
 
         // 2. 기존 "지진계 끄기/켜기" 버튼에 대만 기능 연동 (이중 리스너 방식)
         const ttsToggle = document.getElementById('kyoshin-toggle');
@@ -1547,6 +1550,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 } else {
                     map.removeLayer(ttsLayerGroup);
                     clearTimeout(ttsTimeoutId); // 통신 중단
+                    ttsEmptyCount = 0; markTtsStatus(false);
                 }
             }, 50);
         });
@@ -1640,6 +1644,7 @@ document.addEventListener('DOMContentLoaded', () => {
               .then(result => {
                   let pgaData = result.data.realtimePGA.dataVals;
                   if (typeof pgaData === 'string') pgaData = JSON.parse(pgaData);
+                  if (!pgaData || Object.keys(pgaData).length === 0) { ttsEmptyCount += 1; if (ttsEmptyCount >= 3) markTtsStatus(true); } else { ttsEmptyCount = 0; markTtsStatus(false); }
 
                   for (let raw_id in pgaData) {
                       let station_id = String(raw_id).trim().toUpperCase();
@@ -1659,6 +1664,7 @@ document.addEventListener('DOMContentLoaded', () => {
                   }
               }).catch(err => {
                   console.error("대만 지진계 통신 지연:", err);
+                  ttsEmptyCount += 1; if (ttsEmptyCount >= 3) markTtsStatus(true);
               }).finally(() => {
                   if (isTtsEnabled) {
                       ttsTimeoutId = setTimeout(fetchTTSRealTime, 1500); 

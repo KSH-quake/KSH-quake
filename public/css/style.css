@@ -738,3 +738,4 @@
 #arrival-card.arrival-hint { max-width: 280px; min-width: 0; font-size: 12px; }
 #arrival-card.arrival-hint strong { font-size: 13px; }
 @media (max-width: 820px) { #arrival-card { top: 56px; min-width: 180px; } #arrival-card strong { font-size: 34px; } }
+        #kyoshin-toggle[data-tw-status="down"]::after { content: " · 대만 응답 없음"; color: #feca57; font-size: 0.85em; }

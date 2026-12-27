@@ -163,7 +163,7 @@ const parseKmaIntensity = (value: unknown): number | null => {
 
 const fetchKma = async (): Promise<EarthquakeReport[]> => {
   const params = new URLSearchParams({
-    schOption: '', xls: '0', startTm: koreaDateDaysAgo(14), endTm: koreaDateDaysAgo(0),
+    schOption: '', xls: '0', startTm: koreaDateDaysAgo(30), endTm: koreaDateDaysAgo(0),
     startSize: '', endSize: '', startLat: '', endLat: '', startLon: '', endLon: '',
     lat: '', lon: '', dist: '', keyword: '', dpType: 'a'
   });
@@ -285,10 +285,10 @@ const fetchFdsnText = async (url: string, source: string, placeDefault: string, 
   fetchText(url, { accept: 'text/plain,*/*', allowEmpty: true })
     .then(body => assertFdsnParsed(body, parseFdsnText(body, source, placeDefault, earthquakeOnly), source, earthquakeOnly));
 
-const fdsnStartDate = (days = 7) => dateDaysAgo(days);
+const fdsnStartDate = (days = 30) => dateDaysAgo(days);
 const fdsn = (
   source: string, host: string, place: string, explicitMidnight = false,
-  earthquakeOnly = false, extra = '', historyDays = 7,
+  earthquakeOnly = false, extra = '', historyDays = 30,
   fetchOptions: Pick<FetchOptions, 'timeoutMs' | 'deadlineMs'> = {}
 ) => async () => {
   const startDate = fdsnStartDate(historyDays);
@@ -395,7 +395,7 @@ const fetchBmkg = async (): Promise<EarthquakeReport[]> => {
 const fetchAfad = async (): Promise<EarthquakeReport[]> => {
   const stamp = (date: Date) => date.toISOString().slice(0, 19);
   const end = new Date();
-  const start = new Date(end.getTime() - 7 * 24 * 60 * 60 * 1_000);
+  const start = new Date(end.getTime() - 30 * 24 * 60 * 60 * 1_000);
   const data = await fetchJson(`https://servisnet.afad.gov.tr/apigateway/deprem/apiv2/event/filter?start=${stamp(start)}&end=${stamp(end)}&orderby=timedesc&limit=100`);
   return (Array.isArray(data) ? data : []).map((record: any) => makeReport({
     id: `AFAD_${record.eventID}`, source: 'AFAD', time: record.date, assumeUtc: true, lat: record.latitude, lng: record.longitude,
@@ -714,7 +714,7 @@ export const earthquakeSources: EarthquakeSource[] = [
     return [...global, ...africa.filter(report => !seen.has(report.id))];
   } },
   { code: 'USGS', cadence: 'fast', fetcher: async () => fromGeoJson('USGS', await fetchJson('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_week.geojson'), 'USGS region') },
-  { code: 'INGV', cadence: 'regional', fetcher: async () => fromGeoJson('INGV', await fetchJson(`https://webservices.ingv.it/fdsnws/event/1/query?format=geojson&starttime=${fdsnStartDate(historyDaysFor('INGV'))}&limit=300&orderby=time`), '이탈리아 인근') },
+  { code: 'INGV', cadence: 'regional', fetcher: async () => fromGeoJson('INGV', await fetchJson(`https://webservices.ingv.it/fdsnws/event/1/query?format=geojson&starttime=${fdsnStartDate(historyDaysFor('INGV'))}&limit=100&orderby=time`), '이탈리아 인근') },
   { code: 'IPGP', cadence: 'regional', fetcher: fdsn('IPGP', 'https://ws.ipgp.fr/fdsnws/event/1/query', '프랑스 및 인도양 인근', true, true) },
   { code: 'USP', cadence: 'regional', fetcher: fdsn('USP', 'https://moho.iag.usp.br/fdsnws/event/1/query', '브라질 인근', false, true) },
   { code: 'GEONET', cadence: 'regional', fetcher: fetchGeoNet },
@@ -727,6 +727,7 @@ export const earthquakeSources: EarthquakeSource[] = [
   { code: 'PHIVOLCS', cadence: 'regional', fetcher: fetchPhivolcs },
   { code: 'BMKG', cadence: 'regional', fetcher: fetchBmkg },
   { code: 'AFAD', cadence: 'regional', fetcher: fetchAfad },
+  { code: 'BGR', cadence: 'regional', fetcher: fdsn('BGR', 'https://eida.bgr.de/fdsnws/event/1/query', 'Germany region', false, true) },
   { code: 'NRCAN', cadence: 'regional', fetcher: fdsn('NRCAN', 'https://earthquakescanada.nrcan.gc.ca/fdsnws/event/1/query', 'Canada region') },
   { code: 'IPMA', cadence: 'regional', fetcher: fetchIpma },
   { code: 'IGP', cadence: 'regional', fetcher: fetchIgp },

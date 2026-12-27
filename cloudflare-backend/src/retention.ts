@@ -3,11 +3,11 @@
 // windows, so Cloudflare mode and direct mode show the same list.
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
-export const HISTORY_DAYS_DEFAULT = 7;
+export const HISTORY_DAYS_DEFAULT = 30; // 모든 기관 최근 1달
 // Agencies that are no longer collected: events reported only by them are deleted.
 export const REMOVED_SOURCES = ['ETHZ', 'NIEP', 'KNMI', 'SSN', 'IRSC', 'SGC'];
 
-export const HISTORY_DAYS_BY_SOURCE: Record<string, number> = { KMA: 14, BGS: 30, CWA: 30, BMKG: 30, INGV: 30, SASN: 30 };
+export const HISTORY_DAYS_BY_SOURCE: Record<string, number> = { BGS: 30 };
 
 export const historyDaysFor = (source: string): number =>
   HISTORY_DAYS_BY_SOURCE[source.toUpperCase()] ?? HISTORY_DAYS_DEFAULT;

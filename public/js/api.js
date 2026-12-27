@@ -2,8 +2,8 @@
     // Keep a small margin for parsing and retry bookkeeping inside that budget.
     const EARTHQUAKE_SOURCE_TIMEOUT_MS = 30000;
     const EARTHQUAKE_POLL_TIMEOUT_MS = 10000;
-    const EARTHQUAKE_HISTORY_DAYS = 7;
-    const KMA_HISTORY_DAYS = 14;
+    const EARTHQUAKE_HISTORY_DAYS = 30; // 모든 기관 최근 1달(30일)
+    const KMA_HISTORY_DAYS = 30;
     const EXTENDED_HISTORY_SOURCE_DAYS = 30;
     const UNIFIED_EARTHQUAKE_LIMIT = 600;
     const UNIFIED_DATA_POLL_INTERVAL_MS = 15000;
@@ -29,14 +29,11 @@
     };
     // 기관별로 보관하는 최대 건수(Worker의 limitReportsPerSource와 같다).
     const SOURCE_REPORT_LIMIT = 100;
-    // 대만·인도네시아·이탈리아는 30일치, 최대 300건까지 모은다.
-    const DEEP_SOURCES = new Set(['CWA', 'BMKG', 'INGV']);
-    const DEEP_REPORT_LIMIT = 300;
-    const sourceReportLimit = code => (DEEP_SOURCES.has(code) ? DEEP_REPORT_LIMIT : SOURCE_REPORT_LIMIT);
+    const sourceReportLimit = () => SOURCE_REPORT_LIMIT;
 
     function getSourceHistoryDays(sourceCode) {
         if (sourceCode === 'KMA') return KMA_HISTORY_DAYS;
-        if (sourceCode === 'BGS' || sourceCode === 'CWA' || sourceCode === 'BMKG' || sourceCode === 'INGV' || sourceCode === 'SASN') return EXTENDED_HISTORY_SOURCE_DAYS;
+        if (sourceCode === 'BGS') return EXTENDED_HISTORY_SOURCE_DAYS;
         return EARTHQUAKE_HISTORY_DAYS;
     }
 
@@ -390,7 +387,7 @@
 
     async function fetchINGV() {
         const startDate = getHistoryLimitDateString(EXTENDED_HISTORY_SOURCE_DAYS);
-        return fetchFDSNWS(`https://webservices.ingv.it/fdsnws/event/1/query?format=geojson&starttime=${startDate}&limit=300&orderby=time`, 'INGV', '이탈리아 인근');
+        return fetchFDSNWS(`https://webservices.ingv.it/fdsnws/event/1/query?format=geojson&starttime=${startDate}&limit=100&orderby=time`, 'INGV', '이탈리아 인근');
     }
 
     async function fetchIPGP() {
@@ -818,6 +815,12 @@
         }
     }
 
+    // 독일 연방지질자원연구소(BGR). FDSN 텍스트, 폭발 등은 걸러낸다.
+    async function fetchBGR() {
+        const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
+        return fetchFDSNText(`https://eida.bgr.de/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'BGR', 'Germany region', { earthquakeOnly: true });
+    }
+
     async function fetchNRCAN() {
         const startDate = getHistoryLimitDateString(EARTHQUAKE_HISTORY_DAYS);
         return fetchFDSNText(`https://earthquakescanada.nrcan.gc.ca/fdsnws/event/1/query?format=text&starttime=${startDate}&limit=100&orderby=time`, 'NRCAN', 'Canada region');
@@ -901,6 +904,7 @@
         { code: 'CENC', fetcher: fetchCENC },
         { code: 'AFAD', fetcher: fetchAFAD },
         { code: 'NRCAN', fetcher: fetchNRCAN },
+        { code: 'BGR', fetcher: fetchBGR },
         { code: 'IPMA', fetcher: fetchIPMA },
         { code: 'IGP', fetcher: fetchIGP },
         { code: 'CSN', fetcher: fetchCSN },

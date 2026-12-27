@@ -5,16 +5,10 @@ import { buildPruneStatements, eventHistoryDays, historyDaysFor } from '../src/r
 
 const DAY = 24 * 60 * 60 * 1000;
 
-test('history windows match the browser: KMA 14 days, BGS/CWA/BMKG/INGV 30, everything else 7', () => {
-  assert.equal(historyDaysFor('KMA'), 14);
-  assert.equal(historyDaysFor('bgs'), 30);
-  assert.equal(historyDaysFor('NIEP'), 7); // no longer collected
-  assert.equal(historyDaysFor('USGS'), 7);
-  assert.equal(historyDaysFor('CWA'), 30);
-  assert.equal(historyDaysFor('BMKG'), 30);
-  assert.equal(historyDaysFor('INGV'), 30);
-  assert.equal(eventHistoryDays(['USGS', 'KMA']), 14);
-  assert.equal(eventHistoryDays([]), 7);
+test('every agency keeps the last 30 days', () => {
+  ['KMA', 'bgs', 'NIEP', 'USGS', 'CWA', 'BMKG', 'INGV'].forEach(source => assert.equal(historyDaysFor(source), 30, source));
+  assert.equal(eventHistoryDays(['USGS', 'KMA']), 30);
+  assert.equal(eventHistoryDays([]), 30);
 });
 
 test('pruning keeps each event for the longest window among its agencies', () => {
@@ -35,5 +29,5 @@ test('pruning keeps each event for the longest window among its agencies', () =>
   buildPruneStatements(now).forEach(({ sql, bindings }) => db.prepare(sql).run(...bindings));
   const kept = (db.prepare('SELECT event_key FROM event_groups ORDER BY event_key').all() as Array<{ event_key: string }>)
     .map(row => row.event_key);
-  assert.deepEqual(kept, ['bgs-20d', 'bgs-usgs-29d', 'kma-10d', 'kma-usgs-13d', 'usgs-6d']);
+  assert.deepEqual(kept, ['bgs-20d', 'bgs-usgs-29d', 'kma-10d', 'kma-15d', 'kma-usgs-13d', 'usgs-6d', 'usgs-8d']);
 });

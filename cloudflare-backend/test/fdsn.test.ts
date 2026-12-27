@@ -24,6 +24,18 @@ test('reads the 8-column NRCan layout by header name instead of dropping every r
   assert.equal(reports[0].place, '202 km W of Port Hardy, BC');
 });
 
+test('reads BGR rows (14 columns with EventType) and skips explosions', () => {
+  const text = `#EventID|Time|Latitude|Longitude|Depth/km|Author|Catalog|Contributor|ContributorID|MagType|Magnitude|MagAuthor|EventLocationName|EventType
+bgr2026ziacta|2026-12-23T06:09:32.49|48.243|7.972|10.0|||BGR|bgr2026ziacta|ML|1.0||France|earthquake
+bgr2026zzzz|2026-12-23T07:00:00.00|50.1|9.0|1.0|||BGR|bgr2026zzzz|ML|1.2||Germany|explosion
+`;
+  const reports = parseFdsnText(text, 'BGR', 'Germany region', true);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].id, 'BGR_bgr2026ziacta');
+  assert.equal(reports[0].mag, 1);
+  assert.equal(reports[0].place, 'France');
+});
+
 test('still reads the standard 13-column layout', () => {
   const reports = parseFdsnText(standard, 'SCEDC', 'x');
   assert.equal(reports.length, 1);

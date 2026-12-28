@@ -154,3 +154,12 @@ test('prediction for Korean stations uses MMI scale', () => {
   assert.equal(stations[kr.station].country, 'KR');
   assert.ok(kr.intensity > 1);
 });
+
+test('noise stays inside the middle half of the configured range', () => {
+  const rng = S.mulberry32(9);
+  const range = S.effectiveNoiseRange(jp.find(s => s.region === '北海道'));
+  assert.ok(range[0] >= -2.5 - 1e-9 && range[1] <= -1.5 + 1e-9);
+  for (let k = 0; k < 200; k += 1) { const v = S.rollNoiseTarget(jp[0], rng); assert.ok(v >= range[0] && v <= range[1]); }
+  const tokyo = S.effectiveNoiseRange(jp.find(s => s.region === '東京都'));
+  assert.ok(tokyo[0] >= -2 && tokyo[1] <= 0.3);
+});

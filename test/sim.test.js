@@ -1,0 +1,136 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const html = fs.readFileSync(__dirname + '/../sim.html', 'utf8');
+const engineSource = html.match(/<script id="sim-engine">([\s\S]*?)<\/script>/)[1];
+const sandbox = { Math, Float32Array, Float64Array, Number, Infinity, Array };
+vm.createContext(sandbox);
+vm.runInContext(engineSource, sandbox);
+const S = sandbox.SIM;
+
+const jp = JSON.parse(fs.readFileSync(__dirname + '/../public/data/jp-stations-kmoni.json', 'utf8')).stations.map(([code, name, region, lat, lng]) => ({ country: 'JP', code, name, region, lat, lng }));
+const tw = JSON.parse(fs.readFileSync(__dirname + '/../public/data/tw-palert-stations.json', 'utf8')).stations.map(([code, lat, lng, area]) => ({ country: 'TW', code, name: code, region: area, lat, lng }));
+const kr = [{ country: 'KR', code: 'KR0', name: '서울', region: '서울', lat: 37.566, lng: 126.978 }, { country: 'KR', code: 'KR1', name: '부산', region: '부산', lat: 35.18, lng: 129.075 }];
+const stations = [...jp, ...tw, ...kr]; stations.forEach((s, i) => { s.index = i; });
+
+test('sim.html mentions no forbidden wording on the page', () => {
+  const body = html.replace(/<script id="sim-engine">[\s\S]*?<\/script>/, '');
+  assert.ok(!/EEW/.test(body));
+  assert.ok(html.includes('모든 건 시뮬레이션입니다.'));
+});
+
+test('distance and wave geometry', () => {
+  assert.ok(Math.abs(S.haversineKm(35, 139, 35, 140) - 91.1) < 1);
+  assert.equal(S.surfaceRadiusKm(3.5, 2, 30), 0); // 깊이에 닿기 전
+  assert.ok(S.surfaceRadiusKm(3.5, 20, 30) > 60);
+  assert.ok(S.VP > S.VS);
+});
+
+test('P arrives before S, with weaker amplitude, and S weakens with distance', () => {
+  const q = S.createQuake({ id: 'a', lat: 37.5, lng: 137.2, mag: 6.8, depth: 12, t0: 0 }, stations);
+  let checked = 0;
+  for (let i = 0; i < stations.length; i += 20) {
+    assert.ok(q.tP[i] < q.tS[i]);
+    assert.ok(q.pgvP[i] < q.pgvS[i]);
+    checked += 1;
+  }
+  assert.ok(checked > 50);
+  // 같은 규모에서 가까운 관측점이 더 센 진도
+  const near = jp.findIndex(s => Math.abs(s.lat - 37.5) < 0.3 && Math.abs(s.lng - 137.2) < 0.5);
+  const far = jp.findIndex(s => s.region === '鹿児島県');
+  assert.ok(S.intensityFromPgv(q.pgvS[near]) > S.intensityFromPgv(q.pgvS[far]) + 2);
+});
+
+test('intensity grows with magnitude and with proximity; depth matters', () => {
+  const at = (m, d, r) => S.intensityFromPgv(S.stationPgvS(m, d, S.hypocentralKm(r, d)));
+  assert.ok(at(7, 10, 30) > at(6, 10, 30));
+  assert.ok(at(6.5, 10, 20) > at(6.5, 10, 200));
+  assert.ok(at(6.5, 10, 20) > at(6.5, 300, 20));
+  assert.ok(at(6.5, 10, 20) > 5 && at(6.5, 10, 20) < 6.8);
+  assert.ok(at(7.8, 30, 400) > 2 && at(7.8, 30, 400) < 4.6);
+});
+
+test('pgv/intensity conversion round trips', () => {
+  [-3, -1.5, 0, 2, 4.5, 6.5].forEach(i => assert.ok(Math.abs(S.intensityFromPgv(S.pgvFromIntensity(i)) - i) < 1e-4));
+});
+
+test('time series rises with P, jumps with S, then decays gradually', () => {
+  const q = S.createQuake({ id: 'b', lat: 35.7, lng: 139.7, mag: 6.5, depth: 20, t0: 0 }, stations);
+  const i = jp.findIndex(s => s.region === '東京都');
+  const series = [];
+  for (let t = 0; t < 400; t += 0.5) series.push([t, S.pgvAt(q, i, t)]);
+  const tp = q.tP[i]; const ts = q.tS[i];
+  assert.equal(S.pgvAt(q, i, tp - 0.1), 0);
+  const peakP = Math.max(...series.filter(([t]) => t >= tp && t < ts).map(x => x[1]));
+  const peakS = Math.max(...series.filter(([t]) => t >= ts).map(x => x[1]));
+  assert.ok(peakP > 0 && peakS > peakP * 2);
+  const peakT = series.reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+  const late = S.pgvAt(q, i, peakT + 120);
+  assert.ok(late < peakS * 0.1);
+  // 감소는 매끄럽다(갑자기 0으로 떨어지지 않음)
+  const afterPeak = series.filter(([t]) => t > peakT + q.dur[i] + 2);
+  for (let k = 1; k < afterPeak.length; k += 1) assert.ok(afterPeak[k][1] < afterPeak[k - 1][1] * 1.25 + 1e-9);
+});
+
+test('noise ranges per region and display never negative', () => {
+  assert.equal(JSON.stringify(S.noiseRange(jp.find(s => s.region === '北海道'))), JSON.stringify([-3, -1]));
+  assert.equal(JSON.stringify(S.noiseRange(tw[0])), JSON.stringify([-3, -1]));
+  assert.equal(JSON.stringify(S.noiseRange(jp.find(s => s.region === '東京都'))), JSON.stringify([-2, 0.3]));
+  assert.equal(S.noiseRange(kr[0]), null);
+  const rng = S.mulberry32(5);
+  const state = { value: -2, target: S.rollNoiseTarget(jp[0], rng) };
+  for (let k = 0; k < 500; k += 1) { const v = S.stepNoise(state, [-3, -1], rng, 0.5); assert.ok(v >= -3 && v <= -1); }
+  assert.equal(S.displayIntensity(-2), 0);
+  assert.equal(S.displayIntensity(3.2), 3.2);
+});
+
+test('stations differ from each other for one quake', () => {
+  const q = S.createQuake({ id: 'c', lat: 37.5, lng: 137.2, mag: 6.8, depth: 12, t0: 0 }, stations);
+  const values = new Set(); for (let i = 0; i < 300; i += 1) values.add(Math.round(S.intensityFromPgv(q.pgvS[i]) * 100));
+  assert.ok(values.size > 200);
+});
+
+test('eew estimate converges to true values by the final report', () => {
+  const q = S.createQuake({ id: 'd', lat: 37.5, lng: 137.2, mag: 6.8, depth: 12, t0: 0 }, stations);
+  const final = S.eewEstimate(q, S.ALERT_FINAL_REPORT);
+  assert.equal(final.mag, 6.8); assert.equal(final.depth, 12);
+  const first = S.eewEstimate(q, 1);
+  assert.ok(Math.abs(first.mag - 6.8) <= 0.91);
+});
+
+test('information order: sokuho, then shingen, then zenkoku, never together', () => {
+  const q = S.createQuake({ id: 'e', lat: 37.5, lng: 137.2, mag: 6.8, depth: 12, t0: 0 }, stations);
+  q.info = S.newInfoState(); q.jpPeak = -9; q.endAt = Infinity;
+  q.info.jpDoneAt = 150;
+  const at = {};
+  for (let t = 0; t <= 600; t += 0.5) {
+    if (t >= 5) q.jpPeak = 5.2; // 일본 관측점에 진도 5강이 기록됨
+    S.advanceInfo(q, t);
+    ['sokuhoAt', 'shingenAt', 'zenkokuAt'].forEach(k => { if (q.info[k] !== null && at[k] === undefined) at[k] = t; });
+  }
+  assert.ok(at.sokuhoAt >= S.INFO.sokuhoMin);
+  assert.ok(at.shingenAt >= at.sokuhoAt + S.INFO.shingenAfterSokuho);
+  assert.ok(at.zenkokuAt >= at.shingenAt + S.INFO.zenkokuAfterShingen);
+  assert.ok(at.sokuhoAt < at.shingenAt && at.shingenAt < at.zenkokuAt);
+});
+
+test('no Japanese intensity 3: sokuho is skipped, other info still comes', () => {
+  const q = S.createQuake({ id: 'f', lat: 24, lng: 121.6, mag: 5.5, depth: 15, t0: 0 }, stations);
+  q.info = S.newInfoState(); q.jpPeak = 0.8; q.info.jpDoneAt = 0;
+  for (let t = 0; t <= 600; t += 0.5) S.advanceInfo(q, t);
+  assert.equal(q.info.sokuhoAt, null); assert.equal(q.info.sokuhoSkipped, true);
+  assert.ok(q.info.shingenAt >= S.INFO.shingenFallback);
+  assert.ok(q.info.zenkokuAt > q.info.shingenAt);
+});
+
+test('stage states progress', () => {
+  const q = S.createQuake({ id: 'g', lat: 37.5, lng: 137.2, mag: 6.8, depth: 12, t0: 0 }, stations);
+  q.info = S.newInfoState(); q.jpPeak = -9; q.endAt = 500;
+  const early = S.stageStates(q, 1);
+  assert.equal(early[0], 'done'); assert.equal(early[1], 'active'); assert.equal(early[7], 'pending');
+  q.info.sokuhoAt = 80; q.info.shingenAt = 170; q.info.zenkokuAt = 290;
+  const late = S.stageStates(q, 600);
+  assert.ok(late.every(s => s === 'done'));
+});

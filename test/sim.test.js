@@ -134,3 +134,23 @@ test('stage states progress', () => {
   const late = S.stageStates(q, 600);
   assert.ok(late.every(s => s === 'done'));
 });
+
+test('Korea uses MMI: baseline MMI 1, lower color value than Japan for the same PGV', () => {
+  assert.equal(S.mmiFromPgv(1e-6), 1);
+  assert.equal(S.stationValue('KR', 0).value, 0);
+  const pgv = 10;
+  const jpValue = S.stationValue('JP', pgv).value; const kr = S.stationValue('KR', pgv);
+  assert.ok(kr.mmi > 5 && kr.mmi < 6.5);
+  assert.ok(kr.value < jpValue);
+  assert.ok(Math.abs(kr.value - (kr.mmi - 1) * 0.72) < 1e-9);
+  // 기본값(진도 0)의 한국 색은 어두운 남색 계열(일본 노이즈 없는 0 색인 초록과 다름)
+  assert.equal(S.colorFor('KR', 0), 'rgb(42, 54, 78)');
+  assert.notEqual(S.colorFor('KR', 0), S.colorFor('JP', 0));
+});
+
+test('prediction for Korean stations uses MMI scale', () => {
+  const q = S.createQuake({ id: 'k', lat: 35.8, lng: 129.2, mag: 5.4, depth: 12, t0: 0 }, stations);
+  const kr = S.predictMaxIntensity(q, stations, { mag: 5.4, depth: 12 }, s => s.country === 'KR');
+  assert.equal(stations[kr.station].country, 'KR');
+  assert.ok(kr.intensity > 1);
+});

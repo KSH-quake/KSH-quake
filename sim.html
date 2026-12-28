@@ -51,25 +51,30 @@
         #clock span { color: var(--muted); font-weight: 600; margin-right: 6px; }
 
         /* 긴급 지진 속보(가상) 카드 */
-        #eew-stack { position: absolute; z-index: 850; left: 50%; top: 58px; transform: translateX(-50%); width: min(460px, calc(100% - 20px)); display: grid; gap: 8px; pointer-events: none; }
-        .eew-card { pointer-events: auto; border: 2px solid var(--alert); border-radius: 12px; background: rgba(40,8,14,.95); box-shadow: 0 8px 28px rgba(0,0,0,.55), 0 0 0 4px rgba(240,52,79,.12); overflow: hidden; animation: eewIn .35s ease-out; }
+        #eew-stack { position: absolute; z-index: 850; left: 0; top: 58px; width: min(250px, 64vw); display: grid; gap: 6px; pointer-events: none; }
+        .eew-card { pointer-events: auto; border: 2px solid var(--alert); border-left-width: 0; border-radius: 0 10px 10px 0; background: rgba(40,8,14,.95); box-shadow: 0 8px 28px rgba(0,0,0,.55), 0 0 0 4px rgba(240,52,79,.12); overflow: hidden; animation: eewIn .35s ease-out; }
         .eew-card.final { border-color: #ff9aa8; opacity: .96; }
         .eew-card.ended { border-color: var(--border-strong); background: rgba(18,24,30,.94); box-shadow: none; }
         @keyframes eewIn { from { transform: translateY(-14px); opacity: 0; } to { transform: none; opacity: 1; } }
-        .eew-head { display: flex; align-items: center; gap: 8px; padding: 7px 11px; background: var(--alert); color: #fff; font: 800 .86rem var(--font-display); }
+        .eew-head { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: var(--alert); color: #fff; font: 800 .72rem var(--font-display); white-space: nowrap; }
+        .eew-head b { font-weight: 900; margin-left: auto; }
+        .eew-card.pulse { animation: eewPulse .9s ease-out; }
+        @keyframes eewPulse { 0% { box-shadow: 0 0 0 0 rgba(255,255,255,.9); } 100% { box-shadow: 0 0 0 12px rgba(255,255,255,0); } }
         .eew-card.ended .eew-head { background: #3a4c5a; }
-        .eew-head .sim-tag { margin-left: auto; font: 800 .66rem var(--font); border: 1px solid rgba(255,255,255,.8); border-radius: 5px; padding: 1px 6px; }
-        .eew-body { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; padding: 10px 12px 11px; align-items: center; }
-        .eew-int { grid-row: span 3; display: grid; place-items: center; min-width: 76px; padding: 6px 8px; border-radius: 10px; background: rgba(255,255,255,.06); text-align: center; }
-        .eew-int b { font: 900 2.1rem/1 var(--font-display); }
-        .eew-int small { color: #f6b8c1; font-size: .66rem; font-weight: 700; }
-        .eew-place { font: 800 1.02rem var(--font-display); }
-        .eew-meta { color: #f2c6cd; font-size: .8rem; display: flex; gap: 10px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+        .eew-head .sim-tag { font: 800 .56rem var(--font); border: 1px solid rgba(255,255,255,.8); border-radius: 4px; padding: 0 4px; }
+        .eew-body { display: grid; grid-template-columns: auto 1fr; gap: 8px; padding: 7px 8px 4px; align-items: center; }
+        .eew-int { display: grid; place-items: center; min-width: 52px; padding: 4px 6px; border-radius: 8px; background: rgba(255,255,255,.06); text-align: center; }
+        .eew-int b { font: 900 1.5rem/1.1 var(--font-display); }
+        .eew-int small { font-size: .56rem; font-weight: 700; opacity: .85; }
+        .eew-place { font: 800 .82rem var(--font-display); }
+        .eew-meta { color: #f2c6cd; font-size: .66rem; display: flex; gap: 6px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+        .eew-hist { display: flex; flex-wrap: wrap; gap: 3px; padding: 0 8px 4px; font-size: .58rem; font-weight: 700; color: #f6b8c1; }
+        .eew-hist span { border: 1px solid rgba(255,255,255,.22); border-radius: 4px; padding: 0 4px; } .eew-hist span:last-child { background: rgba(255,255,255,.16); color: #fff; } .eew-hist .merge { border-color: var(--warn); color: var(--warn); }
         .eew-card.ended .eew-meta, .eew-card.ended .eew-int small { color: var(--muted); }
-        .eew-foot { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.14); font-size: .74rem; color: #f2c6cd; }
+        .eew-foot { display: flex; justify-content: space-between; gap: 6px; padding: 3px 8px; border-top: 1px solid rgba(255,255,255,.14); font-size: .58rem; color: #f2c6cd; }
         .eew-card.ended .eew-foot { color: var(--muted); border-color: var(--border); }
         #eew-stack { max-height: calc(100% - 150px); overflow-y: auto; }
-        .eew-note { padding: 5px 12px 8px; font-size: .68rem; color: #f6b8c1; }
+        .eew-note { padding: 0 8px 5px; font-size: .56rem; color: #f6b8c1; }
         .eew-card.ended .eew-note { color: var(--muted); }
 
         /* 슬롯 도크 */
@@ -179,6 +184,16 @@
         .station-legend.collapsed .sl-body, .jma-legend.collapsed .sl-body { display: none; }
         .jma-cell { display: flex; align-items: center; justify-content: center; width: 34px; height: 17px; font: 800 .68rem var(--font-display); }
         .jma-cell:first-child { border-radius: 5px 5px 0 0; } .jma-cell:last-child { border-radius: 0 0 5px 5px; }
+        .intensity-legend { margin: 0 8px 22px 0 !important; padding: 6px 7px 7px; width: 96px; border: 1px solid var(--border-strong); border-radius: 10px; background: rgba(16,23,29,.92); box-shadow: 0 6px 18px rgba(0,0,0,.45); backdrop-filter: blur(6px); user-select: none; cursor: pointer; }
+        .il-head { display: grid; grid-template-columns: 1fr 1fr; column-gap: 5px; margin-bottom: 4px; color: #9fb0bf; font: 800 .56rem var(--font); text-align: center; white-space: nowrap; }
+        .il-body { display: grid; grid-template-columns: 1fr 1fr; column-gap: 5px; height: 234px; }
+        .il-col { display: flex; flex-direction: column; border-radius: 5px; overflow: hidden; }
+        .il-cell { display: flex; align-items: center; justify-content: center; min-height: 0; font: 800 .7rem var(--font-display); border-bottom: 1px solid rgba(0,0,0,.35); }
+        .il-cell:last-child { border-bottom: 0; }
+        .intensity-legend.collapsed .il-body { display: none; } .intensity-legend.collapsed .il-head { margin-bottom: 0; }
+        .jma-intensity-icon { background: none; border: none; }
+        .jma-circle { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); width: var(--jma-size, 24px); height: var(--jma-size, 24px); border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid rgba(255,255,255,.92); box-shadow: 0 1px 4px rgba(0,0,0,.65); font-size: var(--jma-font, 11px); font-weight: 800; line-height: 1; letter-spacing: -.03em; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+        #loading { position: fixed; inset: 0; z-index: 4000; display: grid; place-items: center; background: var(--bg); color: var(--muted); font-weight: 700; }
         .kyo-badge { transform: translate(-50%, -50%); display: grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 6px; border: 1px solid rgba(0,0,0,.55); font: 900 .62rem var(--font-display); pointer-events: none; }
         .slot-pin { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--accent); border: 2px solid #06111f; box-shadow: 0 3px 8px rgba(0,0,0,.6); }
         .slot-pin b { transform: rotate(45deg); font: 900 .82rem var(--font-display); color: #06111f; }
@@ -206,10 +221,8 @@
             .field.wide { grid-column: span 2; }
             .brand small { display: none; }
             #clock span { display: none; }
-            #eew-stack { top: 92px; max-height: 38%; overflow-y: auto; }
+            #eew-stack { top: 92px; max-height: 34%; overflow-y: auto; }
             .eew-note { display: none; }
-            .eew-int { min-width: 60px; } .eew-int b { font-size: 1.6rem; }
-            .eew-place { font-size: .92rem; }
         }
         @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
     </style>
@@ -250,7 +263,8 @@
     </aside>
 </div>
 
-<div id="intro">
+<div id="loading">관측소 정보를 불러오는 중…</div>
+<div id="intro" hidden>
     <div class="intro-box" role="alertdialog" aria-labelledby="intro-title">
         <h2 id="intro-title">KSH QUAKE 시뮬레이터</h2>
         <div class="big">모든 건 시뮬레이션입니다.</div>
@@ -360,6 +374,21 @@
         return `rgb(${from.map((value, index) => Math.round(value + (to[index] - value) * ratio)).join(', ')})`;
     }
     const stationColor = intensity => colourForIntensity(intensity, DIM_ANCHORS);
+
+    // 한국은 수정 메르칼리 진도(MMI)로 계산한다. PGV→MMI: MMI = 3.47·log10(PGV) + 2.35 (Wald 등 1999 계열 근사), 범위 1~12.
+    // 화면 색과 라벨은 KSH QUAKE 한국 지진계와 같은 환산 (MMI−1)×0.72를 거쳐 0~7 눈금으로 맞춘다.
+    const KOREA_DIM_ANCHORS = [
+        [0, '#2a364e'], [0.1, '#2a3c58'], [0.2, '#2a4268'], [0.35, '#2a5a72'], [0.5, '#2E6776'], [0.66, '#329758'],
+        [0.8, '#34ae42'], [1.0, '#58cf2e'], [1.25, '#b5ec10']
+    ].concat(JAPAN_INTENSITY_ANCHORS.filter(anchor => anchor[0] > 1.25));
+    const mmiFromPgv = pgv => Math.min(12, Math.max(1, 3.47 * Math.log10(Math.max(pgv, 1e-12)) + 2.35));
+    const koreaScale = mmi => Math.max(0, (mmi - 1) * 0.72);
+    // 관측점 나라에 맞는 값: 한국은 MMI 환산 진도, 그 밖은 계측진도.
+    function stationValue(country, pgv) {
+        if (country === 'KR') { const mmi = mmiFromPgv(pgv); return { value: koreaScale(mmi), mmi }; }
+        return { value: intensityFromPgv(pgv), mmi: null };
+    }
+    const colorFor = (country, value) => (country === 'KR' ? colourForIntensity(value, KOREA_DIM_ANCHORS) : stationColor(value));
 
     // ── 난수 ──
     function mulberry32(seed) {
@@ -482,7 +511,8 @@
         let best = -9; let at = -1;
         for (let i = 0; i < stations.length; i += 1) {
             if (filter && !filter(stations[i])) continue;
-            const value = intensityFromPgv(stationPgvS(estimate.mag, estimate.depth, hypocentralKm(q.epi[i], estimate.depth)));
+            const pgv = stationPgvS(estimate.mag, estimate.depth, hypocentralKm(q.epi[i], estimate.depth));
+            const value = stations[i].country === 'KR' ? koreaScale(mmiFromPgv(pgv)) : intensityFromPgv(pgv);
             if (value > best) { best = value; at = i; }
         }
         return { intensity: best, station: at };
@@ -532,7 +562,7 @@
         VP, VS, P_TO_S_AMPLITUDE, SURFACE_AMPLIFICATION, INFO, STAGE_NAMES, ALERT_REPORT_GAP, ALERT_FINAL_REPORT,
         LEVEL_ORDER, LEVEL_KOREAN, LEVEL_COLORS, DIM_ANCHORS, JAPAN_INTENSITY_ANCHORS,
         haversineKm, hypocentralKm, surfaceRadiusKm, stationPgvS, intensityFromPgv, pgvFromIntensity, jmaLabel,
-        colourForIntensity, stationColor, mulberry32, gaussian, noiseRange, rollNoiseTarget, stepNoise, displayIntensity,
+        colourForIntensity, stationColor, KOREA_DIM_ANCHORS, mmiFromPgv, koreaScale, stationValue, colorFor, mulberry32, gaussian, noiseRange, rollNoiseTarget, stepNoise, displayIntensity,
         smoothstep, createQuake, pgvAt, eewEstimate, predictMaxIntensity, stageStates, newInfoState, advanceInfo
     };
     root.SIM = api;
@@ -634,6 +664,36 @@
     const epiLayer = L.layerGroup().addTo(map);
 
     // ── 관측소 불러오기 ──
+    let koreaSource = '';
+    const KR_CACHE = 'ksh-sim-kr-stations-v1';
+    const JPKREQ_URLS = [['jpkreq', 'wss://jpkreq.com:2053/ws?stationDelta=1', 3500], ['jpkreq 중계', 'wss://ksh-quake-api.jaikon-kimi.workers.dev/api/seis-relay', 5000]];
+    // 웹소켓을 열어 첫 메타 메시지(type=meta)의 한국 관측점(KS) 목록만 받고 바로 닫는다.
+    function readJpkreqStations(url, timeoutMs) {
+        return new Promise(resolve => {
+            let ws; let finished = false;
+            const finish = value => { if (finished) return; finished = true; clearTimeout(timer); try { ws && ws.close(); } catch (error) { /* 이미 닫힘 */ } resolve(value); };
+            const timer = setTimeout(() => finish(null), timeoutMs);
+            try { ws = new WebSocket(url); } catch (error) { finish(null); return; }
+            ws.onerror = () => finish(null);
+            ws.onclose = () => finish(null);
+            ws.onmessage = async event => {
+                const text = typeof event.data === 'string' ? event.data : (event.data instanceof Blob ? await event.data.text() : null);
+                if (!text) return;
+                let data; try { data = JSON.parse(text); } catch (error) { return; }
+                if (!(data && data.type === 'meta' && data.STATIONS && Array.isArray(data.STATIONS.KS))) return;
+                const list = data.STATIONS.KS.map((st, k) => ({ lat: Number(st.lat), lng: Number(st.lon), name: String(st.name || st.code || `KS${k}`), region: String(st.region || ''), code: `KS${Number.isInteger(Number(st.idx)) ? st.idx : k}` })).filter(st => Number.isFinite(st.lat) && Number.isFinite(st.lng));
+                finish(list.length > 30 ? list : null);
+            };
+        });
+    }
+    async function fetchKoreaStations() {
+        for (const [label, url, ms] of JPKREQ_URLS) {
+            const list = await readJpkreqStations(url, ms);
+            if (list) { try { localStorage.setItem(KR_CACHE, JSON.stringify(list)); } catch (error) { /* 저장 불가 */ } return { list, source: `${label}에서 ${list.length}곳` }; }
+        }
+        try { const cached = JSON.parse(localStorage.getItem(KR_CACHE)); if (Array.isArray(cached) && cached.length > 30) return { list: cached, source: `이전에 받아 둔 목록 ${cached.length}곳` }; } catch (error) { /* 없음 */ }
+        return { list: KR_POINTS.map(([name, region, lat, lng], i) => ({ name, region, lat, lng, code: `KR${i}` })), source: `jpkreq에 연결하지 못해 시·군 대표 위치 ${KR_POINTS.length}곳` };
+    }
     function addStations(list) { list.forEach(item => { item.index = stations.length; stations.push(item); }); }
     async function loadStations() {
         const jobs = [
@@ -643,8 +703,10 @@
         ];
         const results = await Promise.allSettled(jobs.slice(0, 2));
         await jobs[2];
-        // 일본·대만 자료를 못 불러와도 한국 대표 관측점으로 동작은 한다.
-        addStations(KR_POINTS.map(([name, region, lat, lng], i) => ({ country: 'KR', code: `KR${i}`, name, region, lat, lng })));
+        // 한국 관측점 좌표는 jpkreq(KSH QUAKE 지진계와 같은 서버)에서 받는다. 못 받으면 저장해 둔 값, 그것도 없으면 시·군 대표 위치.
+        const korea = await fetchKoreaStations();
+        koreaSource = korea.source;
+        addStations(korea.list.map(item => ({ country: 'KR', ...item })));
         return results.filter(r => r.status === 'rejected').length;
     }
     const koName = s => (s.country === 'JP' ? (stationNamesKo[s.name] || s.name) : s.name);
@@ -653,6 +715,7 @@
 
     let markers = [];
     let noiseStates = [];
+    let mmiValues = null;
     let values = null;       // 합친 진도(노이즈 포함)
     let shownColors = [];
     let shownLabels = [];
@@ -662,6 +725,7 @@
 
     function buildStationLayer() {
         values = new Float32Array(stations.length);
+        mmiValues = new Float32Array(stations.length).fill(1);
         noiseRanges = stations.map(s => S.noiseRange(s));
         noiseStates = stations.map(s => { const target = S.rollNoiseTarget(s, rngNoise); return { value: target, target }; });
         history = new Float32Array(stations.length * HISTORY).fill(NaN);
@@ -730,25 +794,55 @@
         if (!options.linked) (slot.links || []).forEach(other => { if (other !== slotIndex) trigger(other, { linked: true }); });
     }
     const pendingSpawns = [];
+    function jpDoneOf(q) {
+        let done = 0;
+        q.relevant.forEach(i => { if (stations[i].country === 'JP' && S.intensityFromPgv(q.pgvS[i]) >= 0.5) done = Math.max(done, q.tS[i] + q.dur[i] + q.tau[i] * 2.5); });
+        return done;
+    }
+    const membersOf = q => [q, ...q.children];
+    // 이미 진행 중인 지진의 P파가 닿은 범위 안에서 새 지진이 나면 같은 지진(복합)으로 묶는다.
+    function findHost(lat, lng) {
+        return quakes.find(r => {
+            if (r.parent || r.ended) return false;
+            const radius = Math.min(S.surfaceRadiusKm(S.VP, simT - r.t0, r.depth), r.maxRadiusKm);
+            return S.haversineKm(r.lat, r.lng, lat, lng) <= radius;
+        }) || null;
+    }
     function spawnQuake(slotIndex) {
         const slot = slots[slotIndex];
         const number = nextQuakeNumber++;
         const q = S.createQuake({ id: `SIM-${String(number).padStart(3, '0')}`, lat: slot.lat, lng: slot.lng, mag: Number(slot.mag), depth: Number(slot.depth), t0: simT, slot: slotIndex, name: slot.name || autoName(slot.lat, slot.lng), seed: (number * 2654435761 + slotIndex * 97) >>> 0 }, stations);
+        q.children = []; q.parent = null; q.dispMag = q.mag; q.dispDepth = q.depth;
         q.info = S.newInfoState();
-        q.jpPeak = -9; q.allPeak = -9; q.eew = null; q.endAt = Infinity;
-        // 일본 관측점 가운데 의미 있는 진동이 지나가는 시각(정보 발표가 이보다 먼저 끝나지 않도록)
-        let jpDone = 0;
-        q.relevant.forEach(i => { if (stations[i].country === 'JP' && S.intensityFromPgv(q.pgvS[i]) >= 0.5) jpDone = Math.max(jpDone, q.tS[i] + q.dur[i] + q.tau[i] * 2.5); });
-        q.info.jpDoneAt = jpDone;
+        q.jpPeak = -9; q.krPeak = -9; q.allPeak = -9; q.eew = null; q.eewKR = null; q.endAt = Infinity;
+        q.info.jpDoneAt = jpDoneOf(q);
         q.waveP = L.circle([q.lat, q.lng], { radius: 1, color: '#7cc4ff', weight: 2, dashArray: '6 6', fillColor: '#7cc4ff', fillOpacity: 0.05, interactive: false });
         q.waveS = L.circle([q.lat, q.lng], { radius: 1, color: '#ffb347', weight: 3, fillColor: '#ff7a45', fillOpacity: 0.07, interactive: false });
         q.epiMarker = L.marker([q.lat, q.lng], { icon: L.divIcon({ className: '', html: '<div class="epi-x">✕</div>', iconSize: [0, 0] }), interactive: false, zIndexOffset: 2000 });
         waveLayer.addLayer(q.waveP); waveLayer.addLayer(q.waveS); epiLayer.addLayer(q.epiMarker);
-        // 새 지진마다 지진계 노이즈 목표를 다시 잡는다.
-        stations.forEach((s, i) => { noiseStates[i].target = S.rollNoiseTarget(s, rngNoise); });
-        quakes.unshift(q);
-        selectedQuakeId = q.id;
-        map.panInside([q.lat, q.lng], { padding: [80, 80], animate: true });
+        const host = findHost(slot.lat, slot.lng);
+        if (host) {
+            // 같은 지진으로 처리: 목록에는 하나만 남고, 규모는 큰 쪽을 따르며, 속보는 새 보로 갱신된다.
+            q.parent = host.id; host.children.push(q);
+            if (q.mag > host.dispMag) { host.dispMag = q.mag; host.dispDepth = q.depth; }
+            host.info.jpDoneAt = Math.max(host.info.jpDoneAt, jpDoneOf(q) + (q.t0 - host.t0));
+            const at = simT - host.t0;
+            ['eew', 'eewKR'].forEach(key => {
+                const e = host[key]; if (!e) return;
+                e.reports += 1; e.cycle = 1; e.lastReportAt = at; e.ended = false; delete e.fadeAt;
+                e.est = S.eewEstimate({ seed: host.seed, mag: host.dispMag, depth: host.dispDepth }, 1);
+                e.history.push({ n: e.reports, mag: e.est.mag, depth: e.est.depth, note: '추가 지진 반영' });
+            });
+            toast(`${q.id}는 ${host.id}의 지진파 범위 안에서 발생해 한 지진으로 처리합니다.`);
+        } else {
+            stations.forEach((s, i) => { noiseStates[i].target = S.rollNoiseTarget(s, rngNoise); });
+            quakes.unshift(q);
+            selectedQuakeId = q.id;
+            map.panInside([q.lat, q.lng], { padding: [80, 80], animate: true });
+            renderList();
+            return q;
+        }
+        quakes.push(q);
         renderList();
         return q;
     }
@@ -765,7 +859,10 @@
         if (!paused) {
             for (let k = pendingSpawns.length - 1; k >= 0; k -= 1) if (simT >= pendingSpawns[k].at) { const job = pendingSpawns.splice(k, 1)[0]; spawnQuake(job.slot); }
             stepStations(dt);
-            quakes.forEach(q => stepQuake(q));
+            quakes.slice().forEach(q => {
+                if (q.parent) { if (!q.ended && simT - q.t0 >= q.calmAt) { q.ended = true; q.epiMarker && epiLayer.removeLayer(q.epiMarker); } }
+                else stepQuake(q);
+            });
             recordHistory();
         }
         paintStations();
@@ -774,116 +871,139 @@
         if (nowReal - lastUiAt > 250) { lastUiAt = nowReal; refreshUi(); }
     }
     let lastUiAt = 0;
-    let lastNoiseT = 0;
 
     function stepStations(dt) {
         const active = quakes.filter(q => !q.ended);
-        const rangeCache = noiseRanges;
         for (let i = 0; i < stations.length; i += 1) {
-            const noise = S.stepNoise(noiseStates[i], rangeCache[i], rngNoise, Math.max(dt, 0.001));
-            let pgv = S.pgvFromIntensity(noise);
+            const country = stations[i].country;
+            const noise = S.stepNoise(noiseStates[i], noiseRanges[i], rngNoise, Math.max(dt, 0.001));
+            // 한국은 노이즈 보정 없이 기본값(MMI 1)에서 시작한다.
+            const base = country === 'KR' ? 0 : S.pgvFromIntensity(noise);
+            let pgv = base;
             for (let k = 0; k < active.length; k += 1) {
                 const q = active[k];
                 const own = S.pgvAt(q, i, simT - q.t0);
                 if (own > 0) {
                     pgv += own;
-                    const qi = S.intensityFromPgv(own + S.pgvFromIntensity(noise));
-                    if (qi > q.peak[i]) q.peak[i] = qi;
+                    const qv = S.stationValue(country, own + base).value;
+                    if (qv > q.peak[i]) q.peak[i] = qv;
                 }
             }
-            values[i] = S.intensityFromPgv(pgv);
+            const sv = S.stationValue(country, pgv);
+            values[i] = sv.value;
+            if (country === 'KR') mmiValues[i] = sv.mmi;
         }
     }
+
+    function groupPeak(root, i) { let v = -9; membersOf(root).forEach(m => { if (m.peak[i] > v) v = m.peak[i]; }); return v; }
 
     function stepQuake(q) {
         const t = simT - q.t0;
         if (q.ended) return;
-        // 이 지진의 일본 관측점 최대 진도와 전체 최대 진도
-        let jp = -9; let all = -9;
+        let jp = -9; let kr = -9; let all = -9;
         for (let i = 0; i < stations.length; i += 1) {
-            if (q.peak[i] < -8) continue;
-            const v = S.displayIntensity(q.peak[i]);
+            const p = groupPeak(q, i);
+            if (p < -8) continue;
+            const v = S.displayIntensity(p);
+            if (stations[i].country === 'KR') { if (v > kr) kr = v; continue; }
             if (v > all) all = v;
             if (stations[i].country === 'JP' && v > jp) jp = v;
         }
-        q.jpPeak = jp; q.allPeak = all;
+        q.jpPeak = jp; q.krPeak = kr; q.allPeak = all;
+        q.calmAt = Math.max(...membersOf(q).map(m => m.t0 - q.t0 + (m.ownCalm ??= m.calmAt)));
         S.advanceInfo(q, t);
         if (q.info.zenkokuAt !== null && q.info.zenkokuSnapshot === undefined) q.info.zenkokuSnapshot = snapshotObserved(q);
         if (q.info.sokuhoAt !== null && q.info.sokuhoSnapshot === undefined) q.info.sokuhoSnapshot = snapshotObserved(q);
-        if (q.info.shingenAt !== null && q.shingenSnap === undefined) q.shingenSnap = { mag: q.mag, depth: q.depth };
         const endAt = Math.max(q.calmAt, q.info.zenkokuAt !== null ? q.info.zenkokuAt + 10 : Infinity);
         q.endAt = q.info.zenkokuAt !== null ? endAt : Infinity;
         if (t >= q.endAt) { q.ended = true; q.epiMarker && epiLayer.removeLayer(q.epiMarker); }
-        stepEew(q, t);
+        stepEew(q, t, 'eew');
+        stepEew(q, t, 'eewKR');
     }
 
-    // 지금까지 일본 관측점이 기록한 진도를 도도부현별로 모은다.
+    // 지금까지 일본 관측점이 기록한 진도를 도도부현별·관측점별로 모은다.
     function snapshotObserved(q) {
-        const byLevel = {}; const byRegion = new Map(); let count = 0;
+        const byLevel = {}; const byRegion = new Map(); const points = []; let count = 0;
         for (let i = 0; i < stations.length; i += 1) {
             const s = stations[i];
-            if (s.country !== 'JP' || q.peak[i] < -8) continue;
-            const label = S.jmaLabel(q.peak[i]);
+            if (s.country !== 'JP') continue;
+            const p = groupPeak(q, i); if (p < -8) continue;
+            const label = S.jmaLabel(p);
             if (!label) continue;
             count += 1;
-            const region = koRegion(s);
+            points.push({ i, label });
+            const region = s.region;
             const cur = byRegion.get(region);
             if (!cur || S.LEVEL_ORDER.indexOf(label) > S.LEVEL_ORDER.indexOf(cur)) byRegion.set(region, label);
         }
-        byRegion.forEach((label, region) => { (byLevel[label] ||= []).push(region); });
+        const regionLabels = {};
+        byRegion.forEach((label, region) => { (byLevel[label] ||= []).push(PREF_KO[region] || region); regionLabels[region] = label; });
         const max = S.LEVEL_ORDER.filter(l => byLevel[l]).pop() || null;
-        return { byLevel, max, count, at: simT };
+        points.sort((a, b) => S.LEVEL_ORDER.indexOf(b.label) - S.LEVEL_ORDER.indexOf(a.label));
+        return { byLevel, regionLabels, points: points.slice(0, 500), max, count, at: simT };
     }
 
-    // ── 가상 긴급지진속보 ──
+    // ── 가상 긴급 지진 속보(일본 기준 · 한국 기준 각각) ──
     const eewCards = new Map();
-    function stepEew(q, t) {
-        if (!q.eew) {
+    function stepEew(q, t, key) {
+        const kr = key === 'eewKR';
+        if (!q[key]) {
             let reason = null;
-            // 조건 1: 일본 관측점에서 진도 3 이상 관측
-            if (q.jpPeak >= 2.5) reason = '일본 관측점 진도 3 이상 관측';
-            // 조건 2: 규모 4.0 이상 — 가장 가까운 관측점이 P파를 잡고 분석하는 약 3초 뒤
-            else if (q.mag >= 4.0 && t >= q.firstPT + 3) reason = '규모 4.0 이상';
+            if (kr) { if (q.krPeak >= 1.5) reason = '한국 관측점 진도 2 이상 관측'; }
+            else if (q.jpPeak >= 2.5) reason = '일본 관측점 진도 3 이상 관측';
+            else if (q.dispMag >= 4.0 && t >= q.firstPT + 3) reason = '규모 4.0 이상'; // 가장 가까운 관측점이 P파를 잡고 분석하는 약 3초 뒤
             if (!reason) return;
-            q.eew = { at: t, reason, reports: 1, lastReportAt: t, ended: false };
-            q.eew.est = S.eewEstimate(q, 1);
+            const est = S.eewEstimate({ seed: q.seed, mag: q.dispMag, depth: q.dispDepth }, 1);
+            q[key] = { at: t, reason, reports: 1, cycle: 1, lastReportAt: t, ended: false, est, history: [{ n: 1, mag: est.mag, depth: est.depth }] };
             return;
         }
-        const e = q.eew;
-        if (e.reports < S.ALERT_FINAL_REPORT && t - e.lastReportAt >= S.ALERT_REPORT_GAP) {
-            e.reports += 1; e.lastReportAt = t; e.est = S.eewEstimate(q, e.reports);
+        const e = q[key];
+        if (e.cycle < S.ALERT_FINAL_REPORT && t - e.lastReportAt >= S.ALERT_REPORT_GAP) {
+            e.reports += 1; e.cycle += 1; e.lastReportAt = t;
+            e.est = S.eewEstimate({ seed: q.seed, mag: q.dispMag, depth: q.dispDepth }, e.cycle);
+            e.history.push({ n: e.reports, mag: e.est.mag, depth: e.est.depth });
         }
-        if (!e.ended && e.reports >= S.ALERT_FINAL_REPORT && t - e.lastReportAt >= 20) e.ended = true;
+        if (!e.ended && e.cycle >= S.ALERT_FINAL_REPORT && t - e.lastReportAt >= 20) e.ended = true;
     }
+    const ROMAN = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', 'Ⅸ', 'Ⅹ', 'Ⅺ', 'Ⅻ'];
+    const mmiRoman = value => ROMAN[Math.max(1, Math.min(12, Math.round(1 + value / 0.72)))];
     function renderEewCards() {
         const stack = $('eew-stack');
         quakes.forEach(q => {
-            if (!q.eew) return;
-            const e = q.eew;
-            let card = eewCards.get(q.id);
-            if (!card) { card = document.createElement('div'); card.className = 'eew-card'; stack.prepend(card); eewCards.set(q.id, card); card.dataset.id = q.id; card.addEventListener('click', () => { selectQuake(q.id); }); }
-            const t = simT - q.t0;
-            const est = e.est;
-            const pred = S.predictMaxIntensity(q, stations, est, null);
-            const predLabel = S.jmaLabel(pred.intensity) || '1 미만';
-            const predIn = stations[pred.station];
-            const obs = S.jmaLabel(q.allPeak) || '관측 전';
-            const final = e.reports >= S.ALERT_FINAL_REPORT;
-            const ended = e.ended || q.ended;
-            card.classList.toggle('final', final); card.classList.toggle('ended', ended);
-            const place = escapeHtml(q.name);
-            const colors = S.LEVEL_COLORS[S.jmaLabel(pred.intensity)] || ['#3a4c5a', '#fff'];
-            card.innerHTML = `
-                <div class="eew-head"><span>${ended ? '긴급 지진 속보 종료' : '긴급 지진 속보'}</span><span class="sim-tag">시뮬레이션</span></div>
-                <div class="eew-body">
-                    <div class="eew-int" style="${ended ? '' : `background:${colors[0]};color:${colors[1]}`}"><small style="color:inherit;opacity:.8">예상 진도</small><b>${escapeHtml(S.LEVEL_KOREAN[S.jmaLabel(pred.intensity)] || '1 미만')}</b></div>
-                    <div class="eew-place">${place}</div>
-                    <div class="eew-meta"><span>추정 규모 M${est.mag.toFixed(1)}</span><span>깊이 약 ${est.depth}km</span></div>
-                    <div class="eew-meta"><span>발생 ${fmtClock(q.t0)}</span><span>관측 최대 진도 ${escapeHtml(S.LEVEL_KOREAN[obs] || obs)}</span></div>
-                    <div class="eew-foot"><span>제 ${e.reports}보 · ${ended ? '갱신 종료' : final ? '최종 보' : '갱신 중'}</span><span>${escapeHtml(e.reason)} · 발령 ${fmtSpan(e.at)}</span></div>
-                </div>
-                <div class="eew-note">이 속보는 가상의 시뮬레이션이며 실제 발표가 아닙니다. 예상 진도 최대 지점: ${escapeHtml(countryName(predIn.country))} ${escapeHtml(koRegion(predIn))} (${predLabel}).</div>`;
-            if (ended && !card.dataset.fade) { card.dataset.fade = '1'; setTimeout(() => { card.remove(); eewCards.delete(q.id); }, 12000); }
+            if (q.parent) return;
+            ['eew', 'eewKR'].forEach(key => {
+                const e = q[key];
+                if (!e) return;
+                const kr = key === 'eewKR';
+                const cardKey = `${q.id}:${key}`;
+                let card = eewCards.get(cardKey);
+                if (!card) { card = document.createElement('div'); card.className = 'eew-card'; stack.prepend(card); eewCards.set(cardKey, card); card.addEventListener('click', () => selectQuake(q.id)); }
+                const est = e.est;
+                const pred = S.predictMaxIntensity(q, stations, { mag: est.mag, depth: est.depth }, s => (kr ? s.country === 'KR' : s.country !== 'KR'));
+                const predStation = stations[pred.station];
+                const final = e.cycle >= S.ALERT_FINAL_REPORT;
+                const ended = e.ended || q.ended;
+                const predLabel = kr ? null : S.jmaLabel(pred.intensity);
+                const colors = kr ? [S.colorFor('KR', Math.max(0, pred.intensity)), '#06111f'] : (S.LEVEL_COLORS[predLabel] || ['#3a4c5a', '#fff']);
+                const big = kr ? mmiRoman(Math.max(0, pred.intensity)) : (S.LEVEL_KOREAN[predLabel] || '1 미만');
+                const observed = kr ? (q.krPeak > -8 ? `MMI ${mmiRoman(q.krPeak)}` : '관측 전') : (S.jmaLabel(q.allPeak) ? `진도 ${S.LEVEL_KOREAN[S.jmaLabel(q.allPeak)]}` : '관측 전');
+                const hist = e.history.slice(-6).map(h => `<span class="${h.note ? 'merge' : ''}">${h.n}보 M${h.mag.toFixed(1)}${h.note ? '·추가' : ''}</span>`).join('');
+                card.classList.toggle('final', final && !ended); card.classList.toggle('ended', ended);
+                if (card.dataset.reports !== String(e.reports)) { card.dataset.reports = String(e.reports); card.classList.remove('pulse'); void card.offsetWidth; card.classList.add('pulse'); }
+                card.innerHTML = `
+                    <div class="eew-head"><span>긴급 지진 속보 · ${kr ? '한국' : '일본'}</span><b>제 ${e.reports}보</b><span class="sim-tag">시뮬레이션</span></div>
+                    <div class="eew-body">
+                        <div class="eew-int" style="${ended ? '' : `background:${colors[0]};color:${colors[1]}`}"><small>예상 ${kr ? 'MMI' : '진도'}</small><b>${escapeHtml(big)}</b></div>
+                        <div><div class="eew-place">${escapeHtml(q.name)}</div>
+                        <div class="eew-meta"><span>M${est.mag.toFixed(1)}</span><span>깊이 약 ${est.depth}km</span><span>${fmtClock(q.t0)}</span></div>
+                        <div class="eew-meta"><span>관측 최대 ${escapeHtml(observed)}</span></div></div>
+                    </div>
+                    <div class="eew-hist">${hist}</div>
+                    <div class="eew-foot"><span>${ended ? '갱신 종료' : final ? '최종 보' : '갱신 중'} · 발령 ${fmtSpan(e.at)}</span><span>${escapeHtml(e.reason)}</span></div>
+                    <div class="eew-note">가상의 시뮬레이션 · 예상 최대: ${escapeHtml(countryName(predStation.country))} ${escapeHtml(koRegion(predStation))}${e.merged ? '' : ''}</div>`;
+                if (ended && !card.dataset.fade) { card.dataset.fade = '1'; setTimeout(() => { card.remove(); eewCards.delete(cardKey); }, 12000); }
+                if (!ended && card.dataset.fade) delete card.dataset.fade;
+            });
         });
     }
 
@@ -901,7 +1021,7 @@
         if (!values) return;
         for (let i = 0; i < stations.length; i += 1) {
             const v = values[i];
-            const color = S.stationColor(v);
+            const color = S.colorFor(stations[i].country, v);
             if (color !== shownColors[i]) { shownColors[i] = color; markers[i].setStyle({ fillColor: color }); }
             const label = S.jmaLabel(v);
             if (label !== shownLabels[i]) {
@@ -939,10 +1059,10 @@
         const v = values[i];
         const label = S.jmaLabel(v);
         $('sp-int').textContent = label ? (S.LEVEL_KOREAN[label] || label) : '0';
-        $('sp-int').style.color = S.stationColor(v);
-        $('sp-raw').textContent = `계측진도 ${S.displayIntensity(v).toFixed(2)}`;
+        $('sp-int').style.color = S.colorFor(s.country, v);
+        $('sp-raw').textContent = s.country === 'KR' ? `MMI ${mmiValues[i].toFixed(1)} (${mmiRoman(v)}) · 환산 ${S.displayIntensity(v).toFixed(2)}` : `계측진도 ${S.displayIntensity(v).toFixed(2)}`;
         const rows = [];
-        quakes.slice(0, 6).forEach(q => {
+        quakes.filter(q => !q.parent).slice(0, 6).forEach(q => {
             const t = simT - q.t0;
             const tp = q.tP[i] - t; const ts = q.tS[i] - t;
             const peak = q.peak[i] > -8 ? S.displayIntensity(q.peak[i]).toFixed(2) : '-';
@@ -986,8 +1106,8 @@
     function selectQuake(id) {
         selectedQuakeId = id;
         const q = quakes.find(x => x.id === id);
-        if (q) map.flyTo([q.lat, q.lng], Math.max(map.getZoom(), q.mag >= 7 ? 5 : 6), { duration: 0.8 });
-        setTab('list'); renderList();
+        if (q) map.flyTo([q.lat, q.lng], Math.max(map.getZoom(), q.dispMag >= 7 ? 5 : 6), { duration: 0.8 });
+        setTab('list'); renderList(); syncInfoLayer();
     }
     function levelChip(label, fallback) {
         const c = S.LEVEL_COLORS[label];
@@ -997,19 +1117,20 @@
     let listSignature = '';
     function renderList() {
         const box = $('tab-list');
-        if (!quakes.length) {
+        const roots = quakes.filter(q => !q.parent);
+        if (!roots.length) {
             box.innerHTML = '<div class="empty">아직 발생한 지진이 없습니다.<br>화면 아래 숫자 버튼이나 키보드 <b>1~9, 0</b>을 눌러 가상의 지진을 일으켜 보세요.<br><span class="sim-note">목록의 진도·발표는 일본 관측점 기준입니다. 한국·대만 관측점은 지도 표시에만 씁니다.</span></div>';
             return;
         }
-        box.innerHTML = quakes.map(q => {
+        box.innerHTML = roots.map(q => {
             const t = simT - q.t0;
             const st = S.stageStates(q, t);
             const label = q.jpPeak >= -8 ? S.jmaLabel(q.jpPeak) : null;
             const open = q.id === selectedQuakeId;
             const pills = [['주요 진도', st[3]], ['진원 정보', st[4]], ['전체 진도', st[5]]].map(([name, state]) => `<span class="pill ${state}">${name} ${state === 'done' ? '발표' : state === 'skip' ? '해당 없음' : '대기'}</span>`).join('');
             return `<div class="eq-item ${open ? 'selected' : ''}" data-id="${q.id}">
-                <div class="eq-top"><div class="mag-chip" style="background:${magColor(q.mag)}">M${q.mag.toFixed(1)}</div>
-                <div><div class="eq-place">${escapeHtml(q.name)}</div><div class="eq-sub">${fmtClock(q.t0)} · 깊이 ${q.depth}km · ${escapeHtml(q.id)}</div></div>
+                <div class="eq-top"><div class="mag-chip" style="background:${magColor(q.dispMag)}">M${q.dispMag.toFixed(1)}</div>
+                <div><div class="eq-place">${escapeHtml(q.name)}</div><div class="eq-sub">${fmtClock(q.t0)} · 깊이 ${q.dispDepth}km · ${escapeHtml(q.id)}${q.children.length ? ` · 추가 지진 ${q.children.length}건 포함` : ''}</div></div>
                 ${levelChip(label, q.jpPeak >= -8 ? '0' : '-')}</div>
                 <div class="eq-status">${pills}</div>
                 ${open ? detailHtml(q, t, st) : ''}
@@ -1023,7 +1144,7 @@
         const info = q.info;
         const soku = info.sokuhoAt !== null && info.sokuhoSnapshot ? info.sokuhoSnapshot : null;
         const sokuBody = soku ? `<div>${S.LEVEL_ORDER.filter(l => soku.byLevel[l] && S.LEVEL_ORDER.indexOf(l) >= 2).reverse().map(l => `<div class="lvl-row"><span class="lvl" style="background:${S.LEVEL_COLORS[l][0]};color:${S.LEVEL_COLORS[l][1]}">${S.LEVEL_KOREAN[l]}</span><span class="lvl-regions">${soku.byLevel[l].map(escapeHtml).join(' · ')}</span></div>`).join('')}</div>` : '';
-        const shingenBody = info.shingenAt !== null ? `<dl><dt>위치</dt><dd>${escapeHtml(q.name)} (${q.lat.toFixed(2)}°, ${q.lng.toFixed(2)}°)</dd><dt>규모</dt><dd>M${q.mag.toFixed(1)}</dd><dt>깊이</dt><dd>${q.depth}km</dd><dt>발생 시각</dt><dd>${fmtClock(q.t0)} (KST)</dd></dl>` : '';
+        const shingenBody = info.shingenAt !== null ? `<dl><dt>위치</dt><dd>${escapeHtml(q.name)} (${q.lat.toFixed(2)}°, ${q.lng.toFixed(2)}°)</dd><dt>규모</dt><dd>M${q.dispMag.toFixed(1)}${q.children.length ? ' (복합)' : ''}</dd><dt>깊이</dt><dd>${q.dispDepth}km</dd><dt>발생 시각</dt><dd>${fmtClock(q.t0)} (KST)</dd></dl>` : '';
         const all = info.zenkokuAt !== null && info.zenkokuSnapshot ? info.zenkokuSnapshot : null;
         const allBody = all ? (all.count ? `<div class="sim-note" style="margin-bottom:4px">일본 관측점 ${all.count}곳에서 진도 1 이상 관측 · 최대 ${escapeHtml(S.LEVEL_KOREAN[all.max] || '-')}</div>${S.LEVEL_ORDER.filter(l => all.byLevel[l]).reverse().map(l => `<div class="lvl-row"><span class="lvl" style="background:${S.LEVEL_COLORS[l][0]};color:${S.LEVEL_COLORS[l][1]}">${S.LEVEL_KOREAN[l]}</span><span class="lvl-regions">${all.byLevel[l].map(escapeHtml).join(' · ')}</span></div>`).join('')}` : '<div class="sim-note">일본 관측점에서 진도 1 이상은 관측되지 않았습니다.</div>') : '';
         const card = (title, state, body, when) => `<div class="info-card ${state ? '' : 'wait'}"><h4>${title}<span>${state ? `발표 ${fmtSpan(when)}(발생 후)` : '발표 대기'}</span></h4>${state ? body : '<div class="sim-note">아직 발표되지 않았습니다.</div>'}</div>`;
@@ -1047,10 +1168,11 @@
     function refreshUi() {
         const list = $('tab-list');
         if (list.classList.contains('on') && quakes.length) {
-            const sig = quakes.map(q => { const t = simT - q.t0; return [q.id, q.id === selectedQuakeId ? Math.floor(t) : '', S.stageStates(q, t).join(''), S.jmaLabel(q.jpPeak)].join(':'); }).join('|') + selectedQuakeId;
+            const sig = quakes.filter(q => !q.parent).map(q => { const t = simT - q.t0; return [q.id, q.id === selectedQuakeId ? Math.floor(t) : '', S.stageStates(q, t).join(''), S.jmaLabel(q.jpPeak), q.children.length].join(':'); }).join('|') + selectedQuakeId;
             if (sig !== listSignature) { const scroll = list.scrollTop; renderList(); list.scrollTop = scroll; listSignature = sig; }
         }
         renderEewCards();
+        syncInfoLayer();
         if ($('tab-info').classList.contains('on')) renderInfo();
     }
 
@@ -1155,7 +1277,10 @@
             <p>이 사이트의 지진·진도·속보는 가상으로 만든 것입니다. 실제 지진이나 실제 발표와 관계가 없고, 실제 긴급지진속보와 혼동하지 마세요.</p>
             <h4>계산 방식</h4>
             <ul>
-                <li>관측점은 실제 좌표를 씁니다(일본 kmoni 1,568곳, 대만 P-Alert 784곳). 한국은 좌표 자료가 없어 주요 시·군 위치 ${counts.KR}곳을 대표 관측점으로 씁니다.</li>
+                <li>관측점은 실제 좌표를 씁니다(일본 kmoni 1,568곳, 대만 P-Alert 784곳). 한국 관측점 ${counts.KR}곳은 ${escapeHtml(koreaSource)} 좌표를 씁니다.</li>
+                <li>한국 진도는 수정 메르칼리(MMI)로 계산합니다(PGV→MMI 근사, 기본값 MMI 1). 색과 라벨은 KSH QUAKE 한국 지진계와 같은 환산 (MMI−1)×0.72를 거칩니다.</li>
+                <li>이미 진행 중인 지진의 P파가 닿은 범위 안에서 새 지진이 나면 한 지진(복합)으로 묶어 목록에는 하나만 남기고, 속보는 새 보로 갱신합니다.</li>
+                <li>가상 긴급 지진 속보는 일본 기준(일본 관측점 진도 3 이상 또는 규모 4.0 이상)과 한국 기준(한국 관측점 진도 2 이상)이 각각 발령됩니다.</li>
                 <li>진원과 관측점의 거리는 지구 표면의 실제 거리(하버사인)에 깊이를 더한 직선 거리입니다.</li>
                 <li>P파 6.0km/s, S파 3.5km/s(지각 평균). 지도의 점선 원은 P파, 실선 원은 S파가 지표에 닿은 범위입니다. 깊은 지진은 파가 지표에 닿기까지 시간이 걸립니다.</li>
                 <li>S파 세기는 사·미도리카와(1999)의 거리감쇠식(규모·깊이·거리 반영), 진도는 PGV에서 계측진도로 바꾸는 근사식으로 계산합니다. P파는 S파의 약 28% 진폭(진도로 약 1.4 낮음)입니다.</li>
@@ -1171,7 +1296,68 @@
     }
 
     // ── 범례 ──
+    // ── 진도 속보·전체 진도 정보를 지도에 그린다(KSH QUAKE의 일본 진도 표시처럼 동그라미) ──
+    const infoLayer = L.layerGroup().addTo(map);
+    let infoKey = '';
+    let regionCenters = null;
+    function jmaCircle(label, size) {
+        const c = S.LEVEL_COLORS[label];
+        return L.divIcon({ className: 'jma-intensity-icon', html: `<div class="jma-circle" style="background:${c[0]};color:${c[1]};--jma-size:${size}px;--jma-font:${Math.round(size * 0.46)}px">${escapeHtml(label)}</div>`, iconSize: [0, 0] });
+    }
+    function computeRegionCenters() {
+        const acc = new Map();
+        stations.forEach(s => { if (s.country !== 'JP') return; const a = acc.get(s.region) || { lat: 0, lng: 0, n: 0 }; a.lat += s.lat; a.lng += s.lng; a.n += 1; acc.set(s.region, a); });
+        regionCenters = new Map([...acc].map(([region, a]) => [region, [a.lat / a.n, a.lng / a.n]]));
+    }
+    function syncInfoLayer() {
+        const q = quakes.find(x => x.id === selectedQuakeId && !x.parent);
+        const info = q && q.info;
+        const key = q ? `${q.id}|${info.sokuhoSnapshot ? 1 : 0}|${info.zenkokuSnapshot ? 1 : 0}` : '';
+        if (key === infoKey) return;
+        infoKey = key; infoLayer.clearLayers();
+        if (!q) return;
+        if (info.zenkokuSnapshot) {
+            // 전체 진도 정보: 관측점별 진도(진도 2 이상, 적으면 1 이상)
+            const pts = info.zenkokuSnapshot.points; const strong = pts.filter(p => S.LEVEL_ORDER.indexOf(p.label) >= 1);
+            (strong.length >= 20 ? strong : pts).slice().reverse().forEach(p => {
+                const st = stations[p.i];
+                L.marker([st.lat, st.lng], { icon: jmaCircle(p.label, 18), zIndexOffset: 3000 + S.LEVEL_ORDER.indexOf(p.label) * 100, keyboard: false })
+                    .bindTooltip(`${escapeHtml(koRegion(st))} ${escapeHtml(koName(st))} · 진도 ${escapeHtml(S.LEVEL_KOREAN[p.label])}`).addTo(infoLayer);
+            });
+        } else if (info.sokuhoSnapshot) {
+            // 진도 속보: 도도부현별 최대진도(진도 3 이상)
+            if (!regionCenters) computeRegionCenters();
+            Object.entries(info.sokuhoSnapshot.regionLabels).filter(([, label]) => S.LEVEL_ORDER.indexOf(label) >= 2)
+                .sort((a, b) => S.LEVEL_ORDER.indexOf(a[1]) - S.LEVEL_ORDER.indexOf(b[1])).forEach(([region, label]) => {
+                    const c = regionCenters.get(region); if (!c) return;
+                    L.marker(c, { icon: jmaCircle(label, 26), zIndexOffset: 3000 + S.LEVEL_ORDER.indexOf(label) * 100, keyboard: false })
+                        .bindTooltip(`${escapeHtml(PREF_KO[region] || region)} · 진도 ${escapeHtml(S.LEVEL_KOREAN[label])} (진도 속보)`).addTo(infoLayer);
+                });
+        }
+    }
+
+    // 진도 범례(KSH QUAKE와 같은 구성: 왼쪽 기상청 MMI, 오른쪽 일본 기상청 계급)
+    function addIntensityLegend() {
+        const KMA = [['Ⅻ', 1, '#0d0d0d', '#fff'], ['Ⅺ', 1, '#0d0d0d', '#fff'], ['Ⅹ', 1, '#0d0d0d', '#fff'], ['Ⅸ', 1, '#5a3a1a', '#fff'], ['Ⅷ', 2, '#6b1f2a', '#fff'], ['Ⅶ', 1, '#a33b84', '#fff'], ['Ⅵ', 1, '#e02020', '#fff'], ['Ⅴ', 1, '#f2a31b', '#1f1200'], ['Ⅳ', 1, '#f6f21a', '#1f1f00'], ['Ⅲ', 1, '#8fcf4a', '#0f1f00'], ['Ⅱ', 1, '#9de4f5', '#06202a'], ['Ⅰ', 1, '#f4f4f4', '#222']];
+        const JMA = [['7', 3, '#7b2cbf', '#fff'], ['6+', 1, '#a3166f', '#fff'], ['6-', 1, '#d81b60', '#fff'], ['5+', 1, '#f0344f', '#fff'], ['5-', 1, '#ff7a45', '#1f0a00'], ['4', 2, '#ffb347', '#1f1200'], ['3', 1, '#d9dc45', '#171a00'], ['2', 1, '#62d66b', '#06140a'], ['1', 1, '#55a7ff', '#06111f'], ['0', 1, '#5b6772', '#e6edf1']];
+        const col = rows => rows.map(([label, u, bg, fg]) => `<span class="il-cell" style="flex:${u};background:${bg};color:${fg}">${label}</span>`).join('');
+        const Control = L.Control.extend({
+            options: { position: 'bottomright' },
+            onAdd() {
+                const el = L.DomUtil.create('div', 'intensity-legend');
+                el.title = '한국(수정 메르칼리, 왼쪽)과 일본·대만(기상청 계급, 오른쪽)의 진도 계급은 측정 방식이 달라 대략적인 대응입니다. 눌러서 접기/펼치기';
+                el.innerHTML = `<div class="il-head"><span>KMA</span><span>JMA·CWA</span></div><div class="il-body"><div class="il-col">${col(KMA)}</div><div class="il-col">${col(JMA)}</div></div>`;
+                el.classList.toggle('collapsed', window.innerWidth <= 820);
+                el.addEventListener('click', () => el.classList.toggle('collapsed'));
+                L.DomEvent.disableClickPropagation(el);
+                return el;
+            }
+        });
+        new Control().addTo(map);
+    }
+
     function addLegends() {
+        addIntensityLegend();
         const rows = [['7', 6.7], ['6+', 6.2], ['6-', 5.7], ['5+', 5.2], ['5-', 4.7], ['4', 4], ['3', 3], ['2', 2], ['1', 1], ['0.5~1 미만', 0.7], ['0~0.5', 0.25], ['-1~0', -0.5], ['-2~-1', -1.5], ['-3 이하', -2.8]];
         const Control = L.Control.extend({
             options: { position: 'bottomleft' },
@@ -1205,6 +1391,7 @@
     $('speed-group').addEventListener('click', event => { const b = event.target.closest('button'); if (!b) return; speed = Number(b.dataset.speed); $('speed-group').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
     $('clear-btn').addEventListener('click', () => {
         quakes.forEach(q => { if (q.waveP) waveLayer.removeLayer(q.waveP); if (q.waveS) waveLayer.removeLayer(q.waveS); if (q.epiMarker) epiLayer.removeLayer(q.epiMarker); });
+        infoLayer.clearLayers(); infoKey = '';
         quakes.length = 0; pendingSpawns.length = 0; eewCards.forEach(card => card.remove()); eewCards.clear(); selectedQuakeId = null;
         renderList();
     });
@@ -1216,6 +1403,7 @@
         const failed = await loadStations();
         if (failed) toast('일본·대만 관측점 자료 일부를 불러오지 못했습니다.');
         buildStationLayer(); addLegends(); drawSlotPins(); renderDock(); renderList(); updateBadgeVisibility();
+        $('loading').remove(); $('intro').hidden = false;
         setInterval(tick, TICK_MS);
         window.KSH_SIM = { trigger, quakes, stations, slots, get simT() { return simT; }, get values() { return values; }, setSpeed(s) { speed = s; }, selectStation };
     })();

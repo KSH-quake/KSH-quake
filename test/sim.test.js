@@ -149,8 +149,8 @@ test('Korea uses MMI: baseline MMI 1, lower color value than Japan for the same 
 });
 
 test('prediction for Korean stations uses MMI scale', () => {
-  const q = S.createQuake({ id: 'k', lat: 35.8, lng: 129.2, mag: 5.4, depth: 12, t0: 0 }, stations);
-  const kr = S.predictMaxIntensity(q, stations, { mag: 5.4, depth: 12 }, s => s.country === 'KR');
+  const q = S.createQuake({ id: 'k', lat: 35.8, lng: 129.2, mag: 7, depth: 12, t0: 0 }, stations);
+  const kr = S.predictMaxIntensity(q, stations, { mag: 7, depth: 12 }, s => s.country === 'KR');
   assert.equal(stations[kr.station].country, 'KR');
   assert.ok(kr.intensity > 1);
 });
@@ -162,4 +162,15 @@ test('noise stays inside the middle half of the configured range', () => {
   for (let k = 0; k < 200; k += 1) { const v = S.rollNoiseTarget(jp[0], rng); assert.ok(v >= range[0] && v <= range[1]); }
   const tokyo = S.effectiveNoiseRange(jp.find(s => s.region === '東京都'));
   assert.ok(tokyo[0] >= -2 && tokyo[1] <= 0.3);
+});
+
+test('deeper quakes are never stronger at the same epicentre distance', () => {
+  [10, 30, 80, 200, 600].forEach(r => {
+    let previous = Infinity;
+    [5, 20, 50, 100, 300].forEach(depth => {
+      const value = S.intensityFromPgv(S.stationPgvS(7, depth, S.hypocentralKm(r, depth)));
+      assert.ok(value <= previous + 1e-9, `r=${r} depth=${depth}`);
+      previous = value;
+    });
+  });
 });

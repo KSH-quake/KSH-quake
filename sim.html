@@ -305,15 +305,16 @@
     }
 
     // ── 진도 계산 ──
-    // 최대 속도(PGV, cm/s): 司・翠川(1999) 거리감쇠식(지각 내 지진 d=0, 판 경계 −0.02, 슬랩 내 +0.12).
-    //   log A = 0.58 Mw + 0.0038 D + d − 1.29 − log10(X + 0.0028·10^(0.5 Mw)) − 0.002 X
+    // 최대 속도(PGV, cm/s): 司・翠川(1999) 거리감쇠식을 바탕으로 한 근사.
+    //   log A = 0.58 Mw − 1.29 − log10(X + 0.0028·10^(0.5 Mw)) − 0.002 X
     // 거리 X는 단층까지의 거리를 단층 길이 L=10^(0.5Mw−1.85) km의 40%만큼 가깝게 잡아 근사한다.
     function stationPgvS(mag, depthKm, hypoKm) {
         const faultLength = Math.pow(10, 0.5 * mag - 1.85);
         const distance = Math.max(hypoKm - 0.4 * faultLength, 0.9 * depthKm, 3);
-        const typeTerm = depthKm <= 25 ? 0 : depthKm <= 60 ? -0.02 : 0.12;
         const c = 0.0028 * Math.pow(10, 0.5 * mag);
-        const logA = 0.58 * mag + 0.0038 * depthKm + typeTerm - 1.29 - Math.log10(distance + c) - 0.002 * distance;
+        // 깊이는 진원 거리(distance)에만 반영한다. 같은 곳이라면 깊을수록 관측점까지 멀어져 진도가 낮아진다.
+        // (원래 식의 깊이 가산항은 빼서, 먼 관측점에서 깊은 지진이 오히려 세지는 일이 없게 했다.)
+        const logA = 0.58 * mag - 1.29 - Math.log10(distance + c) - 0.002 * distance;
         return Math.pow(10, logA) * SURFACE_AMPLIFICATION;
     }
     // 계측진도: 藤本・翠川(2005)류의 PGV→진도 근사. I = 2.002 + 2.603 x − 0.213 x², x = log10 PGV.
@@ -661,6 +662,7 @@
         layer.on('tileerror', () => { failed += 1; if (failed === 6 && baseLayers[index + 1]) { map.removeLayer(layer); loadBase(index + 1); } });
     })(0);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
+    map.createPane('areaPane').style.zIndex = 350; // 세분구역 색칠은 관측점 점 아래에 둔다
     const renderer = L.canvas({ padding: 0.3 });
     const stationLayer = L.layerGroup().addTo(map);
     const waveLayer = L.layerGroup().addTo(map);
@@ -1372,11 +1374,27 @@
         } else if (info.sokuhoSnapshot) {
             // 진도 속보: 세분구역별 최대진도(진도 3 이상). 구역 자료가 없으면 도도부현으로 대신한다.
             const snap = info.sokuhoSnapshot;
+            if (areaData && snap.areaMax && snap.areaMax.size) {
+                // KSH QUAKE의 세분구역 표시와 같은 방식: 구역 경계를 최대진도 색으로 칠한다.
+                L.geoJSON(areaData.areas, {
+                    pane: 'areaPane', interactive: true,
+                    style: feature => {
+                        const label = snap.areaMax.get(feature.properties.name);
+                        return label && S.LEVEL_ORDER.indexOf(label) >= 2
+                            ? { fillColor: S.LEVEL_COLORS[label][0], fillOpacity: 0.7, color: '#0b1220', weight: 1 }
+                            : { fillOpacity: 0, color: '#3a4c5a', weight: 0.5 };
+                    },
+                    onEachFeature: (feature, shape) => {
+                        const label = snap.areaMax.get(feature.properties.name);
+                        if (label && S.LEVEL_ORDER.indexOf(label) >= 2) shape.bindTooltip(`${escapeHtml(feature.properties.name)} · 최대진도 ${escapeHtml(S.LEVEL_KOREAN[label])}`, { sticky: true });
+                    }
+                }).addTo(infoLayer);
+            }
             const entries = snap.areaMax && snap.areaMax.size ? [...snap.areaMax].map(([name, label]) => ({ name, label, center: areaCenters.get(name), text: name }))
                 : Object.entries(snap.regionLabels).map(([region, label]) => ({ name: region, label, center: (regionCenters || (computeRegionCenters(), regionCenters)).get(region), text: PREF_KO[region] || region }));
             entries.filter(e => S.LEVEL_ORDER.indexOf(e.label) >= 2 && e.center)
                 .sort((x, y) => S.LEVEL_ORDER.indexOf(x.label) - S.LEVEL_ORDER.indexOf(y.label)).forEach(e => {
-                    L.marker(e.center, { icon: jmaCircle(e.label, 24), zIndexOffset: 3000 + S.LEVEL_ORDER.indexOf(e.label) * 100, keyboard: false })
+                    L.marker(e.center, { icon: jmaCircle(e.label, 20), zIndexOffset: 3000 + S.LEVEL_ORDER.indexOf(e.label) * 100, keyboard: false })
                         .bindTooltip(`${escapeHtml(e.text)} · 진도 ${escapeHtml(S.LEVEL_KOREAN[e.label])} (진도 속보)`).addTo(infoLayer);
                 });
         }
@@ -1450,6 +1468,8 @@
         if (failed) toast('일본·대만 관측점 자료 일부를 불러오지 못했습니다.');
         assignAreas(); buildStationLayer(); addLegends(); drawSlotPins(); renderDock(); renderList(); updateBadgeVisibility();
         $('loading').remove(); $('intro').hidden = false;
+        map.invalidateSize();
+        window.addEventListener('load', () => map.invalidateSize());
         setInterval(tick, TICK_MS);
         window.KSH_SIM = { trigger, quakes, stations, slots, get simT() { return simT; }, get values() { return values; }, setSpeed(s) { speed = s; }, selectStation };
     })();

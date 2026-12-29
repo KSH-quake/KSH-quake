@@ -174,3 +174,13 @@ test('deeper quakes are never stronger at the same epicentre distance', () => {
     });
   });
 });
+
+test('combined quakes: moment-summed magnitude, weighted depth, span', () => {
+  const two = S.combineQuakes([{ mag: 6, depth: 10, lat: 35, lng: 135 }, { mag: 6, depth: 30, lat: 35, lng: 136 }]);
+  assert.equal(two.mag, 6.2);
+  assert.equal(two.depth, 20);
+  assert.ok(two.spanKm > 85 && two.spanKm < 95);
+  const big = S.combineQuakes([{ mag: 7, depth: 10, lat: 35, lng: 135 }, { mag: 5, depth: 10, lat: 35, lng: 135 }]);
+  assert.equal(big.mag, 7);
+  assert.equal(S.combineQuakes([{ mag: 5.4, depth: 12, lat: 1, lng: 1 }]).mag, 5.4);
+});

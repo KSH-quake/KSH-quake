@@ -184,3 +184,38 @@ test('combined quakes: moment-summed magnitude, weighted depth, span', () => {
   assert.equal(big.mag, 7);
   assert.equal(S.combineQuakes([{ mag: 5.4, depth: 12, lat: 1, lng: 1 }]).mag, 5.4);
 });
+
+test('fault geometry: start point splits the line, rupture speed is capped below S', () => {
+  const mid = S.faultGeometry(35, 135, 7, { strike: 90, length: 100, pos: 50, speed: 2.8 });
+  assert.ok(Math.abs(mid.back - 50) < 1e-9 && Math.abs(mid.fwd - 50) < 1e-9);
+  assert.ok(mid.b[1] > 135 && mid.a[1] < 135 && Math.abs(mid.a[0] - 35) < 1e-6);
+  const end = S.faultGeometry(35, 135, 7, { strike: 0, length: 80, pos: 0, speed: 9 });
+  assert.equal(end.back, 0); assert.equal(end.fwd, 80); assert.ok(end.vr <= 3.4);
+  assert.ok(Math.abs(S.faultGeometry(35, 135, 7, { strike: 0 }).length - S.faultLengthKm(7)) < 1e-9);
+  assert.equal(S.faultGeometry(35, 135, 7, null), null);
+});
+
+test('fault rupture: forward directivity, later main shaking, point quakes unchanged', () => {
+  const stations = [
+    { index: 0, lat: 35, lng: 136.0, country: 'JP' }, // 동쪽(파열이 향하는 쪽)
+    { index: 1, lat: 35, lng: 134.0, country: 'JP' }  // 서쪽(파열 반대편)
+  ];
+  const base = { id: 'x', lat: 35, lng: 135, mag: 7.5, depth: 10, t0: 0, seed: 7 };
+  const point = S.createQuake(base, stations);
+  const fault = S.createQuake({ ...base, fault: { strike: 90, length: 120, pos: 0, speed: 2.8 } }, stations);
+  assert.equal(point.tMain, null);
+  assert.ok(fault.tMain[0] >= fault.tS[0] && fault.tMain[1] >= fault.tS[1]);
+  assert.ok(fault.pgvS[0] > fault.pgvS[1] * 1.5, 'forward side is stronger');
+  // 시작점이 서쪽 끝이므로 동쪽 관측점은 단층이 가까워 점 근사보다 강하다
+  assert.ok(fault.pgvS[0] > point.pgvS[0]);
+  assert.ok(S.pgvAt(fault, 0, fault.tS[0] + 1) < S.pgvAt(fault, 0, fault.tMain[0] + 5), 'shaking builds up toward the main phase');
+});
+
+test('tsunami model: bigger, closer and shallower is higher; grades', () => {
+  assert.ok(S.tsunamiHeightM(8, 20, 100) > S.tsunamiHeightM(7, 20, 100));
+  assert.ok(S.tsunamiHeightM(8, 20, 100) > S.tsunamiHeightM(8, 20, 400));
+  assert.ok(S.tsunamiHeightM(8, 20, 100) > S.tsunamiHeightM(8, 70, 100));
+  assert.equal(S.tsunamiGrade(0.1), null); assert.equal(S.tsunamiGrade(0.5), 'Watch');
+  assert.equal(S.tsunamiGrade(1.5), 'Warning'); assert.equal(S.tsunamiGrade(5), 'MajorWarning');
+  assert.ok(S.canGenerateTsunami(7.2, 30)); assert.ok(!S.canGenerateTsunami(6.5, 10)); assert.ok(!S.canGenerateTsunami(8, 150));
+});

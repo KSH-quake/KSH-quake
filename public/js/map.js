@@ -128,8 +128,9 @@
         navigator.geolocation.getCurrentPosition(position => {
             const here = [position.coords.latitude, position.coords.longitude];
             if (typeof map === 'undefined' || !map) return;
-            userLocationMarker = L.circleMarker(here, { radius: 7, color: '#fff', weight: 2, fillColor: '#2f81f7', fillOpacity: 1, pane: 'markerPane' })
-                .bindTooltip('내 위치', { direction: 'top' }).addTo(map);
+            // 점(circleMarker)을 markerPane에 올리면 그 칸에 캔버스가 하나 더 생겨 지진계 점의 클릭을 가로챈다. DOM 마커로 그린다.
+            userLocationMarker = L.marker(here, { icon: L.divIcon({ className: 'ksh-user-dot', html: '<span></span>', iconSize: [18, 18], iconAnchor: [9, 9] }), keyboard: false, zIndexOffset: -500 })
+                .bindTooltip('내 위치', { direction: 'top', offset: [0, -8] }).addTo(map);
             window.KSH_USER_LOCATION = { lat: here[0], lng: here[1] };
             if (initialHold && window.KSH_AUTOZOOM && window.KSH_AUTOZOOM.enabled) map.setView(here, 7, { animate: false });
         }, () => { /* 거부·실패하면 기본 지도 위치를 그대로 둔다 */ }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 });

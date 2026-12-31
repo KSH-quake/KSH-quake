@@ -185,11 +185,11 @@ test('combined quakes: moment-summed magnitude, weighted depth, span', () => {
   assert.equal(S.combineQuakes([{ mag: 5.4, depth: 12, lat: 1, lng: 1 }]).mag, 5.4);
 });
 
-test('fault geometry: start point splits the line, rupture speed is capped below S', () => {
+test('fault geometry: start point splits the line, rupture speed is capped at MAX_RUPTURE_SPEED', () => {
   const mid = S.faultGeometry(35, 135, 7, { strike: 90, length: 100, pos: 50, speed: 2.8 });
   assert.ok(Math.abs(mid.back - 50) < 1e-9 && Math.abs(mid.fwd - 50) < 1e-9);
   assert.ok(mid.b[1] > 135 && mid.a[1] < 135 && Math.abs(mid.a[0] - 35) < 1e-6);
-  const end = S.faultGeometry(35, 135, 7, { strike: 0, length: 80, pos: 0, speed: 9 });
+  const end = S.faultGeometry(35, 135, 7, { strike: 0, length: 80, pos: 0, speed: 99 });
   assert.equal(end.back, 0); assert.equal(end.fwd, 80); assert.equal(end.vr, S.MAX_RUPTURE_SPEED);
   assert.ok(Math.abs(S.faultGeometry(35, 135, 7, { strike: 0 }).length - S.faultLengthKm(7)) < 1e-9);
   assert.equal(S.faultGeometry(35, 135, 7, null), null);
@@ -247,4 +247,15 @@ test('main shaking front: rhombus for slow rupture, tapering Mach wedge for supe
   assert.ok(widthAt(cone, 20) > widthAt(cone, 200) * 2, 'supershear: wedge narrowing toward the rupture tip');
   assert.ok(Math.max(...cone.pts.map(p => p[0])) > 200, 'extends along the fault');
   assert.equal(S.faultMainFrontKm(slow, 10, S.VS, 0.2).pts.length, 0);
+});
+
+test('supershear rupture: shaking is observed before the hypocentral S wave arrives', () => {
+  const stations = [{ index: 0, lat: 35, lng: 136.5, country: 'JP' }];
+  const base = { id: 'x', lat: 35, lng: 135, mag: 8, depth: 10, t0: 0, seed: 5 };
+  const q = S.createQuake({ ...base, fault: { strike: 90, length: 300, pos: 0, speed: 25 } }, stations);
+  assert.ok(q.tOnS[0] < q.tS[0], 'onset is earlier than the plain S arrival');
+  assert.ok(S.pgvAt(q, 0, (q.tOnS[0] + q.tS[0]) / 2) > 0, 'already shaking between the two');
+  const slow = S.createQuake({ ...base, fault: { strike: 90, length: 300, pos: 0, speed: 2.5 } }, stations);
+  assert.equal(slow.tOnS[0], slow.tS[0]);
+  assert.equal(S.faultGeometry(35, 135, 8, { speed: 99 }).vr, 30);
 });

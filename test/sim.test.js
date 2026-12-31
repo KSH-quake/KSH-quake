@@ -190,7 +190,7 @@ test('fault geometry: start point splits the line, rupture speed is capped below
   assert.ok(Math.abs(mid.back - 50) < 1e-9 && Math.abs(mid.fwd - 50) < 1e-9);
   assert.ok(mid.b[1] > 135 && mid.a[1] < 135 && Math.abs(mid.a[0] - 35) < 1e-6);
   const end = S.faultGeometry(35, 135, 7, { strike: 0, length: 80, pos: 0, speed: 9 });
-  assert.equal(end.back, 0); assert.equal(end.fwd, 80); assert.ok(end.vr <= 3.4);
+  assert.equal(end.back, 0); assert.equal(end.fwd, 80); assert.equal(end.vr, S.MAX_RUPTURE_SPEED);
   assert.ok(Math.abs(S.faultGeometry(35, 135, 7, { strike: 0 }).length - S.faultLengthKm(7)) < 1e-9);
   assert.equal(S.faultGeometry(35, 135, 7, null), null);
 });
@@ -218,4 +218,33 @@ test('tsunami model: bigger, closer and shallower is higher; grades', () => {
   assert.equal(S.tsunamiGrade(0.1), null); assert.equal(S.tsunamiGrade(0.5), 'Watch');
   assert.equal(S.tsunamiGrade(1.5), 'Warning'); assert.equal(S.tsunamiGrade(5), 'MajorWarning');
   assert.ok(S.canGenerateTsunami(7.2, 30)); assert.ok(!S.canGenerateTsunami(6.5, 10)); assert.ok(!S.canGenerateTsunami(8, 150));
+});
+
+test('stronger shaking lasts longer', () => {
+  const stations = [{ index: 0, lat: 35, lng: 135.3, country: 'JP' }, { index: 1, lat: 35, lng: 135.7, country: 'JP' }];
+  const q = S.createQuake({ id: 'x', lat: 35, lng: 135, mag: 7.5, depth: 10, t0: 0, seed: 3 }, stations);
+  assert.ok(S.intensityFromPgv(q.pgvS[0]) > S.intensityFromPgv(q.pgvS[1]));
+  assert.ok(q.tau[0] > q.tau[1], 'decay time grows with local intensity');
+  const weak = S.createQuake({ id: 'y', lat: 35, lng: 135, mag: 5, depth: 10, t0: 0, seed: 3 }, [stations[0]]);
+  assert.ok(q.dur[0] > weak.dur[0] && q.tau[0] > weak.tau[0]);
+});
+
+test('rise is smooth in log (intensity) domain', () => {
+  const stations = [{ index: 0, lat: 35, lng: 135.3, country: 'JP' }];
+  const q = S.createQuake({ id: 'x', lat: 35, lng: 135, mag: 7, depth: 10, t0: 0, seed: 3 }, stations);
+  const peak = S.intensityFromPgv(S.pgvAt(q, 0, q.tS[0] + 6));
+  const early = S.intensityFromPgv(S.pgvAt(q, 0, q.tS[0] + 0.3));
+  assert.ok(early < peak && early > peak - 6, 'starts a few intensity units below the peak, not at the noise floor');
+});
+
+test('main shaking front: rhombus for slow rupture, tapering Mach wedge for supershear', () => {
+  const widthAt = (f, u) => { let w = 0; f.pts.forEach(([x, y]) => { if (Math.abs(x - u) < 6) w = Math.max(w, Math.abs(y)); }); return w; };
+  const slow = S.faultGeometry(35, 135, 8, { strike: 90, length: 200, pos: 50, speed: 2.0 });
+  const a = S.faultMainFrontKm(slow, 10, S.VS, 60);
+  assert.ok(widthAt(a, 0) > widthAt(a, 90), 'subshear: widest near the middle');
+  const fast = S.faultGeometry(35, 135, 8, { strike: 90, length: 400, pos: 0, speed: 6.5 });
+  const cone = S.faultMainFrontKm(fast, 10, S.VS, 40);
+  assert.ok(widthAt(cone, 20) > widthAt(cone, 200) * 2, 'supershear: wedge narrowing toward the rupture tip');
+  assert.ok(Math.max(...cone.pts.map(p => p[0])) > 200, 'extends along the fault');
+  assert.equal(S.faultMainFrontKm(slow, 10, S.VS, 0.2).pts.length, 0);
 });

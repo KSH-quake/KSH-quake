@@ -436,10 +436,13 @@
 
     // ── 파형 포락선 ──
     const smoothstep = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+    // 진도는 PGV의 로그라서, 진동이 커지는 구간도 로그 영역에서 부드럽게(약 2자릿수 = 진도 5 정도에 걸쳐) 올라가게 한다.
+    const logRise = x => { const k = smoothstep(x); return k * Math.pow(10, -2 * (1 - k)); };
 
     // 한 지진의 관측점별 사전 계산: 거리, P·S 도달 시각, P·S 최대 진폭, 지속시간, 감쇠시간.
     // ── 단층 파열: 시작점(진원)에서 두 방향으로 파열이 퍼지는 선(단층)을 모델링한다 ──
     const DEFAULT_RUPTURE_SPEED = 2.8; // km/s (S파 속도의 약 80%)
+    const MAX_RUPTURE_SPEED = 7.0;     // S파(3.5)는 물론 P파(6.0)보다 빠른 파열도 고를 수 있다(초고속 파열)
     function faultLengthKm(mag) { return Math.pow(10, 0.59 * mag - 2.44); } // Wells & Coppersmith(1994) 지표 파열 길이 근사
     function kmPerDegree(lat) { return [111.32 * Math.cos(lat * Math.PI / 180), 110.574]; }
     function offsetLatLng(lat, lng, eastKm, northKm) { const [kx, ky] = kmPerDegree(lat); return [lat + northKm / ky, lng + eastKm / kx]; }
@@ -451,7 +454,7 @@
         const rad = (fault.strike || 0) * Math.PI / 180;
         const ux = Math.sin(rad); const uy = Math.cos(rad);
         const back = length * frac; const fwd = length - back;
-        const vr = Math.min(3.4, Math.max(0.5, fault.speed > 0 ? fault.speed : DEFAULT_RUPTURE_SPEED));
+        const vr = Math.min(MAX_RUPTURE_SPEED, Math.max(0.5, fault.speed > 0 ? fault.speed : DEFAULT_RUPTURE_SPEED));
         return { length, strike: fault.strike || 0, ux, uy, back, fwd, vr, a: offsetLatLng(lat, lng, -ux * back, -uy * back), b: offsetLatLng(lat, lng, ux * fwd, uy * fwd) };
     }
     // 단층선까지의 수평 최단거리(km)
@@ -462,6 +465,27 @@
         const t = ex * fg.ux + ny * fg.uy; const perp = -ex * fg.uy + ny * fg.ux;
         const tc = Math.min(fg.fwd, Math.max(-fg.back, t));
         return Math.hypot(t - tc, perp);
+    }
+
+    // 단층 파열 지진의 "센 진동 전선": 가장 가까운 단층 부분이 깨진 뒤 그곳에서 S파가 닿는 시각이 t 이하인 지표 범위의 경계.
+    // 단층선 좌표(u: 주향 방향, v: 직각 방향, km)로 돌려준다. 파열이 파동보다 느리면 단층을 감싼 마름모꼴,
+    // 파열이 파동보다 빠르면(초고속 파열) 파열 끝으로 갈수록 좁아지는 마하 원뿔(쐐기) 모양이 된다.
+    function faultMainFrontKm(fg, depthKm, c, t) {
+        const reach = fg.vr * t;
+        const lo0 = -Math.min(fg.back, reach); const hi0 = Math.min(fg.fwd, reach);
+        const horizontal = x => { const r = c * (t - Math.abs(x) / fg.vr); return r > depthKm ? Math.sqrt(r * r - depthKm * depthKm) : 0; };
+        const dLo = horizontal(lo0); const dHi = horizontal(hi0);
+        if (dLo <= 0 && dHi <= 0 && horizontal(0) <= 0) return { pts: [], extent: 0 };
+        const uMin = lo0 - dLo; const uMax = hi0 + dHi;
+        const M = 120; const top = []; let extent = 0;
+        for (let j = 0; j <= M; j += 1) {
+            const u = uMin + (uMax - uMin) * j / M;
+            const tc = Math.min(hi0, Math.max(lo0, u));
+            const d = horizontal(tc);
+            const v = Math.sqrt(Math.max(0, d * d - (u - tc) * (u - tc)));
+            top.push([u, v]); extent = Math.max(extent, Math.hypot(u, v));
+        }
+        return { pts: top.concat(top.slice().reverse().map(([u, v]) => [u, -v])), extent };
     }
 
     // ── 쓰나미(단순 모델) ──
@@ -513,17 +537,18 @@
                 rupture = Math.hypot(dmin, depth);
                 if (Math.abs(tc) > 1 && dmin > 1) {
                     const cosine = Math.sign(tc) * (along - tc) / dmin;
-                    directivity = Math.min(1.7, Math.max(0.6, Math.pow(1 / (1 - (fg.vr / VS) * cosine), 0.6)));
+                    directivity = Math.min(2.2, Math.max(0.6, Math.pow(1 / Math.max(0.15, Math.abs(1 - (fg.vr / VS) * cosine)), 0.6)));
                 }
-                let best = Infinity;
-                for (let k = 0; k <= 40; k += 1) { const x = -fg.back + fg.length * k / 40; const f = Math.abs(x) / fg.vr + Math.hypot(along - x, perp, depth) / VS; if (f < best) best = f; }
-                q.tMain[i] = Math.max(best, q.tS[i]);
+                // 가장 센 진동은 가장 가까운 단층 부분에서 오므로, 그 부분이 깨지는 시각 + 그곳에서 S파가 오는 시간이다.
+                q.tMain[i] = Math.max(Math.abs(tc) / fg.vr + rupture / VS, q.tS[i]);
             }
             const pgv = stationPgvS(mag, depth, hypo, rupture) * directivity * Math.pow(10, site + path);
             q.pgvS[i] = pgv;
             q.pgvP[i] = pgv * P_TO_S_AMPLITUDE * (0.85 + 0.3 * rng());
-            q.dur[i] = 2 + Math.pow(10, 0.4 * mag - 2.1) + 0.05 * hypo + (fg ? 0.5 * fg.length / fg.vr : 0);
-            q.tau[i] = 6 + 3 * Math.max(0, mag - 4) + 0.02 * hypo;
+            // 그 자리의 진도가 강할수록 흔들림이 오래간다(진도 1을 넘는 만큼 지속시간·감쇠시간이 늘어난다).
+            const durationBoost = Math.min(2.6, 1 + 0.22 * Math.max(0, intensityFromPgv(pgv) - 1));
+            q.dur[i] = (2 + Math.pow(10, 0.4 * mag - 2.1) + 0.05 * hypo + (fg ? 0.5 * fg.length / fg.vr : 0)) * durationBoost;
+            q.tau[i] = (6 + 3 * Math.max(0, mag - 4) + 0.02 * hypo) * durationBoost;
             q.phase[i] = rng() * 6.283;
             if (q.tP[i] < q.firstPT) { q.firstPT = q.tP[i]; q.firstPStation = i; }
             if (intensityFromPgv(q.pgvS[i]) >= -1) { q.relevant.push(i); if (epi > maxRel) maxRel = epi; }
@@ -542,11 +567,11 @@
         if (t < q.tP[i]) return 0;
         const dtP = t - q.tP[i];
         const tauP = 0.7 * (q.tS[i] - q.tP[i]) + 3;
-        const envP = smoothstep(dtP / 0.8) * Math.exp(-dtP / tauP);
+        const envP = logRise(dtP / 0.8) * Math.exp(-dtP / tauP);
         let value = q.pgvP[i] * envP;
         if (t >= q.tS[i]) {
             const dtS = t - q.tS[i];
-            const rise = smoothstep(dtS / (1.2 + 0.02 * q.hypo[i]));
+            const rise = logRise(dtS / (1.2 + 0.02 * q.hypo[i]));
             // 단층 파열 지진: S파가 먼저 약하게 닿고, 가까운 단층 부분의 진동이 도착하는 때(tMain)에 가장 세진다.
             const main = q.tMain ? q.tMain[i] : q.tS[i];
             const dtM = Math.max(0, t - main);
@@ -635,7 +660,7 @@
     }
 
     const api = {
-        combineQuakes, faultLengthKm, faultGeometry, faultDistanceKm, offsetLatLng, kmPerDegree, DEFAULT_RUPTURE_SPEED, TSUNAMI_SPEED, canGenerateTsunami, tsunamiHeightM, tsunamiGrade, VP, VS, P_TO_S_AMPLITUDE, SURFACE_AMPLIFICATION, INFO, STAGE_NAMES, ALERT_REPORT_GAP, ALERT_FINAL_REPORT,
+        combineQuakes, faultLengthKm, faultGeometry, faultMainFrontKm, MAX_RUPTURE_SPEED, faultDistanceKm, offsetLatLng, kmPerDegree, DEFAULT_RUPTURE_SPEED, TSUNAMI_SPEED, canGenerateTsunami, tsunamiHeightM, tsunamiGrade, VP, VS, P_TO_S_AMPLITUDE, SURFACE_AMPLIFICATION, INFO, STAGE_NAMES, ALERT_REPORT_GAP, ALERT_FINAL_REPORT,
         LEVEL_ORDER, LEVEL_KOREAN, LEVEL_COLORS, DIM_ANCHORS, JAPAN_INTENSITY_ANCHORS,
         haversineKm, hypocentralKm, surfaceRadiusKm, stationPgvS, intensityFromPgv, pgvFromIntensity, jmaLabel,
         colourForIntensity, stationColor, KOREA_DIM_ANCHORS, mmiFromPgv, koreaScale, stationValue, colorFor, mulberry32, gaussian, noiseRange, rollNoiseTarget, effectiveNoiseRange, stepNoise, displayIntensity,
@@ -933,7 +958,8 @@
         if (q.fault) {
             q.faultBase = L.polyline([q.fault.a, q.fault.b], { color: '#ffd166', weight: 2, dashArray: '4 5', opacity: 0.8, interactive: false });
             q.faultRupt = L.polyline([[q.lat, q.lng], [q.lat, q.lng]], { color: '#ff3b30', weight: 5, opacity: 0.95, interactive: false });
-            waveLayer.addLayer(q.faultBase); waveLayer.addLayer(q.faultRupt);
+            q.waveM = L.polygon([[q.lat, q.lng]], { color: '#ff3b30', weight: 3, fillColor: '#ff3b30', fillOpacity: 0.16, interactive: false });
+            waveLayer.addLayer(q.waveM); waveLayer.addLayer(q.faultBase); waveLayer.addLayer(q.faultRupt);
         }
         const host = findHost(slot.lat, slot.lng);
         if (host) {
@@ -1372,10 +1398,17 @@
     function updateWaves() {
         quakes.forEach(q => {
             if (q.waveT) { const tt = simT - q.t0; if (tt > 5400) { waveLayer.removeLayer(q.waveT); q.waveT = null; } else q.waveT.setRadius(Math.max(1, S.TSUNAMI_SPEED * 1000 * tt)); }
-            if (q.ended) { if (q.waveP) { waveLayer.removeLayer(q.waveP); waveLayer.removeLayer(q.waveS); q.waveP = q.waveS = null; } if (q.faultBase) { waveLayer.removeLayer(q.faultBase); waveLayer.removeLayer(q.faultRupt); q.faultBase = q.faultRupt = null; } return; }
+            if (q.ended) { if (q.waveP) { waveLayer.removeLayer(q.waveP); waveLayer.removeLayer(q.waveS); q.waveP = q.waveS = null; } if (q.faultBase) { waveLayer.removeLayer(q.faultBase); waveLayer.removeLayer(q.faultRupt); waveLayer.removeLayer(q.waveM); q.faultBase = q.faultRupt = q.waveM = null; } return; }
             const t = simT - q.t0;
             const pr = Math.min(S.surfaceRadiusKm(S.VP, t, q.depth), q.maxRadiusKm);
             const sr = Math.min(S.surfaceRadiusKm(S.VS, t, q.depth), q.maxRadiusKm);
+            if (q.waveM) {
+                // 센 진동 전선(단층 파열): 가까운 단층 부분이 깨진 뒤 S파가 닿은 범위. 단층을 따라 길쭉하고, 초고속 파열이면 마하 원뿔이 된다.
+                const f = S.faultMainFrontKm(q.fault, q.depth, S.VS, t);
+                const done = f.extent >= q.maxRadiusKm + q.fault.length * 0.5;
+                q.waveM.setLatLngs(f.pts.length && !done ? f.pts.map(([u, v]) => S.offsetLatLng(q.lat, q.lng, u * q.fault.ux - v * q.fault.uy, u * q.fault.uy + v * q.fault.ux)) : [[q.lat, q.lng]]);
+                q.waveM.setStyle({ opacity: done ? 0 : 1, fillOpacity: done ? 0 : 0.16 });
+            }
             if (q.waveP) { q.waveP.setRadius(Math.max(1, pr * 1000)); q.waveP.setStyle({ opacity: pr >= q.maxRadiusKm ? 0 : 0.9, fillOpacity: pr >= q.maxRadiusKm ? 0 : 0.05 }); }
             if (q.faultRupt) {
                 // 파열 전선: 시작점에서 양쪽으로 파열속도로 번져 나간다
@@ -1567,8 +1600,8 @@
                     <label class="field">주향(°, 북=0)<input data-f="strike" type="number" step="1" min="0" max="359" value="${slot.strike}"></label>
                     <label class="field">길이(km, 0=자동)<input data-f="flen" type="number" step="1" min="0" max="1500" value="${slot.flen}"></label>
                     <label class="field">시작점 위치(%)<input data-f="fpos" type="number" step="5" min="0" max="100" value="${slot.fpos}" title="0 = 단층의 한쪽 끝, 50 = 가운데, 100 = 반대쪽 끝"></label>
-                    <label class="field">파열속도(km/s)<input data-f="fspeed" type="number" step="0.1" min="0.5" max="3.4" value="${slot.fspeed}"></label>
-                    <div class="sim-note" style="grid-column:1/-1;margin:0">자동 길이 ${S.faultLengthKm(slot.mag).toFixed(0)}km · 시작점에서 양쪽으로 파열이 퍼집니다. 파열이 향하는 쪽 진동이 더 세고 길게 이어집니다.</div>
+                    <label class="field">파열속도(km/s)<input data-f="fspeed" type="number" step="0.1" min="0.5" max="7" value="${slot.fspeed}" title="S파 3.5 · P파 6.0 km/s보다 크면 초고속 파열"></label>
+                    <div class="sim-note" style="grid-column:1/-1;margin:0">자동 길이 ${S.faultLengthKm(slot.mag).toFixed(0)}km · 시작점에서 양쪽으로 파열이 퍼집니다. 파열이 향하는 쪽 진동이 더 세고 길게 이어집니다. ${slot.fspeed > 3.5 ? `파열속도가 ${slot.fspeed > 6 ? 'P파·S파보다' : 'S파보다'} 빨라 파면이 마하 원뿔 모양이 됩니다.` : ''}</div>
                 </div>` : ''}
                 <div class="link-row">함께 발생:${slots.map((_, other) => other === index ? '' : `<label><input type="checkbox" data-link="${other}" ${slot.links.includes(other) ? 'checked' : ''}>${SLOT_KEYS[other]}</label>`).join('')}</div>
             </div>`).join('') + '<div class="sim-note">숫자 버튼을 누르면 그 슬롯 설정대로 지진이 발생합니다. “함께 발생”을 고르면 눌렀을 때 선택한 슬롯도 같이(각자의 지연 시간 뒤) 발생합니다. 지도의 핀은 끌어서 옮길 수 있고, 설정은 이 브라우저에 저장됩니다.</div>';
@@ -1606,7 +1639,7 @@
                 else if (key === 'strike') slot.strike = ((value % 360) + 360) % 360;
                 else if (key === 'flen') slot.flen = Math.max(0, Math.min(1500, value));
                 else if (key === 'fpos') slot.fpos = Math.max(0, Math.min(100, value));
-                else if (key === 'fspeed') slot.fspeed = Math.max(0.5, Math.min(3.4, value));
+                else if (key === 'fspeed') slot.fspeed = Math.max(0.5, Math.min(7, value));
             }
         }
         saveSlots(); drawSlotPins(); renderDock(); renderSlotsForce();
@@ -1666,9 +1699,10 @@
                 <li>한국은 기상청 방식으로 발표합니다: 한국 관측점에서 진도 Ⅱ 이상이 관측되면 약 45초 뒤 지진정보(규모·위치·시·도별 최대진도, 관측에 따라 보 갱신), 그 90초 뒤 진도정보(시·군·구별 최종 최대진도, MMI 로마 숫자)를 냅니다. 한국 관측점 마커도 MMI(Ⅱ 이상)로 표시합니다.</li>
                 <li>가상 긴급 지진 속보는 일본 기준(일본 관측점 진도 3 이상 또는 규모 4.0 이상)과 한국 기준(한국 관측점 진도 2 이상)이 각각 발령됩니다.</li>
                 <li>진원과 관측점의 거리는 지구 표면의 실제 거리(하버사인)에 깊이를 더한 직선 거리입니다.</li>
-                <li>단층 파열: 슬롯에서 “단층 파열 사용”을 켜면 좌표가 시작점이 되고, 주향·길이(자동은 규모로 계산)·시작점 위치(선의 어느 지점인지, 가운데도 가능)·파열속도(0.5~3.4km/s)에 따라 파열이 양쪽으로 번집니다. 관측점 진도는 점이 아니라 단층선까지의 거리로 계산하고, 파열이 향하는 쪽이 더 세며(방향성), 가장 센 진동은 가까운 단층 부분의 진동이 닿을 때 나타납니다. 지도에 노란 점선(단층)과 빨간 선(파열이 번진 구간)이 보입니다.</li>
+                <li>단층 파열: 슬롯에서 “단층 파열 사용”을 켜면 좌표가 시작점이 되고, 주향·길이(자동은 규모로 계산)·시작점 위치(선의 어느 지점인지, 가운데도 가능)·파열속도(0.5~7km/s, S파 3.5·P파 6.0보다 빠른 초고속 파열도 가능)에 따라 파열이 양쪽으로 번집니다. 지도에는 진원에서 퍼지는 P·S파 원 외에, 가까운 단층 부분의 센 진동이 닿은 범위(빨간 면)가 단층을 따라 퍼지고, 파열이 S파보다 빠르면 끝으로 갈수록 좁아지는 마하 원뿔(쐐기) 모양이 됩니다. 관측점 진도는 점이 아니라 단층선까지의 거리로 계산하고, 파열이 향하는 쪽이 더 세며(방향성), 가장 센 진동은 가까운 단층 부분의 진동이 닿을 때 나타납니다. 지도에 노란 점선(단층)과 빨간 선(파열이 번진 구간)이 보입니다.</li>
                 <li>P파 6.0km/s, S파 3.5km/s(지각 평균). 지도의 점선 원은 P파, 실선 원은 S파가 지표에 닿은 범위입니다. 깊은 지진은 파가 지표에 닿기까지 시간이 걸립니다.</li>
                 <li>S파 세기는 사·미도리카와(1999)의 거리감쇠식(규모·깊이·거리 반영), 진도는 PGV에서 계측진도로 바꾸는 근사식으로 계산합니다. P파는 S파의 약 28% 진폭(진도로 약 1.4 낮음)입니다.</li>
+                <li>진도가 강한 곳일수록 흔들림이 오래갑니다(진도 1을 넘는 만큼 지속시간·감쇠시간이 늘어 최대 약 2.6배). 진동이 커지고 작아지는 모양은 진도(=PGV의 로그)에서 매끄럽게 이어지도록 로그 영역에서 계산합니다.</li>
                 <li>관측점마다 지반 증폭(고정)과 경로 차이(지진마다)가 달라 같은 거리여도 진도가 다릅니다. 파가 지나간 뒤에는 시간에 따라 서서히 줄어듭니다.</li>
                 <li>노이즈: 일본·대만 -3~-1, 도쿄도 -2~+0.3, 한국은 보정 없음(너무 거칠어 범위의 가운데 절반 안에서만 흔들리게 했습니다). 지진이 발생할 때마다 새로 정해지며, 화면에는 음수 진도를 0으로 보여 줍니다.</li>
                 <li>가상 긴급 지진 속보는 일본 관측점에서 진도 3 이상이 관측될 때, 또는 규모 4.0 이상 지진의 P파를 가장 가까운 관측점이 잡고 약 3초 뒤에 발령합니다. 보를 거듭할수록 추정 규모·깊이가 실제 값에 가까워집니다.</li>

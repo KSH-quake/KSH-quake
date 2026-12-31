@@ -70,7 +70,8 @@
         .eew-card.ended .eew-meta, .eew-card.ended .eew-int small { color: var(--muted); }
         .eew-foot { display: flex; justify-content: space-between; gap: 6px; padding: 3px 8px; border-top: 1px solid rgba(255,255,255,.14); font-size: .58rem; color: #f2c6cd; }
         .eew-card.ended .eew-foot { color: var(--muted); border-color: var(--border); }
-        #eew-stack { max-height: calc(100% - 150px); overflow-y: auto; }
+        #eew-stack { max-height: calc(100% - 150px); overflow-y: auto; grid-auto-rows: max-content; align-content: start; }
+        .eew-card { min-height: max-content; }
         .eew-note { padding: 0 8px 5px; font-size: .56rem; color: #f6b8c1; }
         .eew-card.ended .eew-note { color: var(--muted); }
 
@@ -507,16 +508,37 @@
     function faultLengthKm(mag) { return Math.pow(10, 0.59 * mag - 2.44); } // Wells & Coppersmith(1994) 지표 파열 길이 근사
     function kmPerDegree(lat) { return [111.32 * Math.cos(lat * Math.PI / 180), 110.574]; }
     function offsetLatLng(lat, lng, eastKm, northKm) { const [kx, ky] = kmPerDegree(lat); return [lat + northKm / ky, lng + eastKm / kx]; }
+    // 진원을 중심으로 한 방위등거리 도법(km): 중심에서의 거리는 실제 지표 거리와 같다. 규모가 큰 지진의 먼 곳도 정확히 맞는다.
+    const DEG = Math.PI / 180;
+    function aeqdXY(lat0, lng0, lat, lng) {
+        const p0 = lat0 * DEG; const p = lat * DEG; const dl = (((lng - lng0 + 540) % 360) - 180) * DEG;
+        const cosc = Math.sin(p0) * Math.sin(p) + Math.cos(p0) * Math.cos(p) * Math.cos(dl);
+        const c = Math.acos(Math.max(-1, Math.min(1, cosc)));
+        const k = c < 1e-9 ? 1 : c / Math.sin(c);
+        return [EARTH_RADIUS_KM * k * Math.cos(p) * Math.sin(dl), EARTH_RADIUS_KM * k * (Math.cos(p0) * Math.sin(p) - Math.sin(p0) * Math.cos(p) * Math.cos(dl))];
+    }
+    function aeqdLatLng(lat0, lng0, x, y) {
+        const rho = Math.hypot(x, y) / EARTH_RADIUS_KM; if (rho < 1e-12) return [lat0, lng0];
+        const p0 = lat0 * DEG; const sc = Math.sin(rho); const cc = Math.cos(rho); const xr = x / EARTH_RADIUS_KM; const yr = y / EARTH_RADIUS_KM;
+        const lat = Math.asin(Math.max(-1, Math.min(1, cc * Math.sin(p0) + yr * sc * Math.cos(p0) / rho)));
+        const lng = lng0 + Math.atan2(xr * sc, rho * Math.cos(p0) * cc - yr * Math.sin(p0) * sc) / DEG;
+        return [lat / DEG, lng];
+    }
+    // 지표 거리 rKm인 점들을 이은 원(실제 지구 위의 원). 경도는 중심 기준으로 이어진 값.
+    function geoCircle(lat, lng, rKm, n) {
+        const out = []; const count = n || 120;
+        for (let k = 0; k < count; k += 1) { const a = 2 * Math.PI * k / count; out.push(aeqdLatLng(lat, lng, rKm * Math.cos(a), rKm * Math.sin(a))); }
+        return out;
+    }
     // fault = { points: [[lat,lng],...](2점 이상, 이 점들을 지나는 부드러운 곡선), speed(km/s) }
     //      또는 옛 형식 { strike(도, 북=0 동=90), length(km, 0이면 규모로 자동), pos(0~100: 한쪽 끝에서 시작점까지의 위치 %), speed }
     // 모든 좌표는 진원을 원점으로 한 동쪽(x)·북쪽(y) km 평면에서 계산한다.
     function faultGeometry(lat, lng, mag, fault) {
         if (!fault) return null;
         const vr = Math.min(MAX_RUPTURE_SPEED, Math.max(0.5, fault.speed > 0 ? fault.speed : DEFAULT_RUPTURE_SPEED));
-        const [kx, ky] = kmPerDegree(lat);
         let ctrl;
         if (Array.isArray(fault.points) && fault.points.length >= 2) {
-            ctrl = fault.points.map(([la, ln]) => [(ln - lng) * kx, (la - lat) * ky]);
+            ctrl = fault.points.map(([la, ln]) => aeqdXY(lat, lng, la, ln));
         } else {
             const length = fault.length > 0 ? fault.length : faultLengthKm(mag);
             const frac = Math.min(1, Math.max(0, (Number.isFinite(fault.pos) ? fault.pos : 50) / 100));
@@ -542,13 +564,16 @@
         const fg = { length, vr, pts, back: 0, fwd: 0, s0: 0, a: null, b: null, path: null, ctrl };
         const near = nearestOnFault(fg, 0, 0);
         fg.s0 = near.s; fg.back = near.s; fg.fwd = length - near.s;
-        const ll = p => offsetLatLng(lat, lng, p.x, p.y);
+        const ll = p => aeqdLatLng(lat, lng, p.x, p.y);
+        fg.reachR = pts.reduce((m, p) => Math.max(m, Math.hypot(p.x, p.y)), 0);
+        const stride = Math.max(1, Math.ceil(pts.length / 40));
+        fg.cpts = pts.filter((p, i) => i % stride === 0 || i === pts.length - 1);
         fg.a = ll(pts[0]); fg.b = ll(pts[pts.length - 1]); fg.path = pts.map(ll);
         return fg;
     }
     // 평면(km) 점 (x,y)에서 단층 곡선까지 가장 가까운 점: 거리 d, 곡선 위 위치 s, 그 점 px,py와 진행 방향 tx,ty
-    function nearestOnFault(fg, x, y) {
-        const pts = fg.pts; let best = null;
+    function nearestOnFault(fg, x, y, coarse) {
+        const pts = coarse ? fg.cpts : fg.pts; let best = null;
         for (let i = 0; i < pts.length - 1; i += 1) {
             const a = pts[i]; const b = pts[i + 1];
             const dx = b.x - a.x; const dy = b.y - a.y; const l2 = dx * dx + dy * dy;
@@ -574,29 +599,29 @@
     function faultRupturedLatLngs(fg, lat, lng, t) {
         const reach = fg.vr * t;
         const lo = Math.max(0, fg.s0 - reach); const hi = Math.min(fg.length, fg.s0 + reach);
-        const out = []; const add = s => { const p = pointAtArc(fg, s); out.push(offsetLatLng(lat, lng, p.x, p.y)); };
+        const out = []; const add = s => { const p = pointAtArc(fg, s); out.push(aeqdLatLng(lat, lng, p.x, p.y)); };
         add(lo);
-        fg.pts.forEach(p => { if (p.s > lo && p.s < hi) out.push(offsetLatLng(lat, lng, p.x, p.y)); });
+        fg.pts.forEach(p => { if (p.s > lo && p.s < hi) out.push(aeqdLatLng(lat, lng, p.x, p.y)); });
         add(hi);
         return out;
     }
     // 단층선까지의 수평 최단거리(km)
     function faultDistanceKm(q, lat, lng) {
         const fg = q.fault; if (!fg) return haversineKm(q.lat, q.lng, lat, lng);
-        const [kx, ky] = kmPerDegree(q.lat);
-        return nearestOnFault(fg, (lng - q.lng) * kx, (lat - q.lat) * ky).d;
+        const [x, y] = aeqdXY(q.lat, q.lng, lat, lng);
+        return nearestOnFault(fg, x, y).d;
     }
     // 점 (lat,lng)을 곡선(조절점 위경도 목록) 위의 가장 가까운 점으로 붙인다
     function faultSnap(points, lat, lng) {
         const fg = faultGeometry(lat, lng, 6, { points, speed: 2.8 });
         const p = pointAtArc(fg, fg.s0);
-        return offsetLatLng(lat, lng, p.x, p.y);
+        return aeqdLatLng(lat, lng, p.x, p.y);
     }
     // 기본 곡선: 규모에 맞는 길이의 직선(조절점 3개)
     function defaultFaultPoints(lat, lng, mag, strike, pos) {
         const length = faultLengthKm(mag); const frac = Math.min(1, Math.max(0, (Number.isFinite(pos) ? pos : 50) / 100));
         const rad = (strike || 0) * Math.PI / 180; const ux = Math.sin(rad); const uy = Math.cos(rad);
-        const at = f => offsetLatLng(lat, lng, ux * length * (f - frac), uy * length * (f - frac));
+        const at = f => aeqdLatLng(lat, lng, ux * length * (f - frac), uy * length * (f - frac));
         return [at(0), [lat, lng], at(1)];
     }
 
@@ -604,28 +629,22 @@
     // 진원 기준 평면 좌표(x 동쪽, y 북쪽, km)로 돌려준다. 파열이 파동보다 느리면 단층을 감싼 둥근 모양,
     // 파열이 파동보다 빠르면(초고속 파열) 파열 끝으로 갈수록 좁아지는 마하 원뿔(쐐기) 모양이 된다. 곡선 단층이면 곡선을 따라 휜다.
     function faultMainFrontKm(fg, depthKm, c, t) {
-        const reach = fg.vr * t;
-        const lo = Math.max(0, fg.s0 - reach); const hi = Math.min(fg.length, fg.s0 + reach);
-        const horizontal = s => { const r = c * (t - Math.abs(s - fg.s0) / fg.vr); return r > depthKm ? Math.sqrt(r * r - depthKm * depthKm) : 0; };
-        if (horizontal(fg.s0) <= 0 && horizontal(lo) <= 0 && horizontal(hi) <= 0) return { pts: [], extent: 0 };
-        const M = 80; const samples = [];
-        for (let j = 0; j <= M; j += 1) {
-            const s = lo + (hi - lo) * j / M; const p = pointAtArc(fg, s);
-            samples.push({ x: p.x, y: p.y, tx: p.tx, ty: p.ty, r: horizontal(s) });
+        // 지표 한 점 (x,y)에 가장 센 진동이 닿는 시각 = 가까운 단층 부분이 깨지는 시각 + 거기서 S(또는 P)파가 오는 시간
+        const arrival = (x, y) => { const n = nearestOnFault(fg, x, y, true); return Math.abs(n.s - fg.s0) / fg.vr + Math.hypot(n.d, depthKm) / c; };
+        if (arrival(0, 0) > t) return { pts: [], extent: 0 };
+        // 진원에서 사방으로 뻗는 반직선마다 "t 안에 닿는" 가장 먼 곳을 찾는다. 곡선 단층·겹침에서도 꼬이지 않는 둥근 윤곽이 나온다.
+        const arm = Math.max(fg.s0, fg.length - fg.s0);
+        const R = Math.min(fg.reachR + c * t, Math.min(fg.vr * t, arm) + c * t) + 5;
+        const N = 200; const steps = 48; const pts = []; let extent = 0;
+        for (let k = 0; k < N; k += 1) {
+            const a = 2 * Math.PI * k / N; const ca = Math.cos(a); const sa = Math.sin(a);
+            let best = 0;
+            for (let j = 1; j <= steps; j += 1) { const r = R * j / steps; if (arrival(r * ca, r * sa) <= t) best = r; }
+            if (best < R) { let lo = best; let hi = Math.min(R, best + R / steps); for (let it = 0; it < 7; it += 1) { const mid = (lo + hi) / 2; if (arrival(mid * ca, mid * sa) <= t) lo = mid; else hi = mid; } best = lo; }
+            pts.push([best * ca, best * sa]); if (best > extent) extent = best;
         }
-        const left = samples.map(p => [p.x - p.ty * p.r, p.y + p.tx * p.r]);
-        const right = samples.map(p => [p.x + p.ty * p.r, p.y - p.tx * p.r]).reverse();
-        const cap = (p, from, to) => { // p 중심 반원: 접선 T·법선 N 기준 각도 from→to
-            const out = []; const K = 14;
-            for (let k = 1; k < K; k += 1) { const a = from + (to - from) * k / K; out.push([p.x + p.r * (Math.cos(a) * p.tx - Math.sin(a) * p.ty), p.y + p.r * (Math.cos(a) * p.ty + Math.sin(a) * p.tx)]); }
-            return out;
-        };
-        const first = samples[0]; const last = samples[samples.length - 1];
-        const pts = left.concat(cap(last, Math.PI / 2, -Math.PI / 2), right, cap(first, -Math.PI / 2, -3 * Math.PI / 2));
-        let extent = 0; pts.forEach(([x, y]) => { extent = Math.max(extent, Math.hypot(x, y)); });
         return { pts, extent };
     }
-
 
     // ── 여진: 큰 지진(M5.5+) 뒤에 베이스 법칙·오모리 법칙을 따르는 작은 지진열 ──
     // 가장 큰 여진 ≈ 본진 −1.2, 규모 분포는 b=1 구텐베르크-리히터, 발생 시각은 오모리(1/(t+c)).
@@ -761,8 +780,7 @@
         let rupture; let directivity = 1;
         if (fg) {
             // 단층선까지의 거리, 파열이 관측점 쪽으로 오는 정도(방향성), 가장 센 진동이 닿는 시각을 계산한다.
-            const [kx, ky] = kmPerDegree(lat);
-            const ex = (s.lng - lng) * kx; const ny = (s.lat - lat) * ky;
+            const [ex, ny] = aeqdXY(lat, lng, s.lat, s.lng);
             const near = nearestOnFault(fg, ex, ny);
             const sep = near.s - fg.s0; const dmin = near.d;
             rupture = Math.hypot(dmin, depth);
@@ -942,7 +960,7 @@
     }
 
     const api = {
-        combineQuakes, topoToPolygons, makeLandMask, landAt, lassoStations, inLasso, usesMmi, isCustom, pgvFromNoise, extendQuake, remapQuake, generateAftershocks, faultLengthKm, faultGeometry, nearestOnFault, pointAtArc, faultRupturedLatLngs, faultSnap, defaultFaultPoints, faultMainFrontKm, MAX_RUPTURE_SPEED, faultDistanceKm, offsetLatLng, kmPerDegree, DEFAULT_RUPTURE_SPEED, TSUNAMI_SPEED, canGenerateTsunami, tsunamiHeightM, tsunamiGrade, VP, VS, P_TO_S_AMPLITUDE, SURFACE_AMPLIFICATION, INFO, STAGE_NAMES, ALERT_REPORT_GAP, ALERT_FINAL_REPORT,
+        combineQuakes, aeqdXY, aeqdLatLng, geoCircle, topoToPolygons, makeLandMask, landAt, lassoStations, inLasso, usesMmi, isCustom, pgvFromNoise, extendQuake, remapQuake, generateAftershocks, faultLengthKm, faultGeometry, nearestOnFault, pointAtArc, faultRupturedLatLngs, faultSnap, defaultFaultPoints, faultMainFrontKm, MAX_RUPTURE_SPEED, faultDistanceKm, offsetLatLng, kmPerDegree, DEFAULT_RUPTURE_SPEED, TSUNAMI_SPEED, canGenerateTsunami, tsunamiHeightM, tsunamiGrade, VP, VS, P_TO_S_AMPLITUDE, SURFACE_AMPLIFICATION, INFO, STAGE_NAMES, ALERT_REPORT_GAP, ALERT_FINAL_REPORT,
         LEVEL_ORDER, LEVEL_KOREAN, LEVEL_COLORS, DIM_ANCHORS, JAPAN_INTENSITY_ANCHORS,
         haversineKm, hypocentralKm, surfaceRadiusKm, stationPgvS, intensityFromPgv, pgvFromIntensity, jmaLabel,
         colourForIntensity, stationColor, KOREA_DIM_ANCHORS, mmiFromPgv, koreaScale, stationValue, colorFor, mulberry32, gaussian, noiseRange, rollNoiseTarget, effectiveNoiseRange, stepNoise, displayIntensity,
@@ -1294,12 +1312,12 @@
         q.info.jpDoneAt = jpDoneOf(q);
         q.kr = { firstAt: null, infoAt: null, finalAt: null, rev: 0, snap: null, sig: '', checkedAt: -9, doneAt: krDoneOf(q) };
         q.tsunami = null; q.tsunamiN = -1;
-        q.waveP = L.circle([q.lat, q.lng], { radius: 1, color: '#7cc4ff', weight: 2, dashArray: '6 6', fillColor: '#7cc4ff', fillOpacity: 0.05, interactive: false });
-        q.waveS = L.circle([q.lat, q.lng], { radius: 1, color: '#ffb347', weight: 3, fillColor: '#ff7a45', fillOpacity: 0.07, interactive: false });
+        q.waveP = L.polygon(S.geoCircle(q.lat, q.lng, 1), { color: '#7cc4ff', weight: 2, dashArray: '6 6', fillColor: '#7cc4ff', fillOpacity: 0.05, interactive: false });
+        q.waveS = L.polygon(S.geoCircle(q.lat, q.lng, 1), { color: '#ffb347', weight: 3, fillColor: '#ff7a45', fillOpacity: 0.07, interactive: false });
         q.epiMarker = L.marker([q.lat, q.lng], { icon: L.divIcon({ className: '', html: '<div class="epi-x">✕</div>', iconSize: [0, 0] }), interactive: false, zIndexOffset: 2000 });
         waveLayer.addLayer(q.waveP); waveLayer.addLayer(q.waveS); epiLayer.addLayer(q.epiMarker);
         if (S.canGenerateTsunami(q.mag, q.depth) && !isLand(q.lat, q.lng)) {
-            q.waveT = L.circle([q.lat, q.lng], { radius: 1, color: '#4dd0e1', weight: 2, dashArray: '2 7', fill: false, interactive: false });
+            q.waveT = L.polygon(S.geoCircle(q.lat, q.lng, 1), { color: '#4dd0e1', weight: 2, dashArray: '2 7', fill: false, interactive: false });
             waveLayer.addLayer(q.waveT);
         }
         if (q.fault) {
@@ -1795,29 +1813,33 @@
 
     function updateWaves() {
         quakes.forEach(q => {
-            if (q.waveT) { const tt = simT - q.t0; if (tt > 5400) { waveLayer.removeLayer(q.waveT); q.waveT = null; } else q.waveT.setRadius(Math.max(1, S.TSUNAMI_SPEED * 1000 * tt)); }
+            if (q.waveT) { const tt = simT - q.t0; if (tt > 5400) { waveLayer.removeLayer(q.waveT); q.waveT = null; } else q.waveT.setLatLngs(S.geoCircle(q.lat, q.lng, Math.max(1, S.TSUNAMI_SPEED * tt))); }
             if (q.ended) { if (q.waveP) { waveLayer.removeLayer(q.waveP); waveLayer.removeLayer(q.waveS); q.waveP = q.waveS = null; } if (q.faultBase) { waveLayer.removeLayer(q.faultBase); waveLayer.removeLayer(q.faultRupt); waveLayer.removeLayer(q.waveM); if (q.waveMP) waveLayer.removeLayer(q.waveMP); q.faultBase = q.faultRupt = q.waveM = q.waveMP = null; } return; }
             const t = simT - q.t0;
             const pr = Math.min(S.surfaceRadiusKm(S.VP, t, q.depth), q.maxRadiusKm);
             const sr = Math.min(S.surfaceRadiusKm(S.VS, t, q.depth), q.maxRadiusKm);
             if (q.waveM) {
                 // 센 진동 전선(단층 파열): 가까운 단층 부분이 깨진 뒤 S파가 닿은 범위. 단층을 따라 길쭉하고, 초고속 파열이면 마하 원뿔이 된다.
-                const f = S.faultMainFrontKm(q.fault, q.depth, S.VS, t);
-                const done = f.extent >= q.maxRadiusKm + q.fault.length * 0.5;
-                q.waveM.setLatLngs(f.pts.length && !done ? f.pts.map(([x, y]) => S.offsetLatLng(q.lat, q.lng, x, y)) : [[q.lat, q.lng]]);
-                q.waveM.setStyle({ opacity: done ? 0 : 1, fillOpacity: done ? 0 : 0.16 });
+                const nowMs = performance.now();
+                if (!q.frontAt || nowMs - q.frontAt > 130 || paused) {
+                    q.frontAt = nowMs;
+                    const f = S.faultMainFrontKm(q.fault, q.depth, S.VS, t);
+                    q.frontDoneS = f.extent >= q.maxRadiusKm + q.fault.length * 0.5;
+                    q.waveM.setLatLngs(f.pts.length && !q.frontDoneS ? f.pts.map(([x, y]) => S.aeqdLatLng(q.lat, q.lng, x, y)) : [[q.lat, q.lng]]);
+                    q.waveM.setStyle({ opacity: q.frontDoneS ? 0 : 1, fillOpacity: q.frontDoneS ? 0 : 0.1 });
                 // P파도 같은 방식: 단층에서 깨진 부분마다 P파가 퍼져 만든 앞면(파랑)
-                const fp = S.faultMainFrontKm(q.fault, q.depth, S.VP, t);
-                const doneP = fp.extent >= q.maxRadiusKm + q.fault.length * 0.5;
-                q.waveMP.setLatLngs(fp.pts.length && !doneP ? fp.pts.map(([x, y]) => S.offsetLatLng(q.lat, q.lng, x, y)) : [[q.lat, q.lng]]);
-                q.waveMP.setStyle({ opacity: doneP ? 0 : 0.9, fillOpacity: doneP ? 0 : 0.05 });
+                    const fp = S.faultMainFrontKm(q.fault, q.depth, S.VP, t);
+                    const doneP = fp.extent >= q.maxRadiusKm + q.fault.length * 0.5;
+                    q.waveMP.setLatLngs(fp.pts.length && !doneP ? fp.pts.map(([x, y]) => S.aeqdLatLng(q.lat, q.lng, x, y)) : [[q.lat, q.lng]]);
+                    q.waveMP.setStyle({ opacity: doneP ? 0 : 0.9, fillOpacity: doneP ? 0 : 0.04 });
+                }
             }
-            if (q.waveP) { q.waveP.setRadius(Math.max(1, pr * 1000)); q.waveP.setStyle({ opacity: pr >= q.maxRadiusKm ? 0 : 0.9, fillOpacity: pr >= q.maxRadiusKm ? 0 : 0.05 }); }
+            if (q.waveP) { q.waveP.setLatLngs(S.geoCircle(q.lat, q.lng, Math.max(1, pr))); q.waveP.setStyle({ opacity: pr >= q.maxRadiusKm ? 0 : 0.9, fillOpacity: pr >= q.maxRadiusKm ? 0 : 0.05 }); }
             if (q.faultRupt) {
                 // 파열 전선: 시작점에서 양쪽으로 파열속도로 번져 나간다
                 q.faultRupt.setLatLngs(S.faultRupturedLatLngs(q.fault, q.lat, q.lng, t));
             }
-            if (q.waveS) { q.waveS.setRadius(Math.max(1, sr * 1000)); q.waveS.setStyle({ opacity: sr >= q.maxRadiusKm ? 0 : 1, fillOpacity: sr >= q.maxRadiusKm ? 0 : 0.07 }); }
+            if (q.waveS) { q.waveS.setLatLngs(S.geoCircle(q.lat, q.lng, Math.max(1, sr))); q.waveS.setStyle({ opacity: sr >= q.maxRadiusKm ? 0 : 1, fillOpacity: sr >= q.maxRadiusKm ? 0 : 0.07 }); }
         });
     }
 

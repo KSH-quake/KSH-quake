@@ -189,7 +189,7 @@ test('combined quakes: moment-summed magnitude, weighted depth, span', () => {
 test('fault geometry: start point splits the line, rupture speed is capped at MAX_RUPTURE_SPEED', () => {
   const mid = S.faultGeometry(35, 135, 7, { strike: 90, length: 100, pos: 50, speed: 2.8 });
   assert.ok(Math.abs(mid.back - 50) < 1e-9 && Math.abs(mid.fwd - 50) < 1e-9);
-  assert.ok(mid.b[1] > 135 && mid.a[1] < 135 && Math.abs(mid.a[0] - 35) < 1e-6);
+  assert.ok(mid.b[1] > 135 && mid.a[1] < 135 && Math.abs(mid.a[0] - 35) < 0.01);
   const end = S.faultGeometry(35, 135, 7, { strike: 0, length: 80, pos: 0, speed: 99 });
   assert.equal(end.back, 0); assert.equal(end.fwd, 80); assert.equal(end.vr, S.MAX_RUPTURE_SPEED);
   assert.ok(Math.abs(S.faultGeometry(35, 135, 7, { strike: 0 }).length - S.faultLengthKm(7)) < 1e-9);

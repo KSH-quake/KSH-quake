@@ -284,3 +284,27 @@ test('curved fault: stations bending side vs outside get different distance and 
   assert.ok(q.tMain[0] > 0 && q.tMain[1] > 0);
   assert.ok(S.faultDistanceKm(q, 35.0, 135.0) < S.haversineKm(35.2, 135, 35.0, 135.0), 'curve is closer than the hypocenter');
 });
+
+test('FDSN station text is parsed, de-duplicated and thinned', () => {
+  const text = '#Network | Station | Latitude | Longitude | Elevation | SiteName | StartTime | EndTime\nIU|ANMO|34.9459|-106.4572|1820|Albuquerque, New Mexico, USA|2002|2599\nIU|ANMO|34.9459|-106.4572|1820|dup|2002|2599\nAM|R1234|-41.3|174.8|10||2020|2599\nXX|BAD|abc|1|0|x||\nXX|ZERO|0|0|0|x||';
+  const list = S.parseFdsnStations(text, 'IRIS');
+  assert.equal(list.length, 2);
+  assert.equal([list[0].net, list[0].code, list[0].lat, list[0].lng, list[0].region].join(','), 'IU,ANMO,34.9459,-106.4572,IRIS');
+  assert.equal(list[1].name, 'R1234');
+  assert.equal(S.thinStations(Array.from({ length: 100 }, (_, i) => i), 10).length, 10);
+  assert.ok(S.usesMmi('WW') && S.usesMmi('KR') && !S.usesMmi('JP'));
+  assert.equal(S.stationValue('WW', 5).mmi, S.stationValue('KR', 5).mmi);
+});
+
+test('aftershocks: only for M5.5+, follow Bath law and Omori timing, deterministic', () => {
+  assert.equal(S.generateAftershocks({ lat: 35, lng: 135, mag: 5.0, depth: 10, seed: 1 }).length, 0);
+  const a = S.generateAftershocks({ lat: 35, lng: 135, mag: 7.4, depth: 15, seed: 7 });
+  assert.ok(a.length >= 8 && a.length <= 14);
+  assert.ok(Math.max(...a.map(x => x.mag)) <= 7.4 - 1.2 + 1e-9 && Math.max(...a.map(x => x.mag)) >= 7.4 - 1.3);
+  assert.ok(a.every(x => x.mag >= 3.5 && x.dt >= 8 && x.depth >= 2));
+  assert.ok(a.filter(x => x.dt < 200).length >= a.filter(x => x.dt >= 600).length, 'more early than late (Omori)');
+  assert.equal(JSON.stringify(a), JSON.stringify(S.generateAftershocks({ lat: 35, lng: 135, mag: 7.4, depth: 15, seed: 7 })));
+  const fg = S.faultGeometry(35, 135, 7.4, { strike: 90, length: 100, pos: 50, speed: 2.8 });
+  const b = S.generateAftershocks({ lat: 35, lng: 135, mag: 7.4, depth: 15, seed: 7, fault: fg });
+  assert.ok(b.every(x => Math.abs(x.lat - 35) < 1.2));
+});

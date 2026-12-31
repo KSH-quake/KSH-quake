@@ -78,7 +78,8 @@ test('noise ranges per region and display never negative', () => {
   assert.equal(JSON.stringify(S.noiseRange(jp.find(s => s.region === '北海道'))), JSON.stringify([-3, -1]));
   assert.equal(JSON.stringify(S.noiseRange(tw[0])), JSON.stringify([-3, -1]));
   assert.equal(JSON.stringify(S.noiseRange(jp.find(s => s.region === '東京都'))), JSON.stringify([-2, 0.3]));
-  assert.equal(S.noiseRange(kr[0]), null);
+  assert.equal(JSON.stringify(S.noiseRange(kr[0])), JSON.stringify([0.95, 1.4]), 'MMI stations get slight noise too');
+  assert.ok(S.mmiFromPgv(S.pgvFromNoise('KR', 1.4)) < 1.5 && S.mmiFromPgv(S.pgvFromNoise('KR', 1.4)) > 1.3);
   const rng = S.mulberry32(5);
   const state = { value: -2, target: S.rollNoiseTarget(jp[0], rng) };
   for (let k = 0; k < 500; k += 1) { const v = S.stepNoise(state, [-3, -1], rng, 0.5); assert.ok(v >= -3 && v <= -1); }
@@ -285,17 +286,6 @@ test('curved fault: stations bending side vs outside get different distance and 
   assert.ok(S.faultDistanceKm(q, 35.0, 135.0) < S.haversineKm(35.2, 135, 35.0, 135.0), 'curve is closer than the hypocenter');
 });
 
-test('FDSN station text is parsed, de-duplicated and thinned', () => {
-  const text = '#Network | Station | Latitude | Longitude | Elevation | SiteName | StartTime | EndTime\nIU|ANMO|34.9459|-106.4572|1820|Albuquerque, New Mexico, USA|2002|2599\nIU|ANMO|34.9459|-106.4572|1820|dup|2002|2599\nAM|R1234|-41.3|174.8|10||2020|2599\nXX|BAD|abc|1|0|x||\nXX|ZERO|0|0|0|x||';
-  const list = S.parseFdsnStations(text, 'IRIS');
-  assert.equal(list.length, 2);
-  assert.equal([list[0].net, list[0].code, list[0].lat, list[0].lng, list[0].region].join(','), 'IU,ANMO,34.9459,-106.4572,IRIS');
-  assert.equal(list[1].name, 'R1234');
-  assert.equal(S.thinStations(Array.from({ length: 100 }, (_, i) => i), 10).length, 10);
-  assert.ok(S.usesMmi('WW') && S.usesMmi('KR') && !S.usesMmi('JP'));
-  assert.equal(S.stationValue('WW', 5).mmi, S.stationValue('KR', 5).mmi);
-});
-
 test('aftershocks: only for M5.5+, follow Bath law and Omori timing, deterministic', () => {
   assert.equal(S.generateAftershocks({ lat: 35, lng: 135, mag: 5.0, depth: 10, seed: 1 }).length, 0);
   const a = S.generateAftershocks({ lat: 35, lng: 135, mag: 7.4, depth: 15, seed: 7 });
@@ -307,4 +297,51 @@ test('aftershocks: only for M5.5+, follow Bath law and Omori timing, determinist
   const fg = S.faultGeometry(35, 135, 7.4, { strike: 90, length: 100, pos: 50, speed: 2.8 });
   const b = S.generateAftershocks({ lat: 35, lng: 135, mag: 7.4, depth: 15, seed: 7, fault: fg });
   assert.ok(b.every(x => Math.abs(x.lat - 35) < 1.2));
+});
+
+test('TopoJSON land decoding and point-in-land test', () => {
+  // 1° 사각형 섬 (경도 10~11, 위도 20~21), 안쪽에 구멍(호수) 10.4~10.6
+  const topo = { type: 'Topology', transform: { scale: [0.1, 0.1], translate: [0, 0] }, arcs: [[[100, 200], [10, 0], [0, 10], [-10, 0], [0, -10]], [[104, 204], [2, 0], [0, 2], [-2, 0], [0, -2]]], objects: { land: { type: 'GeometryCollection', geometries: [{ type: 'Polygon', arcs: [[0], [1]] }] } } };
+  const polys = S.topoToPolygons(topo, 'land');
+  assert.equal(polys.length, 1); assert.equal(polys[0].length, 2);
+  const mask = S.makeLandMask(polys);
+  assert.ok(S.landAt(mask, 20.2, 10.2));
+  assert.ok(!S.landAt(mask, 20.5, 10.5), 'hole is not land');
+  assert.ok(!S.landAt(mask, 22, 10.5));
+  assert.ok(S.landAt(mask, 20.2, 10.2 + 360), 'wraps around the date line copies');
+});
+
+test('lasso stations: density near 20 km spacing, land-only filter, sea option, cap', () => {
+  const ring = [[35, 135], [35, 136], [36, 136], [36, 135]];
+  const all = S.lassoStations(ring, { seed: 3 });
+  assert.ok(all.stations.length > 15 && all.stations.length < 50, `got ${all.stations.length}`);
+  assert.ok(all.stations.every(p => p.lat >= 35 && p.lat <= 36 && p.lng >= 135 && p.lng <= 136));
+  const topo = { type: 'Topology', arcs: [[[135, 35], [135.5, 35], [135.5, 36], [135, 36], [135, 35]]], objects: { land: { type: 'Polygon', arcs: [[0]] } } };
+  const mask = S.makeLandMask(S.topoToPolygons(topo, 'land'));
+  const land = S.lassoStations(ring, { seed: 3, land: mask });
+  assert.ok(land.stations.length > 5 && land.stations.length < all.stations.length * 0.7);
+  assert.ok(land.stations.every(p => p.lng <= 135.5 + 1e-6));
+  const capped = S.lassoStations([[0, 0], [0, 20], [20, 20], [20, 0]], { seed: 1, maxCount: 500 });
+  assert.ok(capped.stations.length <= 500 && capped.stations.length > 100 && capped.spacingKm > 20);
+  const shifted = S.lassoStations([[35, 135 + 360], [35, 136 + 360], [36, 136 + 360], [36, 135 + 360]], { seed: 3 });
+  assert.ok(shifted.stations.every(p => p.lng >= 135 && p.lng <= 136), 'longitude is normalised');
+  assert.ok(S.inLasso(ring, 35.5, 135.5 - 360) && !S.inLasso(ring, 37, 135.5));
+  assert.equal(S.lassoStations([[0, 0], [1, 1]], {}).stations.length, 0);
+});
+
+test('extendQuake / remapQuake keep existing stations consistent', () => {
+  const base = stations.slice(0, 200);
+  const q = S.createQuake({ id: 'e', lat: 35.7, lng: 139.7, mag: 6.5, depth: 20, t0: 0, seed: 9 }, base);
+  const before = Array.from(q.pgvS.slice(0, 200)); q.peak[5] = 3;
+  const more = stations.slice(0, 260); 
+  S.extendQuake(q, more);
+  assert.equal(q.epi.length, 260);
+  assert.equal(JSON.stringify(Array.from(q.pgvS.slice(0, 200))), JSON.stringify(before));
+  assert.equal(q.peak[5], 3); assert.equal(q.peak[250], -9);
+  assert.ok(q.pgvS[250] > 0 && q.tS[250] > 0);
+  const keep = []; for (let i = 0; i < 260; i += 1) if (i % 2 === 0) keep.push(i);
+  const tS10 = q.tS[10];
+  S.remapQuake(q, keep);
+  assert.equal(q.epi.length, 130); assert.equal(q.tS[5], tS10);
+  assert.ok(q.relevant.every(i => i < 130));
 });

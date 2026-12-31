@@ -236,6 +236,9 @@
         .kyo-badge { transform: translate(-50%, -50%); display: grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 6px; border: 1px solid rgba(0,0,0,.55); font: 900 .62rem var(--font-display); pointer-events: none; }
         .slot-pin { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--accent); border: 2px solid #06111f; box-shadow: 0 3px 8px rgba(0,0,0,.6); }
         .slot-pin b { transform: rotate(45deg); font: 900 .82rem var(--font-display); color: #06111f; }
+        .fault-vertex { width: 14px; height: 14px; border-radius: 50%; background: #ffd166; border: 2px solid #06111f; box-shadow: 0 0 0 2px rgba(255,209,102,.45); cursor: grab; }
+        .fault-mid { width: 10px; height: 10px; border-radius: 50%; background: #fff; border: 2px solid #ffd166; opacity: .8; cursor: copy; margin: 1px; }
+        .fault-move { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; background: #06111f; color: #ffd166; border: 1px solid #ffd166; font: 700 .9rem sans-serif; cursor: move; }
         .slot-pin.sel { background: #fff; outline: 3px solid rgba(168,220,240,.5); }
         .epi-x { color: #fff; font: 900 20px/1 var(--font-display); text-shadow: 0 0 6px #f0344f, 0 0 2px #000; transform: translate(-50%, -50%); }
 
@@ -490,46 +493,123 @@
     function faultLengthKm(mag) { return Math.pow(10, 0.59 * mag - 2.44); } // Wells & Coppersmith(1994) 지표 파열 길이 근사
     function kmPerDegree(lat) { return [111.32 * Math.cos(lat * Math.PI / 180), 110.574]; }
     function offsetLatLng(lat, lng, eastKm, northKm) { const [kx, ky] = kmPerDegree(lat); return [lat + northKm / ky, lng + eastKm / kx]; }
-    // fault = { strike(도, 북=0 동=90), length(km, 0이면 규모로 자동), pos(0~100: 한쪽 끝에서 시작점까지의 위치 %), speed(km/s) }
+    // fault = { points: [[lat,lng],...](2점 이상, 이 점들을 지나는 부드러운 곡선), speed(km/s) }
+    //      또는 옛 형식 { strike(도, 북=0 동=90), length(km, 0이면 규모로 자동), pos(0~100: 한쪽 끝에서 시작점까지의 위치 %), speed }
+    // 모든 좌표는 진원을 원점으로 한 동쪽(x)·북쪽(y) km 평면에서 계산한다.
     function faultGeometry(lat, lng, mag, fault) {
         if (!fault) return null;
-        const length = fault.length > 0 ? fault.length : faultLengthKm(mag);
-        const frac = Math.min(1, Math.max(0, (Number.isFinite(fault.pos) ? fault.pos : 50) / 100));
-        const rad = (fault.strike || 0) * Math.PI / 180;
-        const ux = Math.sin(rad); const uy = Math.cos(rad);
-        const back = length * frac; const fwd = length - back;
         const vr = Math.min(MAX_RUPTURE_SPEED, Math.max(0.5, fault.speed > 0 ? fault.speed : DEFAULT_RUPTURE_SPEED));
-        return { length, strike: fault.strike || 0, ux, uy, back, fwd, vr, a: offsetLatLng(lat, lng, -ux * back, -uy * back), b: offsetLatLng(lat, lng, ux * fwd, uy * fwd) };
+        const [kx, ky] = kmPerDegree(lat);
+        let ctrl;
+        if (Array.isArray(fault.points) && fault.points.length >= 2) {
+            ctrl = fault.points.map(([la, ln]) => [(ln - lng) * kx, (la - lat) * ky]);
+        } else {
+            const length = fault.length > 0 ? fault.length : faultLengthKm(mag);
+            const frac = Math.min(1, Math.max(0, (Number.isFinite(fault.pos) ? fault.pos : 50) / 100));
+            const rad = (fault.strike || 0) * Math.PI / 180;
+            const ux = Math.sin(rad); const uy = Math.cos(rad);
+            ctrl = [[-ux * length * frac, -uy * length * frac], [ux * length * (1 - frac), uy * length * (1 - frac)]];
+        }
+        // Catmull-Rom 곡선으로 부드럽게 이어 촘촘한 점열을 만든다(조절점을 모두 지난다).
+        const dense = [];
+        const n = ctrl.length;
+        for (let i = 0; i < n - 1; i += 1) {
+            const p0 = ctrl[Math.max(0, i - 1)]; const p1 = ctrl[i]; const p2 = ctrl[i + 1]; const p3 = ctrl[Math.min(n - 1, i + 2)];
+            const steps = n === 2 ? 1 : 10;
+            for (let k = 0; k < steps; k += 1) {
+                const u = k / steps; const u2 = u * u; const u3 = u2 * u;
+                dense.push([0, 1].map(c => 0.5 * ((2 * p1[c]) + (-p0[c] + p2[c]) * u + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * u2 + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * u3)));
+            }
+        }
+        dense.push(ctrl[n - 1].slice());
+        const pts = []; let acc = 0;
+        dense.forEach((p, i) => { if (i > 0) acc += Math.hypot(p[0] - dense[i - 1][0], p[1] - dense[i - 1][1]); pts.push({ x: p[0], y: p[1], s: acc }); });
+        const length = acc;
+        const fg = { length, vr, pts, back: 0, fwd: 0, s0: 0, a: null, b: null, path: null, ctrl };
+        const near = nearestOnFault(fg, 0, 0);
+        fg.s0 = near.s; fg.back = near.s; fg.fwd = length - near.s;
+        const ll = p => offsetLatLng(lat, lng, p.x, p.y);
+        fg.a = ll(pts[0]); fg.b = ll(pts[pts.length - 1]); fg.path = pts.map(ll);
+        return fg;
+    }
+    // 평면(km) 점 (x,y)에서 단층 곡선까지 가장 가까운 점: 거리 d, 곡선 위 위치 s, 그 점 px,py와 진행 방향 tx,ty
+    function nearestOnFault(fg, x, y) {
+        const pts = fg.pts; let best = null;
+        for (let i = 0; i < pts.length - 1; i += 1) {
+            const a = pts[i]; const b = pts[i + 1];
+            const dx = b.x - a.x; const dy = b.y - a.y; const l2 = dx * dx + dy * dy;
+            if (l2 <= 0) continue;
+            const u = Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / l2));
+            const px = a.x + dx * u; const py = a.y + dy * u; const d = Math.hypot(x - px, y - py);
+            if (!best || d < best.d) { const l = Math.sqrt(l2); best = { d, s: a.s + l * u, px, py, tx: dx / l, ty: dy / l }; }
+        }
+        return best || { d: Math.hypot(x - pts[0].x, y - pts[0].y), s: 0, px: pts[0].x, py: pts[0].y, tx: 1, ty: 0 };
+    }
+    function pointAtArc(fg, s) {
+        const pts = fg.pts; const target = Math.min(fg.length, Math.max(0, s));
+        for (let i = 0; i < pts.length - 1; i += 1) {
+            if (target <= pts[i + 1].s || i === pts.length - 2) {
+                const l = pts[i + 1].s - pts[i].s; const u = l > 0 ? (target - pts[i].s) / l : 0;
+                const tx = pts[i + 1].x - pts[i].x; const ty = pts[i + 1].y - pts[i].y; const tl = Math.hypot(tx, ty) || 1;
+                return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * u, y: pts[i].y + (pts[i + 1].y - pts[i].y) * u, tx: tx / tl, ty: ty / tl, i };
+            }
+        }
+        return { x: pts[0].x, y: pts[0].y, tx: 1, ty: 0, i: 0 };
+    }
+    // 시각 t까지 파열한 구간(시작점에서 양쪽으로 vr·t)의 위경도 점열
+    function faultRupturedLatLngs(fg, lat, lng, t) {
+        const reach = fg.vr * t;
+        const lo = Math.max(0, fg.s0 - reach); const hi = Math.min(fg.length, fg.s0 + reach);
+        const out = []; const add = s => { const p = pointAtArc(fg, s); out.push(offsetLatLng(lat, lng, p.x, p.y)); };
+        add(lo);
+        fg.pts.forEach(p => { if (p.s > lo && p.s < hi) out.push(offsetLatLng(lat, lng, p.x, p.y)); });
+        add(hi);
+        return out;
     }
     // 단층선까지의 수평 최단거리(km)
     function faultDistanceKm(q, lat, lng) {
         const fg = q.fault; if (!fg) return haversineKm(q.lat, q.lng, lat, lng);
         const [kx, ky] = kmPerDegree(q.lat);
-        const ex = (lng - q.lng) * kx; const ny = (lat - q.lat) * ky;
-        const t = ex * fg.ux + ny * fg.uy; const perp = -ex * fg.uy + ny * fg.ux;
-        const tc = Math.min(fg.fwd, Math.max(-fg.back, t));
-        return Math.hypot(t - tc, perp);
+        return nearestOnFault(fg, (lng - q.lng) * kx, (lat - q.lat) * ky).d;
+    }
+    // 점 (lat,lng)을 곡선(조절점 위경도 목록) 위의 가장 가까운 점으로 붙인다
+    function faultSnap(points, lat, lng) {
+        const fg = faultGeometry(lat, lng, 6, { points, speed: 2.8 });
+        const p = pointAtArc(fg, fg.s0);
+        return offsetLatLng(lat, lng, p.x, p.y);
+    }
+    // 기본 곡선: 규모에 맞는 길이의 직선(조절점 3개)
+    function defaultFaultPoints(lat, lng, mag, strike, pos) {
+        const length = faultLengthKm(mag); const frac = Math.min(1, Math.max(0, (Number.isFinite(pos) ? pos : 50) / 100));
+        const rad = (strike || 0) * Math.PI / 180; const ux = Math.sin(rad); const uy = Math.cos(rad);
+        const at = f => offsetLatLng(lat, lng, ux * length * (f - frac), uy * length * (f - frac));
+        return [at(0), [lat, lng], at(1)];
     }
 
     // 단층 파열 지진의 "센 진동 전선": 가장 가까운 단층 부분이 깨진 뒤 그곳에서 S파가 닿는 시각이 t 이하인 지표 범위의 경계.
-    // 단층선 좌표(u: 주향 방향, v: 직각 방향, km)로 돌려준다. 파열이 파동보다 느리면 단층을 감싼 마름모꼴,
-    // 파열이 파동보다 빠르면(초고속 파열) 파열 끝으로 갈수록 좁아지는 마하 원뿔(쐐기) 모양이 된다.
+    // 진원 기준 평면 좌표(x 동쪽, y 북쪽, km)로 돌려준다. 파열이 파동보다 느리면 단층을 감싼 둥근 모양,
+    // 파열이 파동보다 빠르면(초고속 파열) 파열 끝으로 갈수록 좁아지는 마하 원뿔(쐐기) 모양이 된다. 곡선 단층이면 곡선을 따라 휜다.
     function faultMainFrontKm(fg, depthKm, c, t) {
         const reach = fg.vr * t;
-        const lo0 = -Math.min(fg.back, reach); const hi0 = Math.min(fg.fwd, reach);
-        const horizontal = x => { const r = c * (t - Math.abs(x) / fg.vr); return r > depthKm ? Math.sqrt(r * r - depthKm * depthKm) : 0; };
-        const dLo = horizontal(lo0); const dHi = horizontal(hi0);
-        if (dLo <= 0 && dHi <= 0 && horizontal(0) <= 0) return { pts: [], extent: 0 };
-        const uMin = lo0 - dLo; const uMax = hi0 + dHi;
-        const M = 120; const top = []; let extent = 0;
+        const lo = Math.max(0, fg.s0 - reach); const hi = Math.min(fg.length, fg.s0 + reach);
+        const horizontal = s => { const r = c * (t - Math.abs(s - fg.s0) / fg.vr); return r > depthKm ? Math.sqrt(r * r - depthKm * depthKm) : 0; };
+        if (horizontal(fg.s0) <= 0 && horizontal(lo) <= 0 && horizontal(hi) <= 0) return { pts: [], extent: 0 };
+        const M = 80; const samples = [];
         for (let j = 0; j <= M; j += 1) {
-            const u = uMin + (uMax - uMin) * j / M;
-            const tc = Math.min(hi0, Math.max(lo0, u));
-            const d = horizontal(tc);
-            const v = Math.sqrt(Math.max(0, d * d - (u - tc) * (u - tc)));
-            top.push([u, v]); extent = Math.max(extent, Math.hypot(u, v));
+            const s = lo + (hi - lo) * j / M; const p = pointAtArc(fg, s);
+            samples.push({ x: p.x, y: p.y, tx: p.tx, ty: p.ty, r: horizontal(s) });
         }
-        return { pts: top.concat(top.slice().reverse().map(([u, v]) => [u, -v])), extent };
+        const left = samples.map(p => [p.x - p.ty * p.r, p.y + p.tx * p.r]);
+        const right = samples.map(p => [p.x + p.ty * p.r, p.y - p.tx * p.r]).reverse();
+        const cap = (p, from, to) => { // p 중심 반원: 접선 T·법선 N 기준 각도 from→to
+            const out = []; const K = 14;
+            for (let k = 1; k < K; k += 1) { const a = from + (to - from) * k / K; out.push([p.x + p.r * (Math.cos(a) * p.tx - Math.sin(a) * p.ty), p.y + p.r * (Math.cos(a) * p.ty + Math.sin(a) * p.tx)]); }
+            return out;
+        };
+        const first = samples[0]; const last = samples[samples.length - 1];
+        const pts = left.concat(cap(last, Math.PI / 2, -Math.PI / 2), right, cap(first, -Math.PI / 2, -3 * Math.PI / 2));
+        let extent = 0; pts.forEach(([x, y]) => { extent = Math.max(extent, Math.hypot(x, y)); });
+        return { pts, extent };
     }
 
     // ── 쓰나미(단순 모델) ──
@@ -575,14 +655,14 @@
                 // 단층선까지의 거리, 파열이 관측점 쪽으로 오는 정도(방향성), 가장 센 진동이 닿는 시각을 계산한다.
                 const [kx, ky] = kmPerDegree(lat);
                 const ex = (s.lng - lng) * kx; const ny = (s.lat - lat) * ky;
-                const along = ex * fg.ux + ny * fg.uy; const perp = -ex * fg.uy + ny * fg.ux;
-                const tc = Math.min(fg.fwd, Math.max(-fg.back, along));
-                const dmin = Math.hypot(along - tc, perp);
+                const near = nearestOnFault(fg, ex, ny);
+                const sep = near.s - fg.s0; const dmin = near.d;
                 rupture = Math.hypot(dmin, depth);
-                if (Math.abs(tc) > 1 && dmin > 1) {
-                    const cosine = Math.sign(tc) * (along - tc) / dmin;
+                if (Math.abs(sep) > 1 && dmin > 1) {
+                    const cosine = Math.sign(sep) * (near.tx * (ex - near.px) + near.ty * (ny - near.py)) / dmin;
                     directivity = Math.min(2.2, Math.max(0.6, Math.pow(1 / Math.max(0.15, Math.abs(1 - (fg.vr / VS) * cosine)), 0.6)));
                 }
+                const tc = sep;
                 // 가장 센 진동은 가장 가까운 단층 부분에서 오므로, 그 부분이 깨지는 시각 + 그곳에서 S파가 오는 시간이다.
                 // 파열이 파동보다 빠르면 센 진동이 진원에서 온 S파(주황 원)보다 먼저 닿을 수 있다. 그때는 센 진동 전선(빨간 면)이 닿는 때부터 진도가 관측된다.
                 const rawMain = Math.abs(tc) / fg.vr + rupture / VS;
@@ -710,7 +790,7 @@
     }
 
     const api = {
-        combineQuakes, faultLengthKm, faultGeometry, faultMainFrontKm, MAX_RUPTURE_SPEED, faultDistanceKm, offsetLatLng, kmPerDegree, DEFAULT_RUPTURE_SPEED, TSUNAMI_SPEED, canGenerateTsunami, tsunamiHeightM, tsunamiGrade, VP, VS, P_TO_S_AMPLITUDE, SURFACE_AMPLIFICATION, INFO, STAGE_NAMES, ALERT_REPORT_GAP, ALERT_FINAL_REPORT,
+        combineQuakes, faultLengthKm, faultGeometry, nearestOnFault, pointAtArc, faultRupturedLatLngs, faultSnap, defaultFaultPoints, faultMainFrontKm, MAX_RUPTURE_SPEED, faultDistanceKm, offsetLatLng, kmPerDegree, DEFAULT_RUPTURE_SPEED, TSUNAMI_SPEED, canGenerateTsunami, tsunamiHeightM, tsunamiGrade, VP, VS, P_TO_S_AMPLITUDE, SURFACE_AMPLIFICATION, INFO, STAGE_NAMES, ALERT_REPORT_GAP, ALERT_FINAL_REPORT,
         LEVEL_ORDER, LEVEL_KOREAN, LEVEL_COLORS, DIM_ANCHORS, JAPAN_INTENSITY_ANCHORS,
         haversineKm, hypocentralKm, surfaceRadiusKm, stationPgvS, intensityFromPgv, pgvFromIntensity, jmaLabel,
         colourForIntensity, stationColor, KOREA_DIM_ANCHORS, mmiFromPgv, koreaScale, stationValue, colorFor, mulberry32, gaussian, noiseRange, rollNoiseTarget, effectiveNoiseRange, stepNoise, displayIntensity,
@@ -782,13 +862,25 @@
         { lat: 35.70, lng: 139.70, mag: 4.6, depth: 45, name: '도쿄도 23구' },
         { lat: 25.60, lng: 126.80, mag: 6.4, depth: 25, name: '오키나와 본섬 근해' }
     ];
-    function blankSlot(index) { return { set: false, lat: null, lng: null, mag: 5.0, depth: 10, name: '', delay: 0, links: [], fault: false, strike: 0, flen: 0, fpos: 50, fspeed: 2.8 }; }
+    function blankSlot(index) { return { set: false, lat: null, lng: null, mag: 5.0, depth: 10, name: '', delay: 0, links: [], fault: false, strike: 0, flen: 0, fpos: 50, fpoints: null, fspeed: 2.8 }; }
     function loadSlots() {
         try {
             const saved = JSON.parse(localStorage.getItem(SLOT_STORAGE));
-            if (Array.isArray(saved) && saved.length === 10) return saved.map((slot, index) => ({ ...blankSlot(index), ...slot }));
+            if (Array.isArray(saved) && saved.length === 10) return saved.map((slot, index) => ensureFaultPoints({ ...blankSlot(index), ...slot }));
         } catch (error) { /* 처음 접속이거나 저장 불가 */ }
-        return DEFAULT_SLOTS.map(slot => ({ ...blankSlot(0), ...slot, set: true }));
+        return DEFAULT_SLOTS.map(slot => ensureFaultPoints({ ...blankSlot(0), ...slot, set: true }));
+    }
+    // 단층은 조절점(위경도) 목록으로 저장한다. 옛 저장값(주향·길이·시작점 위치)이면 직선 조절점으로 바꿔 준다.
+    function ensureFaultPoints(slot) {
+        if (slot.fault && slot.set && !(Array.isArray(slot.fpoints) && slot.fpoints.length >= 2)) {
+            slot.fpoints = S.defaultFaultPoints(slot.lat, slot.lng, Number(slot.mag), slot.strike, slot.fpos).map(p => [round(p[0], 4), round(p[1], 4)]);
+        }
+        return slot;
+    }
+    // 진원을 옮길 때 단층 곡선도 같이 옮긴다.
+    function moveSlotTo(slot, lat, lng) {
+        if (slot.set && Array.isArray(slot.fpoints)) { const dLat = lat - slot.lat; const dLng = lng - slot.lng; slot.fpoints = slot.fpoints.map(p => [round(p[0] + dLat, 4), round(p[1] + dLng, 4)]); }
+        slot.lat = lat; slot.lng = lng;
     }
     const slots = loadSlots();
     function saveSlots() { try { localStorage.setItem(SLOT_STORAGE, JSON.stringify(slots)); } catch (error) { /* 저장 불가 */ } }
@@ -935,18 +1027,55 @@
         slotLayer.clearLayers();
         slots.forEach((slot, index) => {
             if (!slot.set) return;
-            const icon = L.divIcon({ className: '', html: `<div class="slot-pin ${index === selectedSlot ? 'sel' : ''}"><b>${SLOT_KEYS[index]}</b></div>`, iconSize: [26, 26], iconAnchor: [13, 26] });
-            const marker = L.marker([slot.lat, slot.lng], { icon, zIndexOffset: 1500, draggable: true, title: `${SLOT_KEYS[index]}번: M${slot.mag} · ${slot.depth}km (끌어서 옮기기)` });
+            const sel = index === selectedSlot;
+            const icon = L.divIcon({ className: '', html: `<div class="slot-pin ${sel ? 'sel' : ''}"><b>${SLOT_KEYS[index]}</b></div>`, iconSize: [26, 26], iconAnchor: [13, 26] });
+            const marker = L.marker([slot.lat, slot.lng], { icon, zIndexOffset: 1500, draggable: true, title: `${SLOT_KEYS[index]}번: M${slot.mag} · ${slot.depth}km (끌어서 옮기기${slot.fault ? ' — 단층선을 따라 미끄러집니다' : ''})` });
             marker.on('click', () => { selectSlot(index); });
-            marker.on('dragend', () => { const p = marker.getLatLng(); slot.lat = round(p.lat, 3); slot.lng = round(p.lng, 3); saveSlots(); renderSlots(); });
+            marker.on('dragend', () => {
+                const p = marker.getLatLng();
+                if (slot.fault && slot.fpoints) { const snapped = S.faultSnap(slot.fpoints, p.lat, p.lng); slot.lat = round(snapped[0], 4); slot.lng = round(snapped[1], 4); }
+                else { slot.lat = round(p.lat, 3); slot.lng = round(p.lng, 3); }
+                saveSlots(); drawSlotPins(); renderSlots();
+            });
             slotLayer.addLayer(marker);
-            if (slot.fault) {
-                const fg = S.faultGeometry(slot.lat, slot.lng, Number(slot.mag), { strike: slot.strike, length: slot.flen, pos: slot.fpos, speed: slot.fspeed });
-                slotLayer.addLayer(L.polyline([fg.a, [slot.lat, slot.lng], fg.b], { color: '#ffd166', weight: index === selectedSlot ? 3 : 1.5, dashArray: '6 5', opacity: index === selectedSlot ? 0.95 : 0.55, interactive: false }));
-            }
+            if (slot.fault && slot.fpoints) drawFaultEditor(slot, index, sel);
         });
     }
-    const round = (v, d) => { const f = 10 ** d; return Math.round(v * f) / f; };
+    // 단층 곡선 미리보기 + (선택한 슬롯이면) 마우스로 모양을 바꾸는 조절점
+    function drawFaultEditor(slot, index, sel) {
+        const preview = points => { const fg = S.faultGeometry(slot.lat, slot.lng, Number(slot.mag), { points, speed: slot.fspeed }); return fg.path; };
+        const line = L.polyline(preview(slot.fpoints), { color: '#ffd166', weight: sel ? 3 : 1.5, dashArray: '6 5', opacity: sel ? 0.95 : 0.55, interactive: false });
+        slotLayer.addLayer(line);
+        if (!sel) return;
+        const commit = () => { const snapped = S.faultSnap(slot.fpoints, slot.lat, slot.lng); slot.lat = round(snapped[0], 4); slot.lng = round(snapped[1], 4); saveSlots(); drawSlotPins(); renderSlots(); };
+        const handle = (latlng, html, size, title, z) => L.marker(latlng, { icon: L.divIcon({ className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }), draggable: true, zIndexOffset: z, title });
+        slot.fpoints.forEach((pt, i) => {
+            const vertex = handle(pt, '<div class="fault-vertex"></div>', 16, '끌어서 단층 모양 바꾸기 · 더블클릭/오른쪽 클릭: 지우기', 1200);
+            vertex.on('drag', () => { const next = slot.fpoints.map(p => p.slice()); next[i] = [vertex.getLatLng().lat, vertex.getLatLng().lng]; line.setLatLngs(preview(next)); });
+            vertex.on('dragend', () => { slot.fpoints[i] = [round(vertex.getLatLng().lat, 4), round(vertex.getLatLng().lng, 4)]; commit(); });
+            const remove = ev => { if (ev.originalEvent) { L.DomEvent.stop(ev.originalEvent); } if (slot.fpoints.length > 2) { slot.fpoints.splice(i, 1); commit(); } else toast('단층은 점이 최소 2개 필요합니다'); };
+            vertex.on('dblclick', remove); vertex.on('contextmenu', remove);
+            slotLayer.addLayer(vertex);
+            if (i < slot.fpoints.length - 1) {
+                const next = slot.fpoints[i + 1];
+                const mid = [(pt[0] + next[0]) / 2, (pt[1] + next[1]) / 2];
+                const add = handle(mid, '<div class="fault-mid"></div>', 12, '끌어서 꺾임 추가', 1100);
+                let created = false;
+                add.on('dragstart', () => { slot.fpoints.splice(i + 1, 0, [mid[0], mid[1]]); created = true; });
+                add.on('drag', () => { slot.fpoints[i + 1] = [add.getLatLng().lat, add.getLatLng().lng]; line.setLatLngs(preview(slot.fpoints)); });
+                add.on('dragend', () => { if (created) { slot.fpoints[i + 1] = [round(add.getLatLng().lat, 4), round(add.getLatLng().lng, 4)]; commit(); } });
+                slotLayer.addLayer(add);
+            }
+        });
+        // 단층 전체 옮기기 ✥ (번호 핀 오른쪽 아래)
+        const mover = L.marker([slot.lat, slot.lng], { icon: L.divIcon({ className: '', html: '<div class="fault-move">✥</div>', iconSize: [22, 22], iconAnchor: [-12, 6] }), draggable: true, zIndexOffset: 1400, title: '끌어서 단층 전체 옮기기' });
+        let last = null;
+        mover.on('dragstart', () => { last = [slot.lat, slot.lng]; });
+        mover.on('drag', () => { const p = mover.getLatLng(); const dLat = p.lat - last[0]; const dLng = p.lng - last[1]; line.setLatLngs(preview(slot.fpoints.map(q => [q[0] + dLat, q[1] + dLng]))); });
+        mover.on('dragend', () => { const p = mover.getLatLng(); moveSlotTo(slot, round(p.lat, 4), round(p.lng, 4)); saveSlots(); drawSlotPins(); renderSlots(); });
+        slotLayer.addLayer(mover);
+    }
+    function round(v, d) { const f = 10 ** d; return Math.round(v * f) / f; }
 
     // ── 시각 표시 ──
     const kstFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -990,7 +1119,7 @@
     function spawnQuake(slotIndex) {
         const slot = slots[slotIndex];
         const number = nextQuakeNumber++;
-        const q = S.createQuake({ id: `SIM-${String(number).padStart(3, '0')}`, lat: slot.lat, lng: slot.lng, mag: Number(slot.mag), depth: Number(slot.depth), t0: simT, slot: slotIndex, fault: slot.fault ? { strike: slot.strike, length: slot.flen, pos: slot.fpos, speed: slot.fspeed } : null, name: slot.name || autoName(slot.lat, slot.lng), seed: (number * 2654435761 + slotIndex * 97) >>> 0 }, stations);
+        const q = S.createQuake({ id: `SIM-${String(number).padStart(3, '0')}`, lat: slot.lat, lng: slot.lng, mag: Number(slot.mag), depth: Number(slot.depth), t0: simT, slot: slotIndex, fault: slot.fault && slot.fpoints ? { points: slot.fpoints, speed: slot.fspeed } : null, name: slot.name || autoName(slot.lat, slot.lng), seed: (number * 2654435761 + slotIndex * 97) >>> 0 }, stations);
         q.children = []; q.parent = null; q.spanKm = 0; q.dispMag = q.mag; q.dispDepth = q.depth;
         q.info = S.newInfoState();
         q.jpPeak = -9; q.krPeak = -9; q.allPeak = -9; q.eew = null; q.eewKR = null; q.endAt = Infinity;
@@ -1006,7 +1135,7 @@
             waveLayer.addLayer(q.waveT);
         }
         if (q.fault) {
-            q.faultBase = L.polyline([q.fault.a, q.fault.b], { color: '#ffd166', weight: 2, dashArray: '4 5', opacity: 0.8, interactive: false });
+            q.faultBase = L.polyline(q.fault.path, { color: '#ffd166', weight: 2, dashArray: '4 5', opacity: 0.8, interactive: false });
             q.faultRupt = L.polyline([[q.lat, q.lng], [q.lat, q.lng]], { color: '#ff3b30', weight: 5, opacity: 0.95, interactive: false });
             q.waveM = L.polygon([[q.lat, q.lng]], { color: '#ff3b30', weight: 3, fillColor: '#ff3b30', fillOpacity: 0.16, interactive: false });
             waveLayer.addLayer(q.waveM); waveLayer.addLayer(q.faultBase); waveLayer.addLayer(q.faultRupt);
@@ -1456,15 +1585,13 @@
                 // 센 진동 전선(단층 파열): 가까운 단층 부분이 깨진 뒤 S파가 닿은 범위. 단층을 따라 길쭉하고, 초고속 파열이면 마하 원뿔이 된다.
                 const f = S.faultMainFrontKm(q.fault, q.depth, S.VS, t);
                 const done = f.extent >= q.maxRadiusKm + q.fault.length * 0.5;
-                q.waveM.setLatLngs(f.pts.length && !done ? f.pts.map(([u, v]) => S.offsetLatLng(q.lat, q.lng, u * q.fault.ux - v * q.fault.uy, u * q.fault.uy + v * q.fault.ux)) : [[q.lat, q.lng]]);
+                q.waveM.setLatLngs(f.pts.length && !done ? f.pts.map(([x, y]) => S.offsetLatLng(q.lat, q.lng, x, y)) : [[q.lat, q.lng]]);
                 q.waveM.setStyle({ opacity: done ? 0 : 1, fillOpacity: done ? 0 : 0.16 });
             }
             if (q.waveP) { q.waveP.setRadius(Math.max(1, pr * 1000)); q.waveP.setStyle({ opacity: pr >= q.maxRadiusKm ? 0 : 0.9, fillOpacity: pr >= q.maxRadiusKm ? 0 : 0.05 }); }
             if (q.faultRupt) {
                 // 파열 전선: 시작점에서 양쪽으로 파열속도로 번져 나간다
-                const fg = q.fault; const reach = fg.vr * t;
-                const back = Math.min(fg.back, reach); const fwd = Math.min(fg.fwd, reach);
-                q.faultRupt.setLatLngs([S.offsetLatLng(q.lat, q.lng, -fg.ux * back, -fg.uy * back), [q.lat, q.lng], S.offsetLatLng(q.lat, q.lng, fg.ux * fwd, fg.uy * fwd)]);
+                q.faultRupt.setLatLngs(S.faultRupturedLatLngs(q.fault, q.lat, q.lng, t));
             }
             if (q.waveS) { q.waveS.setRadius(Math.max(1, sr * 1000)); q.waveS.setStyle({ opacity: sr >= q.maxRadiusKm ? 0 : 1, fillOpacity: sr >= q.maxRadiusKm ? 0 : 0.07 }); }
         });
@@ -1653,23 +1780,22 @@
                 </div>
                 <div class="link-row"><label><input type="checkbox" data-fault="1" ${slot.fault ? 'checked' : ''}>단층 파열 사용(좌표 = 시작점)</label></div>
                 ${slot.fault ? `<div class="field-grid" style="margin-top:6px">
-                    <label class="field">주향(°, 북=0)<input data-f="strike" type="number" step="1" min="0" max="359" value="${slot.strike}"></label>
-                    <label class="field">길이(km, 0=자동)<input data-f="flen" type="number" step="1" min="0" max="1500" value="${slot.flen}"></label>
-                    <label class="field">시작점 위치(%)<input data-f="fpos" type="number" step="5" min="0" max="100" value="${slot.fpos}" title="0 = 단층의 한쪽 끝, 50 = 가운데, 100 = 반대쪽 끝"></label>
                     <label class="field">파열속도(km/s)<input data-f="fspeed" type="number" step="0.1" min="0.5" max="30" value="${slot.fspeed}" title="S파 3.5 · P파 6.0 km/s보다 크면 초고속 파열"></label>
-                    <div class="sim-note" style="grid-column:1/-1;margin:0">자동 길이 ${S.faultLengthKm(slot.mag).toFixed(0)}km · 시작점에서 양쪽으로 파열이 퍼집니다. 파열이 향하는 쪽 진동이 더 세고 길게 이어집니다. ${slot.fspeed > 3.5 ? `파열속도가 ${slot.fspeed > 6 ? 'P파·S파보다' : 'S파보다'} 빨라 파면이 마하 원뿔 모양이 됩니다.` : ''}</div>
+                    <button class="mini-btn" type="button" data-act="fault-reset" style="align-self:end">단층 모양 초기화</button>
+                    <div class="sim-note" style="grid-column:1/-1;margin:0">지도에서 노란 점선을 직접 만지세요: 노란 점을 끌면 휘어지고, 흰 점을 끌면 꺾임이 하나 생기고, 점을 더블클릭(또는 오른쪽 클릭)하면 지워집니다. 번호 핀은 선을 따라 미끄러지며 파열 시작점이 되고, 옆의 ✥를 끌면 단층 전체가 옮겨집니다. 기본 길이 ${S.faultLengthKm(slot.mag).toFixed(0)}km · 시작점에서 양쪽으로 파열이 퍼지고, 파열이 향하는 쪽 진동이 더 세고 길게 이어집니다. ${slot.fspeed > 3.5 ? `파열속도가 ${slot.fspeed > 6 ? 'P파·S파보다' : 'S파보다'} 빨라 파면이 마하 원뿔 모양이 됩니다.` : ''}</div>
                 </div>` : ''}
                 <div class="link-row">함께 발생:${slots.map((_, other) => other === index ? '' : `<label><input type="checkbox" data-link="${other}" ${slot.links.includes(other) ? 'checked' : ''}>${SLOT_KEYS[other]}</label>`).join('')}</div>
             </div>`).join('') + '<div class="sim-note">숫자 버튼을 누르면 그 슬롯 설정대로 지진이 발생합니다. “함께 발생”을 고르면 눌렀을 때 선택한 슬롯도 같이(각자의 지연 시간 뒤) 발생합니다. 지도의 핀은 끌어서 옮길 수 있고, 설정은 이 브라우저에 저장됩니다.</div>';
     }
     $('tab-slots').addEventListener('click', event => {
         const row = event.target.closest('.slot-row');
-        if (event.target.id === 'slot-reset') { DEFAULT_SLOTS.forEach((s, i) => { Object.assign(slots[i], blankSlot(i), s, { set: true }); }); saveSlots(); drawSlotPins(); renderSlots(); renderDock(); return; }
+        if (event.target.id === 'slot-reset') { DEFAULT_SLOTS.forEach((s, i) => { Object.assign(slots[i], blankSlot(i), s, { set: true }); ensureFaultPoints(slots[i]); }); saveSlots(); drawSlotPins(); renderSlots(); renderDock(); return; }
         if (event.target.id === 'slot-clear-all') { slots.forEach((_, i) => { slots[i] = blankSlot(i); }); saveSlots(); drawSlotPins(); renderSlots(); renderDock(); return; }
         if (!row) return;
         const index = Number(row.dataset.slot);
         const act = event.target.dataset.act;
         if (act === 'pick') startPicking(index);
+        else if (act === 'fault-reset') { slots[index].fpoints = null; ensureFaultPoints(slots[index]); saveSlots(); drawSlotPins(); renderSlotsForce(); }
         else if (act === 'fire') trigger(index);
         else if (!event.target.closest('input')) selectSlot(index);
     });
@@ -1677,7 +1803,7 @@
         const row = event.target.closest('.slot-row'); if (!row) return;
         const index = Number(row.dataset.slot); const slot = slots[index];
         if (event.target.dataset.fault !== undefined) {
-            slot.fault = event.target.checked;
+            slot.fault = event.target.checked; if (slot.fault) { slot.fpoints = null; ensureFaultPoints(slot); }
         } else if (event.target.dataset.link !== undefined) {
             const other = Number(event.target.dataset.link);
             slot.links = event.target.checked ? [...new Set([...slot.links, other])] : slot.links.filter(x => x !== other);
@@ -1687,14 +1813,11 @@
             else {
                 value = Number(value);
                 if (!Number.isFinite(value)) { renderSlotsForce(); return; }
-                if (key === 'lat') { slot.lat = Math.max(-90, Math.min(90, value)); slot.set = Number.isFinite(slot.lng); }
-                else if (key === 'lng') { slot.lng = Math.max(-180, Math.min(180, value)); slot.set = Number.isFinite(slot.lat); }
+                if (key === 'lat') { moveSlotTo(slot, Math.max(-90, Math.min(90, value)), slot.lng); slot.set = Number.isFinite(slot.lng); ensureFaultPoints(slot); }
+                else if (key === 'lng') { moveSlotTo(slot, slot.lat, Math.max(-180, Math.min(180, value))); slot.set = Number.isFinite(slot.lat); ensureFaultPoints(slot); }
                 else if (key === 'mag') slot.mag = Math.max(1, Math.min(9.5, value));
                 else if (key === 'depth') slot.depth = Math.max(0, Math.min(700, value));
                 else if (key === 'delay') slot.delay = Math.max(0, Math.min(600, value));
-                else if (key === 'strike') slot.strike = ((value % 360) + 360) % 360;
-                else if (key === 'flen') slot.flen = Math.max(0, Math.min(1500, value));
-                else if (key === 'fpos') slot.fpos = Math.max(0, Math.min(100, value));
                 else if (key === 'fspeed') slot.fspeed = Math.max(0.5, Math.min(30, value));
             }
         }
@@ -1715,7 +1838,7 @@
     map.on('click', event => {
         if (pickingSlot < 0) return;
         const slot = slots[pickingSlot];
-        slot.lat = round(event.latlng.lat, 3); slot.lng = round(((event.latlng.lng + 540) % 360) - 180, 3); slot.set = true;
+        const wasSet = slot.set; moveSlotTo(slot, round(event.latlng.lat, 3), round(((event.latlng.lng + 540) % 360) - 180, 3)); slot.set = true; if (!wasSet) slot.fpoints = null; ensureFaultPoints(slot);
         const chosen = pickingSlot;
         stopPicking(); saveSlots(); drawSlotPins(); renderSlotsForce(); renderDock();
         toast(`${SLOT_KEYS[chosen]}번 좌표: ${slot.lat.toFixed(3)}°, ${slot.lng.toFixed(3)}°`);

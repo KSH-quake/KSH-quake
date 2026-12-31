@@ -259,3 +259,28 @@ test('supershear rupture: shaking is observed before the hypocentral S wave arri
   assert.equal(slow.tOnS[0], slow.tS[0]);
   assert.equal(S.faultGeometry(35, 135, 8, { speed: 99 }).vr, 30);
 });
+
+test('curved fault: spline passes through control points, nearest point and snap work', () => {
+  const pts = [[35, 134.5], [35.2, 135], [35, 135.5]]; // 위로 볼록한 활 모양
+  const fg = S.faultGeometry(35.2, 135, 7.5, { points: pts, speed: 2.8 });
+  assert.ok(fg.length > 90 && fg.pts.length > 10);
+  const top = fg.pts.reduce((best, p) => (p.y > best.y ? p : best), fg.pts[0]);
+  assert.ok(Math.abs(top.x) < 3 && Math.abs(top.y) < 3, 'curve passes through the middle control point (the origin)');
+  assert.ok(Math.abs(fg.s0 - fg.length / 2) < 3, 'start point is near the middle');
+  const straight = Math.hypot(fg.pts[0].x - fg.pts[fg.pts.length - 1].x, fg.pts[0].y - fg.pts[fg.pts.length - 1].y);
+  assert.ok(fg.length > straight * 1.01, 'curved is longer than the chord');
+  const near = S.nearestOnFault(fg, 0, 30);
+  assert.ok(near.d < 31 && near.d > 25);
+  const snapped = S.faultSnap(pts, 35.5, 135.0);
+  assert.ok(Math.abs(snapped[0] - 35.2) < 0.02, 'snap pulls the point onto the curve');
+  assert.ok(S.faultRupturedLatLngs(fg, 35.2, 135, 5).length >= 2);
+  assert.equal(S.defaultFaultPoints(35, 135, 7, 90, 50).length, 3);
+});
+
+test('curved fault: stations bending side vs outside get different distance and rupture time', () => {
+  const pts = [[35, 134.5], [35.2, 135], [35, 135.5]];
+  const stations = [{ index: 0, lat: 35.0, lng: 135.0, country: 'JP' }, { index: 1, lat: 35.5, lng: 135.0, country: 'JP' }];
+  const q = S.createQuake({ id: 'c', lat: 35.2, lng: 135, mag: 7.5, depth: 10, t0: 0, seed: 3, fault: { points: pts, speed: 2.8 } }, stations);
+  assert.ok(q.tMain[0] > 0 && q.tMain[1] > 0);
+  assert.ok(S.faultDistanceKm(q, 35.0, 135.0) < S.haversineKm(35.2, 135, 35.0, 135.0), 'curve is closer than the hypocenter');
+});

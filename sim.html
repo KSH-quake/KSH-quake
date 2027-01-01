@@ -526,7 +526,7 @@
     }
     // 지표 거리 rKm인 점들을 이은 원(실제 지구 위의 원). 경도는 중심 기준으로 이어진 값.
     function geoCircle(lat, lng, rKm, n) {
-        const out = []; const count = n || 120;
+        const out = []; const count = n || 72;
         for (let k = 0; k < count; k += 1) { const a = 2 * Math.PI * k / count; out.push(aeqdLatLng(lat, lng, rKm * Math.cos(a), rKm * Math.sin(a))); }
         return out;
     }
@@ -566,7 +566,7 @@
         fg.s0 = near.s; fg.back = near.s; fg.fwd = length - near.s;
         const ll = p => aeqdLatLng(lat, lng, p.x, p.y);
         fg.reachR = pts.reduce((m, p) => Math.max(m, Math.hypot(p.x, p.y)), 0);
-        const stride = Math.max(1, Math.ceil(pts.length / 40));
+        const stride = Math.max(1, Math.ceil(pts.length / 24));
         fg.cpts = pts.filter((p, i) => i % stride === 0 || i === pts.length - 1);
         fg.a = ll(pts[0]); fg.b = ll(pts[pts.length - 1]); fg.path = pts.map(ll);
         return fg;
@@ -635,7 +635,7 @@
         // 진원에서 사방으로 뻗는 반직선마다 "t 안에 닿는" 가장 먼 곳을 찾는다. 곡선 단층·겹침에서도 꼬이지 않는 둥근 윤곽이 나온다.
         const arm = Math.max(fg.s0, fg.length - fg.s0);
         const R = Math.min(fg.reachR + c * t, Math.min(fg.vr * t, arm) + c * t) + 5;
-        const N = 200; const steps = 48; const pts = []; let extent = 0;
+        const N = 120; const steps = 32; const pts = []; let extent = 0;
         for (let k = 0; k < N; k += 1) {
             const a = 2 * Math.PI * k / N; const ca = Math.cos(a); const sa = Math.sin(a);
             let best = 0;
@@ -1162,13 +1162,20 @@
     let noiseRanges = [];
 
     const WORLD_SHIFTS = [-360, 0, 360];
+    // 지금 화면에 걸리는 세계 복사본만 색·크기를 갱신한다.
+    function visibleShifts() { const b = map.getBounds(); return WORLD_SHIFTS.filter(sh => b.getEast() >= -180 + sh && b.getWest() <= 180 + sh); }
+    let activeShifts = [0];
+    function applyMarkerStyle(i) {
+        const color = shownColors[i]; const r = stationRadius() + (shownLabels[i] ? 1.2 : 0);
+        WORLD_SHIFTS.forEach((sh, k) => { if (!activeShifts.includes(sh)) return; if (color) markers[i][k].setStyle({ fillColor: color }); markers[i][k].setRadius(r); });
+    }
     function buildStationLayer() {
         values = new Float32Array(stations.length);
         mmiValues = new Float32Array(stations.length).fill(1);
         noiseRanges = stations.map(s => S.effectiveNoiseRange(s));
         noiseStates = stations.map(s => { const target = S.rollNoiseTarget(s, rngNoise); return { value: target, target }; });
         history = new Float32Array(stations.length * HISTORY).fill(NaN);
-        const radius = stationRadius();
+        const radius = stationRadius(); activeShifts = visibleShifts();
         // 지도를 옆으로 넘겨도 보이도록 세계 지도 복사본(경도 -360, 0, +360)에 모두 그린다.
         markers = stations.map(s => WORLD_SHIFTS.map(shift => {
             const marker = L.circleMarker([s.lat, s.lng + shift], { renderer, radius, fillColor: S.stationColor(-2), color: 'transparent', weight: 0, fillOpacity: 1, interactive: true });
@@ -1180,22 +1187,41 @@
         shownLabels = new Array(stations.length).fill(null);
     }
     function stationRadius() { const z = map.getZoom(); return Math.max(1.6, Math.min(7, z * 0.8 - 1.4)); }
-    map.on('zoomend', () => { const r = stationRadius(); markers.forEach((ms, i) => ms.forEach(m => m.setRadius(r + (shownLabels[i] ? 1.2 : 0)))); updateBadgeVisibility(); });
+    map.on('zoomend', () => { const r = stationRadius(); for (let i = 0; i < markers.length; i += 1) applyMarkerStyle(i); updateBadgeVisibility(); });
 
     const badgeMarkers = new Map();
-    function setBadge(i, label) {
-        const current = badgeMarkers.get(i);
-        if (!label) { if (current) { current.markers.forEach(m => badgeLayer.removeLayer(m)); badgeMarkers.delete(i); } return; }
+    // 숫자 배지(DOM 마커)는 화면 안에 보이는 것만 만든다. 지도를 움직이면(moveend) 다시 맞춘다.
+    function badgeIcon(label) {
         const colors = S.LEVEL_COLORS[label] || KMA_COLOR[label] || ['#cbd5df', '#0b1220'];
-        const html = `<div class="kyo-badge" style="background:${colors[0]};color:${colors[1]}">${escapeHtml(label)}</div>`;
-        const makeIcon = () => L.divIcon({ className: '', html, iconSize: [0, 0] });
-        if (current) { if (current.label !== label) { current.markers.forEach(m => m.setIcon(makeIcon())); current.label = label; } return; }
-        const markersOf = WORLD_SHIFTS.map(shift => {
-            const marker = L.marker([stations[i].lat, stations[i].lng + shift], { icon: makeIcon(), interactive: false, keyboard: false, zIndexOffset: 600 + Math.max(S.LEVEL_ORDER.indexOf(label), ROMAN.indexOf(label)) * 10 });
-            badgeLayer.addLayer(marker); return marker;
-        });
-        badgeMarkers.set(i, { markers: markersOf, label });
+        return L.divIcon({ className: '', html: `<div class="kyo-badge" style="background:${colors[0]};color:${colors[1]}">${escapeHtml(label)}</div>`, iconSize: [0, 0] });
     }
+    function syncBadge(i, viewBounds) {
+        const label = shownLabels[i]; const entry = badgeMarkers.get(i);
+        if (!label || map.getZoom() < 5) { if (entry) { Object.values(entry.markers).forEach(m => badgeLayer.removeLayer(m)); badgeMarkers.delete(i); } return; }
+        const bounds = viewBounds || map.getBounds().pad(0.15);
+        const entryNow = entry || { label: null, markers: {} };
+        WORLD_SHIFTS.forEach(shift => {
+            const has = entryNow.markers[shift]; const want = bounds.contains([stations[i].lat, stations[i].lng + shift]);
+            if (has && !want) { badgeLayer.removeLayer(has); delete entryNow.markers[shift]; }
+            else if (want && !has) {
+                const marker = L.marker([stations[i].lat, stations[i].lng + shift], { icon: badgeIcon(label), interactive: false, keyboard: false, zIndexOffset: 600 + Math.max(S.LEVEL_ORDER.indexOf(label), ROMAN.indexOf(label)) * 10 });
+                badgeLayer.addLayer(marker); entryNow.markers[shift] = marker;
+            } else if (has && entryNow.label !== label) has.setIcon(badgeIcon(label));
+        });
+        entryNow.label = label;
+        if (Object.keys(entryNow.markers).length) badgeMarkers.set(i, entryNow); else badgeMarkers.delete(i);
+    }
+    function setBadge(i) { syncBadge(i); }
+    let moveTimer = null;
+    map.on('moveend', () => {
+        clearTimeout(moveTimer);
+        moveTimer = setTimeout(() => {
+            const bounds = map.getBounds().pad(0.15);
+            for (let i = 0; i < shownLabels.length; i += 1) if (shownLabels[i] || badgeMarkers.has(i)) syncBadge(i, bounds);
+            const next = visibleShifts();
+            if (next.join() !== activeShifts.join()) { activeShifts = next; for (let i = 0; i < markers.length; i += 1) applyMarkerStyle(i); }
+        }, 120);
+    });
     function updateBadgeVisibility() { badgeLayer.getPane && (map.getPane('markerPane').style.display = map.getZoom() >= 5 ? '' : 'none'); }
 
     // ── 슬롯 핀 ──
@@ -1756,7 +1782,9 @@
                 let card = eewCards.get(cardKey);
                 if (!card) { card = document.createElement('div'); card.className = 'eew-card'; stack.prepend(card); eewCards.set(cardKey, card); card.addEventListener('click', () => selectQuake(q.id)); }
                 const est = e.est;
-                const pred = S.predictMaxIntensity(q, stations, { mag: est.mag, depth: est.depth }, s => (kr ? s.country === 'KR' : s.country === 'JP' || s.country === 'TW'));
+                const predKey = `${est.mag}|${est.depth}|${stations.length}`;
+                if (e.predKey !== predKey) { e.predKey = predKey; e.pred = S.predictMaxIntensity(q, stations, { mag: est.mag, depth: est.depth }, s => (kr ? s.country === 'KR' : s.country === 'JP' || s.country === 'TW')); }
+                const pred = e.pred;
                 const predStation = stations[pred.station];
                 const final = e.cycle >= S.ALERT_FINAL_REPORT;
                 const ended = e.ended || q.ended;
@@ -1794,24 +1822,36 @@
     }
     const historyTimes = new Float64Array(HISTORY).fill(NaN);
 
+    // 색은 0.02 단위로 묶어 한 번만 계산한다(문자열 색 계산이 무거움).
+    const colorCache = new Map();
+    function cachedColor(country, v) {
+        const key = (S.usesMmi(country) ? 'm' : 'j') + Math.round(v * 50);
+        let color = colorCache.get(key);
+        if (!color) { color = S.colorFor(country, Math.round(v * 50) / 50); colorCache.set(key, color); }
+        return color;
+    }
     function paintStations() {
         if (!values) return;
         for (let i = 0; i < stations.length; i += 1) {
             const v = values[i];
-            const color = S.colorFor(stations[i].country, v);
-            if (color !== shownColors[i]) { shownColors[i] = color; markers[i].forEach(m => m.setStyle({ fillColor: color })); }
+            const color = cachedColor(stations[i].country, v);
+            if (color !== shownColors[i]) { shownColors[i] = color; WORLD_SHIFTS.forEach((sh, k) => { if (activeShifts.includes(sh)) markers[i][k].setStyle({ fillColor: color }); }); }
             // 한국 관측점은 기상청 MMI(로마 숫자, Ⅱ 이상)로 표시하고, 일본·대만은 기상청 계급 숫자로 표시한다.
             const label = S.usesMmi(stations[i].country) ? (krLevelOf(v) >= 2 ? ROMAN[krLevelOf(v)] : null) : S.jmaLabel(v);
             if (label !== shownLabels[i]) {
                 shownLabels[i] = label;
-                setBadge(i, label);
-                markers[i].forEach(m => m.setRadius(stationRadius() + (label ? 1.2 : 0)));
+                setBadge(i);
+                WORLD_SHIFTS.forEach((sh, k) => { if (activeShifts.includes(sh)) markers[i][k].setRadius(stationRadius() + (label ? 1.2 : 0)); });
             }
         }
         if (selectedStation >= 0) paintStationPanel();
     }
 
+    let lastWaveAt = 0;
     function updateWaves() {
+        const wallNow = performance.now();
+        if (!paused && wallNow - lastWaveAt < 60) return; // 파면은 초당 약 16번만 다시 그린다
+        lastWaveAt = wallNow;
         quakes.forEach(q => {
             if (q.waveT) { const tt = simT - q.t0; if (tt > 5400) { waveLayer.removeLayer(q.waveT); q.waveT = null; } else q.waveT.setLatLngs(S.geoCircle(q.lat, q.lng, Math.max(1, S.TSUNAMI_SPEED * tt))); }
             if (q.ended) { if (q.waveP) { waveLayer.removeLayer(q.waveP); waveLayer.removeLayer(q.waveS); q.waveP = q.waveS = null; } if (q.faultBase) { waveLayer.removeLayer(q.faultBase); waveLayer.removeLayer(q.faultRupt); waveLayer.removeLayer(q.waveM); if (q.waveMP) waveLayer.removeLayer(q.waveMP); q.faultBase = q.faultRupt = q.waveM = q.waveMP = null; } return; }
@@ -1821,7 +1861,7 @@
             if (q.waveM) {
                 // 센 진동 전선(단층 파열): 가까운 단층 부분이 깨진 뒤 S파가 닿은 범위. 단층을 따라 길쭉하고, 초고속 파열이면 마하 원뿔이 된다.
                 const nowMs = performance.now();
-                if (!q.frontAt || nowMs - q.frontAt > 130 || paused) {
+                if (!q.frontHide && (!q.frontAt || nowMs - q.frontAt > 220 || paused)) {
                     q.frontAt = nowMs;
                     const f = S.faultMainFrontKm(q.fault, q.depth, S.VS, t);
                     q.frontDoneS = f.extent >= q.maxRadiusKm + q.fault.length * 0.5;
@@ -1832,14 +1872,15 @@
                     const doneP = fp.extent >= q.maxRadiusKm + q.fault.length * 0.5;
                     q.waveMP.setLatLngs(fp.pts.length && !doneP ? fp.pts.map(([x, y]) => S.aeqdLatLng(q.lat, q.lng, x, y)) : [[q.lat, q.lng]]);
                     q.waveMP.setStyle({ opacity: doneP ? 0 : 0.9, fillOpacity: doneP ? 0 : 0.04 });
+                    if (q.frontDoneS && doneP) q.frontHide = true;
                 }
             }
-            if (q.waveP) { q.waveP.setLatLngs(S.geoCircle(q.lat, q.lng, Math.max(1, pr))); q.waveP.setStyle({ opacity: pr >= q.maxRadiusKm ? 0 : 0.9, fillOpacity: pr >= q.maxRadiusKm ? 0 : 0.05 }); }
+            if (q.waveP && !q.hideP) { q.waveP.setLatLngs(S.geoCircle(q.lat, q.lng, Math.max(1, pr))); const gone = pr >= q.maxRadiusKm; q.waveP.setStyle({ opacity: gone ? 0 : 0.9, fillOpacity: gone ? 0 : 0.05 }); if (gone) q.hideP = true; }
             if (q.faultRupt) {
                 // 파열 전선: 시작점에서 양쪽으로 파열속도로 번져 나간다
                 q.faultRupt.setLatLngs(S.faultRupturedLatLngs(q.fault, q.lat, q.lng, t));
             }
-            if (q.waveS) { q.waveS.setLatLngs(S.geoCircle(q.lat, q.lng, Math.max(1, sr))); q.waveS.setStyle({ opacity: sr >= q.maxRadiusKm ? 0 : 1, fillOpacity: sr >= q.maxRadiusKm ? 0 : 0.07 }); }
+            if (q.waveS && !q.hideS) { q.waveS.setLatLngs(S.geoCircle(q.lat, q.lng, Math.max(1, sr))); const gone = sr >= q.maxRadiusKm; q.waveS.setStyle({ opacity: gone ? 0 : 1, fillOpacity: gone ? 0 : 0.07 }); if (gone) q.hideS = true; }
         });
     }
 
